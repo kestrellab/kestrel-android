@@ -231,7 +231,7 @@ object PhonePads {
             val name = hello.word("name").orEmpty().filterNot { it.isISOControl() }.trim().take(40).ifEmpty { "Phone" }
             val id = server.seat(this) ?: return send(buildJsonObject { put("t", "denied"); put("why", "full") })
             this.id = id
-            main { names[id] = name; Pads.phoneJoined(id); App.notice = "$name connected as a controller" }
+            main { names[id] = name; Pads.phoneJoined(id); welcome(); App.notice = "$name connected as a controller" }
             try {
                 // Phones speak at least four times a second, so a quiet one is gone.
                 socket.soTimeout = 3000
