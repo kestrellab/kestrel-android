@@ -1,0 +1,29 @@
+diff --git a/source/libretro-interface.c b/source/libretro-interface.c
+index 5c2a2e5..d72517c 100644
+--- a/source/libretro-interface.c
++++ b/source/libretro-interface.c
+@@ -1193,11 +1193,24 @@ bool retro_serialize(void* const data, const size_t size)
+ bool retro_unserialize(const void* const data, const size_t size)
+ {
+ 	const SerialisedState* const serialised_state = (SerialisedState*)data;
++	cc_u16f i;
+ 
+ 	(void)size;
+ 
+ 	ClownMDEmu_LoadState(&clownmdemu, &serialised_state->clownmdemu);
+ 	CDReader_LoadState(&cd_reader, &serialised_state->cd_reader);
++
++	/* The converted colours are not part of the state, and are otherwise only updated when the game writes them.
++	   The order and the sums are those of WriteAndIncrement in the core's vdp.c. */
++	for (i = 0; i < CC_COUNT_OF(clownmdemu.vdp.state.cram); ++i)
++	{
++		const cc_u16f colour = clownmdemu.vdp.state.cram[i];
++
++		clownmdemu_callbacks.colour_updated((void*)clownmdemu_callbacks.user_data, 16 * 4 * 0 + i, colour | ((colour >> 3) & 0x111));
++		clownmdemu_callbacks.colour_updated((void*)clownmdemu_callbacks.user_data, 16 * 4 * 1 + i, colour >> 1);
++		clownmdemu_callbacks.colour_updated((void*)clownmdemu_callbacks.user_data, 16 * 4 * 2 + i, 0x888 + (colour >> 1));
++	}
++
+ 	return true;
+ }
+ 

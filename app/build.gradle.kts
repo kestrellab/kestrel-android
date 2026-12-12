@@ -40,7 +40,14 @@ android {
             signingConfig = signingConfigs.findByName("release")
         }
         // The self-test build: installs beside the real app and adds the test hooks in src/debug.
-        debug { applicationIdSuffix = ".debug" }
+        // It is shrunk and optimised as the release is, so that what is tested is what people install.
+        debug {
+            applicationIdSuffix = ".debug"
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -9,7 +9,7 @@ and how far the work is. It is kept up to date with each build.
 | Step | What | State |
 | --- | --- | --- |
 | 1 | This plan, the rules (CLAUDE.md), cores built in CI | Done |
-| 2 | First APK: home screen, games from a folder, touch buttons, controllers, save states, six consoles with sound | Written; see the CI run for what passes |
+| 2 | First APK: home screen, games from a folder, touch buttons, controllers, save states, six consoles with sound | Written. The self-test starts, saves and continues a game on each console. Not yet tried on a real device or with a real controller |
 | 3 | The rest of the design | Home layouts, tiles, themes, icons, game page, settings written; list below |
 | 4 | More consoles | Not started |
 | 5 | Extras | Fast-forward written; the rest not started |
