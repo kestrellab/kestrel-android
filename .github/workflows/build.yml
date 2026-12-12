@@ -5,6 +5,11 @@ on:
     branches: [main, more-consoles]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a release from this build if it passes, however recent the last one is
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -139,12 +144,13 @@ jobs:
           name: shots
           path: shots/
 
-  # Every build that passes its tests can be downloaded without signing in. The file has the same name each time, so
+  # About every fifth build (RELEASE_EVERY) can be downloaded without signing in, once it has passed its tests. Run the
+  # workflow by hand with "release" ticked for one sooner. The file has the same name each time, so
   # releases/latest/download/KestrelLab.apk is always the newest one.
   release:
     name: release
     needs: test
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || inputs.release
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -159,11 +165,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ github.run_number }}
+          RELEASE_EVERY: 5
+          NOW: ${{ inputs.release }}
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "out/KestrelLab-$BUILD.apk"
           # A slower, older build never takes the place of a newer one.
           last=$(gh release list --limit 30 --json tagName --jq '[.[].tagName | capture("build(?<n>[0-9]+)$").n | tonumber] | max // 0')
           if [ "$BUILD" -le "$last" ]; then echo "Build $last is out already"; exit 0; fi
+          if [ "$NOW" != true ] && [ $((BUILD - last)) -lt "$RELEASE_EVERY" ]; then echo "Build $last is recent enough"; exit 0; fi
           version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
           mv "out/KestrelLab-$BUILD.apk" out/KestrelLab.apk
           {
