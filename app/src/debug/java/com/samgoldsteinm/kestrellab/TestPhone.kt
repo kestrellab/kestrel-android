@@ -1,0 +1,112 @@
+package com.samgoldsteinm.kestrellab
+
+import android.util.Base64
+import java.io.BufferedInputStream
+import java.net.Socket
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * The iPhone's side of Wi-Fi sharing, for the self-test. It shares no code with the app: it follows WifiSyncStorage.swift
+ * and SyncCatalog.swift, so a mistake in the app's reading of them isn't repeated here.
+ */
+object TestPhone {
+    private const val ID = "1F0E5C1A-6A2B-4C3D-8E4F-5A6B7C8D9E0F"
+    private var key = ByteArray(32)
+    private var generation = 0
+
+    private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
+    private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+    private fun b64(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
+    private fun hmac(key: ByteArray, text: String) = Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(key, "HmacSHA256")); doFinal(text.toByteArray()) }
+    private fun encode(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
+
+    private fun send(method: String, target: String, body: ByteArray = ByteArray(0), sign: Boolean = true, with: ByteArray = key): Pair<Int, ByteArray> =
+        Socket("127.0.0.1", 52757).use { socket ->
+            socket.soTimeout = 20_000
+            val time = System.currentTimeMillis() / 1000
+            val head = StringBuilder("$method $target HTTP/1.1\r\nHost: 127.0.0.1:52757\r\nContent-Length: ${body.size}\r\n")
+            if (sign) head.append("X-Kestrel-Phone: $ID\r\nX-Kestrel-Time: $time\r\nX-Kestrel-Sign: ${b64(hmac(with, "$method\n$target\n$time\n${hex(sha(body))}"))}\r\n")
+            socket.getOutputStream().run { write("$head\r\n".toByteArray()); write(body); flush() }
+            val input = BufferedInputStream(socket.getInputStream())
+            val reply = StringBuilder()
+            while (!reply.endsWith("\r\n\r\n")) { val next = input.read(); check(next >= 0) { "no answer" }; reply.append(next.toChar()) }
+            val lines = reply.split("\r\n")
+            val status = lines[0].split(' ')[1].toInt()
+            fun header(name: String) = lines.firstOrNull { it.startsWith("$name:", true) }?.substringAfter(':')?.trim()
+            val length = header("Content-Length")!!.toInt()
+            val data = ByteArray(length)
+            var at = 0
+            while (at < length) { val read = input.read(data, at, length - at); check(read > 0) { "cut short" }; at += read }
+            if (status == 200 && (target == "/list" || target.endsWith(".json")))
+                check(header("X-Kestrel-Sign") == b64(hmac(key, "200\n${hex(sha(data))}"))) { "the answer isn't signed" }
+            status to data
+        }
+
+    fun hello() = JSONObject(send("GET", "/hello", sign = false).second.decodeToString()).also { check(it.getInt("format") == 2) }
+    fun list() = send("GET", "/list")
+    fun forged() = send("GET", "/list", with = ByteArray(32)).first
+    fun put(name: String, data: ByteArray) = send("PUT", "/file?name=" + encode(name), data).first
+    private fun get(name: String) = send("GET", "/file?name=" + encode(name)).also { check(it.first == 200) { "$name: ${it.first}" } }.second
+    private fun names() = JSONArray(list().second.decodeToString()).let { all -> List(all.length()) { all.getString(it) } }
+
+    fun pair(code: String): Int {
+        val salt = ByteArray(16) { (it + 3).toByte() }
+        val codeKey = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(code.toCharArray(), salt, 200_000, 256)).encoded
+        val body = JSONObject(mapOf("phone" to ID, "name" to "Test iPhone", "salt" to b64(salt), "proof" to b64(hmac(codeKey, "pair\n$ID\n${b64(salt)}"))))
+        val (status, data) = send("POST", "/pair", body.toString().toByteArray(), sign = false)
+        if (status != 200) return status
+        val answer = JSONObject(data.decodeToString())
+        fun part(name: String) = Base64.decode(answer.getString(name), Base64.NO_WRAP)
+        key = Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(Cipher.DECRYPT_MODE, SecretKeySpec(codeKey, "AES"), GCMParameterSpec(128, part("nonce")))
+            updateAAD(ID.toByteArray())
+            doFinal(part("key") + part("tag"))
+        }
+        return status
+    }
+
+    private fun keyOf(system: String, program: ByteArray) = hex(sha(system.toByteArray() + 0 + hex(sha(program)).toByteArray() + 0))
+    private fun blob(data: ByteArray) = JSONObject(mapOf("hash" to hex(sha(data)), "size" to data.size))
+
+    /** What an iPhone does when it syncs: the files first, then its list of them. */
+    fun publish(title: String, system: String, launch: String, program: ByteArray, save: ByteArray, turn: Int) {
+        put("Games/Game Boy/$title [${hex(sha(program))}].gb", program)
+        put("Saves/Game Boy/$title/Battery save - Test iPhone - 2026-12-11 10.0$turn [${hex(sha(save))}].sav", save)
+        val game = JSONObject(mapOf("title" to title, "system" to system, "launch" to launch, "files" to JSONObject(mapOf(launch to blob(program)))))
+        val revision = JSONObject(mapOf("id" to UUID.randomUUID().toString().uppercase(), "writer" to ID, "deviceName" to "Test iPhone",
+            "clock" to JSONArray(listOf(ID, turn)), "date" to 787_000_000.5 + turn, "files" to JSONObject(mapOf("sav" to blob(save)))))
+        val list = JSONObject(mapOf("format" to 2, "generation" to ++generation, "writer" to ID, "games" to JSONObject(mapOf(keyOf(system, program) to game)),
+            "saves" to JSONObject(mapOf(keyOf(system, program) to JSONObject(mapOf("battery" to revision))))))
+        check(put("Devices/Test iPhone [$ID]/catalog.json", list.toString().toByteArray()) == 200)
+    }
+
+    private fun lists() = names().filter { it.startsWith("Devices/") && it.endsWith("/catalog.json") && ID !in it }.map { JSONObject(get(it).decodeToString()) }
+    private fun fetch(blob: JSONObject) = names().first { "[${blob.getString("hash")}]" in it }.let(::get)
+
+    private fun <T> away(work: () -> T): T = java.util.concurrent.FutureTask(work).also { Thread(it).start() }.get()
+
+    /** The battery saves the other device lists for a game, downloaded. */
+    fun savesOf(system: String, program: ByteArray): List<ByteArray> = away {
+        lists().mapNotNull { it.getJSONObject("saves").optJSONObject(keyOf(system, program))?.optJSONObject("battery") }
+            .onEach { check(it.getJSONArray("clock").length() % 2 == 0 && it.getDouble("date") > 0) }
+            .map { fetch(it.getJSONObject("files").getJSONObject("sav")) }
+    }
+
+    fun has(title: String, program: ByteArray): Boolean = away {
+        lists().any { list ->
+            val game = list.getJSONObject("games").optJSONObject(keyOf("nes", program)) ?: return@any false
+            val files = game.getJSONObject("files")
+            game.getString("title") == title && fetch(files.getJSONObject(game.getString("launch"))).contentEquals(program)
+        }
+    }
+}

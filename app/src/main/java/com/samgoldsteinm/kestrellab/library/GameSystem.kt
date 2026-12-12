@@ -42,7 +42,7 @@ enum class GameSystem(
     Sg1000("sg1000", "SG-1000", "SG", "gearsystem", setOf("sg", "mv"), 0.71f, arc(0.3333f), "Sega_-_SG-1000", 1983,
         mapOf("gearsystem_aspect_ratio" to "4:3 DAR")),
     MyVision("myVision", "My Vision", "MYV", "jollycv", setOf("myv"), 0.71f, arc(0.5833f), "", 1983),
-    SuperCassetteVision("superCassetteVision", "Super Cassette Vision", "SCV", "emuscv", setOf("cart"), 0.71f, arc(0.5f), "Epoch_-_Super_Cassette_Vision", 1984),
+    SuperCassetteVision("superCassetteVision", "Super Cassette Vision", "SCV", "emuscv", setOf("cart"), 0.71f, arc(0.5f), "Epoch_-_Super_Cassette_Vision", 1984, states = false),
     MasterSystem("masterSystem", "Master System", "SMS", "gearsystem", setOf("sms"), 0.71f, arc(0.6667f), "Sega_-_Master_System_-_Mark_III", 1985,
         mapOf("gearsystem_aspect_ratio" to "4:3 DAR")),
     Atari7800("atari7800", "Atari 7800", "7800", "prosystem", setOf("a78", "cdf"), 0.71f, arc(0.8333f), "Atari_-_7800", 1986),

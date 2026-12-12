@@ -58,6 +58,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.Shapes
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.R
 
@@ -124,16 +132,20 @@ fun KestrelTheme(look: Look = Look(Prefs.palette, Prefs.tiles, Prefs.deck), cont
     MaterialTheme(darkColorScheme(primary = p.v, onPrimary = p.graphite, secondary = p.u, background = p.graphite, surface = p.substrate,
         surfaceContainer = p.substrate, surfaceContainerHigh = lerp(p.substrate, Color.White, 0.04f),
         surfaceContainerHighest = lerp(p.substrate, Color.White, 0.1f), onSurface = Wafer, onSurfaceVariant = Wafer.copy(alpha = 0.7f),
-        onBackground = Wafer, error = p.rose)) {
+        onBackground = Wafer, error = p.rose), shapes = Shapes(extraSmall = RoundedCornerShape(16.dp))) {
         CompositionLocalProvider(LocalLook provides look, content = content)
     }
 }
 
+/** Under a title that stands on art. */
+private val textShadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 3f), 12f)
+
 @Composable
 fun Txt(text: String, size: Float, modifier: Modifier = Modifier, weight: Int = 700, colour: Color = Color.White, lines: Int = Int.MAX_VALUE,
-        spacing: Float = 0f, align: TextAlign? = null, reserve: Boolean = false) {
+        spacing: Float = 0f, align: TextAlign? = null, reserve: Boolean = false, shadow: Boolean = false) {
     Text(text, modifier, style = TextStyle(colour, size.sp, FontWeight(weight), fontFamily = Rounded, letterSpacing = spacing.sp,
-        lineHeight = 1.2.em, fontFeatureSettings = "tnum"), maxLines = lines, minLines = if (reserve) lines else 1,
+        lineHeight = 1.2.em, fontFeatureSettings = "tnum",
+        shadow = if (shadow) textShadow else null), maxLines = lines, minLines = if (reserve) lines else 1,
         overflow = TextOverflow.Ellipsis, textAlign = align)
 }
 
@@ -145,28 +157,89 @@ fun Aurora(modifier: Modifier = Modifier) {
     }
 }
 
-/** A soft shadow or glow from a plain rounded shape: cheap to draw, unlike one worked out from a picture. */
-fun Modifier.glow(colour: Color, radius: Dp, blur: Dp, y: Dp = 0.dp) = if (colour.alpha == 0f) this else drawWithCache {
-    val paint = android.graphics.Paint().apply {
-        isAntiAlias = true
-        color = colour.toArgb()
-        maskFilter = BlurMaskFilter(blur.toPx().coerceAtLeast(0.1f), BlurMaskFilter.Blur.NORMAL)
+/**
+ * A soft shadow or glow from a plain rounded shape: cheap to draw, unlike one worked out from a picture. `hollow`
+ * leaves out the shape itself, for glass, which would otherwise show its own shadow through it. `picture` lends the
+ * glow its colours instead of `colour`.
+ */
+fun Modifier.glow(colour: Color, radius: Dp, blur: Dp, y: Dp = 0.dp, hollow: Boolean = false, picture: ImageBitmap? = null) =
+    if (colour.alpha == 0f) this else drawWithCache {
+        val down = y.toPx()
+        val paint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = colour.toArgb()
+            if (picture != null) {
+                isFilterBitmap = true
+                shader = android.graphics.BitmapShader(picture.asAndroidBitmap(), android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP).apply {
+                    setLocalMatrix(android.graphics.Matrix().apply {
+                        setScale(size.width / picture.width, size.height / picture.height)
+                        postTranslate(0f, down)
+                    })
+                }
+            }
+            maskFilter = BlurMaskFilter(blur.toPx().coerceAtLeast(0.1f), BlurMaskFilter.Blur.NORMAL)
+        }
+        val r = radius.toPx()
+        val inside = if (hollow) android.graphics.Path().apply { addRoundRect(0f, 0f, size.width, size.height, r, r, android.graphics.Path.Direction.CW) } else null
+        onDrawBehind {
+            drawIntoCanvas {
+                val canvas = it.nativeCanvas
+                val saved = canvas.save()
+                if (inside != null) canvas.clipOutPath(inside)
+                canvas.drawRoundRect(0f, down, size.width, size.height + down, r, r, paint)
+                canvas.restoreToCount(saved)
+            }
+        }
     }
-    val r = radius.toPx()
-    val down = y.toPx()
-    onDrawBehind {
-        drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, down, size.width, size.height + down, r, r, paint) }
+
+/** Light on an edge: bright where it comes from, at the top left, and caught again at the bottom right. */
+private val rim = Brush.linearGradient(0f to Color.White.copy(alpha = 0.60f), 0.32f to Color.White.copy(alpha = 0.18f),
+    0.68f to Color.White.copy(alpha = 0.10f), 1f to Color.White.copy(alpha = 0.34f))
+
+/**
+ * What lies behind the home screen's glass, softened: the colours of the games in the deck. Over sharp art the glass
+ * shows these in its place, which looks like a blur and costs one small picture.
+ */
+class Frost(private val pictures: List<ImageBitmap?>, private val position: () -> Float) {
+    var size = Size.Zero
+    fun DrawScope.draw(at: Offset) {
+        if (this@Frost.size.minDimension <= 0f) return
+        val now = position().coerceIn(0f, (pictures.size - 1f).coerceAtLeast(0f))
+        val lower = now.toInt()
+        for ((index, alpha) in listOf(lower to 1f, lower + 1 to now - lower)) {
+            val picture = pictures.getOrNull(index) ?: continue
+            if (alpha > 0.01f) drawImage(picture, dstOffset = IntOffset(-at.x.toInt(), -at.y.toInt()),
+                dstSize = IntSize(this@Frost.size.width.toInt(), this@Frost.size.height.toInt()), alpha = alpha, filterQuality = FilterQuality.Low)
+        }
     }
 }
 
-/** The app's glass: a light tint with a lit top edge. What is behind it is already softly blurred. */
+val LocalFrost = compositionLocalOf<Frost?> { null }
+
+/** The app's glass: it stands a little off the page, is lit from above, and its edge catches the light. */
 @Composable
-fun Modifier.glass(radius: Dp, dark: Float = 0f): Modifier {
+fun Modifier.glass(radius: Dp, dark: Float = 0f, lifted: Boolean = true): Modifier {
     val shape = RoundedCornerShape(radius)
-    return clip(shape)
-        .background(Color.Black.copy(alpha = dark))
-        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.08f))))
-        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f))), shape)
+    val frost = LocalFrost.current
+    val at = remember { mutableStateOf(Offset.Zero) }
+    return (if (lifted) glow(Color.Black.copy(alpha = 0.42f), radius, 8.dp, 4.dp, hollow = true) else this)
+        .then(if (frost != null) Modifier.onGloballyPositioned { at.value = it.positionInRoot() } else Modifier)
+        .clip(shape)
+        .drawBehind {
+            if (frost != null) with(frost) { draw(at.value) }
+            drawRect(Color.Black, alpha = if (frost != null) (dark + 0.1f).coerceAtMost(1f) else dark)
+            drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.20f), 0.5f to Color.White.copy(alpha = 0.09f), 1f to Color.White.copy(alpha = 0.06f)))
+        }
+        .border(1.dp, rim, shape)
+}
+
+/** A button in the theme's colours: raised, with a lit upper edge and its own glow under it. */
+@Composable
+fun Modifier.raised(radius: Dp, glow: Dp = 12.dp, brush: Brush = colours.brand, light: Color = colours.u): Modifier {
+    val shape = RoundedCornerShape(radius)
+    return glow(light.copy(alpha = 0.6f), radius, glow, 4.dp).clip(shape).background(brush)
+        .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.26f), 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.10f)))
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.20f))), shape)
 }
 
 /** The gradient ring and glow around what a controller is on, or around the game in the spotlight. */
@@ -205,7 +278,7 @@ fun Modifier.tap(radius: Dp = 12.dp, lift: Float = 1.06f, reachable: Boolean = t
 @Composable
 fun GlassButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, size: Dp = 42.dp, reachable: Boolean = true,
                 tint: Color = Color.White, action: () -> Unit) {
-    Box(modifier.size(size).tap(size / 2, reachable = reachable, action = action).glass(size / 2), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).tap(size / 2, reachable = reachable, action = action).glass(size / 2, 0.22f), contentAlignment = Alignment.Center) {
         Icon(icon, label, Modifier.size(size * 0.5f), tint)
     }
 }

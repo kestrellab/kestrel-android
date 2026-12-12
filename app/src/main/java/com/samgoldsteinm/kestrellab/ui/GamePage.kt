@@ -1,5 +1,20 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.material.icons.outlined.PhoneIphone
+import com.samgoldsteinm.kestrellab.sync.Share
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.ImageSearch
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Edit
 import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -78,61 +93,84 @@ fun GamePage(id: String) {
     }
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(barInsets())) {
         val wide = maxWidth > 620.dp
+        val short = maxHeight < 520.dp
         val tall = maxHeight
         val across = maxWidth
-        val aspect = game.system.boxAspect
+        // The space takes the art's own shape: a box that lies flat gets a flat space, an upright one an upright one.
+        val aspect = Art.cover(game, 900)?.let { (it.width.toFloat() / it.height).coerceIn(0.5f, 2.2f) } ?: game.system.boxAspect
+        val context = LocalContext.current
 
         @Composable
-        fun art(width: Dp) {
+        fun art(width: Dp, modifier: Modifier = Modifier) {
             val shape = RoundedCornerShape(16.dp)
-            GameArt(game, Modifier.width(width).aspectRatio(aspect).glow(Color.Black.copy(alpha = 0.5f), 16.dp, 18.dp, 12.dp)
-                .clip(shape).border(1.dp, Color.White.copy(alpha = 0.2f), shape), 900, title = true, star = false)
+            GameArt(game, modifier.width(width).aspectRatio(aspect).glow(p.violet.copy(alpha = 0.45f), 16.dp, 30.dp, 12.dp)
+                .glow(Color.Black.copy(alpha = 0.55f), 16.dp, 20.dp, 12.dp)
+                .clip(shape).drawWithContent {
+                    drawContent()
+                    drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = 0.18f), 0.45f to Color.Transparent))
+                }.border(1.dp, edge(0.5f, 0.1f), shape), 900, title = true, star = false)
         }
 
         @Composable
-        fun details(modifier: Modifier) = Column(modifier, Arrangement.spacedBy(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Txt(game.system.label.uppercase(), 12f, weight = 800, spacing = 1.4f, colour = p.v)
-                Txt(game.title, if (wide) 32f else 26f, weight = 800)
-                Txt(facts(game), 14f, weight = 600, colour = Color.White.copy(alpha = 0.66f))
+        fun details(modifier: Modifier) = Column(modifier, Arrangement.spacedBy(if (short) 10.dp else 14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.raised(13.dp, 6.dp).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                    Txt(game.system.label.uppercase(), 11f, weight = 800, spacing = 1.2f, lines = 1)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Txt(game.title, if (wide && !short) 30f else 26f, Modifier.weight(1f, fill = false), weight = 800, lines = 3, shadow = true)
+                    GlassButton(Icons.Outlined.Edit, "Rename", size = 34.dp) { renaming = true }
+                }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-                itemVerticalAlignment = Alignment.CenterVertically) {
-                val left = saves.firstOrNull { it.automatic }
-                PlayButton(game, Modifier.focusRequester(start), reachable = true, label = if (left != null) "Continue" else "Play")
-                if (left != null) Pill("Start again") { Session.play(game, fresh = true) }
-                GlassButton(if (game.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    if (game.favorite) "Remove favorite" else "Favorite") { Library.toggleFavorite(game.id) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Fact(Icons.Outlined.Schedule, game.lastPlayedAt?.let { "Played ${ago(it).lowercase()}" } ?: "Not played yet")
+                if (game.playSeconds >= 60) Fact(Icons.Outlined.HourglassEmpty, (game.playSeconds / 60).let { if (it >= 60) "${it / 60}h ${it % 60}m played" else "${it}m played" })
+                Fact(Icons.Outlined.Save, when (saves.size) { 0 -> "No saves"; 1 -> "1 save"; else -> "${saves.size} saves" })
+                Fact(Icons.Outlined.Storage, Formatter.formatShortFileSize(context, game.size))
+                if (game.addedAt > 0) Fact(Icons.Outlined.CalendarToday, "Added " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(game.addedAt))
             }
+            val left = saves.firstOrNull { it.automatic }
+            Row(Modifier.fillMaxWidth().focusRequester(start).tap(18.dp, lift = 1.02f) { Session.play(game) }.raised(18.dp, 16.dp).height(if (short) 48.dp else 56.dp),
+                Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(26.dp), Color.White)
+                Txt(if (left != null) "Continue" else "Play", 18f, weight = 800, lines = 1)
+            }
+            if (left != null) QuietButton("Start again", Modifier.fillMaxWidth()) { Session.play(game, fresh = true) }
             if (saves.isNotEmpty()) {
-                Txt("Saves", 18f, weight = 800, modifier = Modifier.padding(top = 10.dp))
+                Txt("Saves", 18f, weight = 800, modifier = Modifier.padding(top = 4.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     saves.forEach { save -> SaveTile(save) { Session.play(game, save) } }
                 }
             }
-            Txt("Game", 18f, weight = 800, modifier = Modifier.padding(top = 10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Pill("Choose a cover", action = cover)
-                Pill("Look for its cover again") { Art.lookAgain(game) }
-                Pill("Rename") { renaming = true }
-                Pill("Remove from library") { removing = true }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassTile(Icons.Outlined.Image, "Choose a cover", Modifier.weight(1f), action = cover)
+                    GlassTile(Icons.Outlined.ImageSearch, "Find its cover", Modifier.weight(1f), "Looks online again") { Art.lookAgain(game) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassTile(if (game.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", Modifier.weight(1f),
+                        if (game.favorite) "Yes" else "No", if (game.favorite) p.v else Color.White) { Library.toggleFavorite(game.id) }
+                    GlassTile(Icons.Outlined.DeleteOutline, "Remove", Modifier.weight(1f), if (game.isCopy) "Deletes this copy" else "The file stays", p.rose) { removing = true }
+                }
+                if (Share.on) (game.id in Share.sending).let { sent ->
+                    GlassTile(Icons.Outlined.PhoneIphone, "Send to iPhone", Modifier.fillMaxWidth(),
+                        if (sent) "Shared: it arrives the next time the iPhone syncs" else "Off", if (sent) p.v else Color.White) { Share.send(listOf(game), !sent) }
+                }
             }
-            val context = LocalContext.current
-            Txt("${game.fileName}  ·  ${Formatter.formatShortFileSize(context, game.size)}", 12f, weight = 500,
-                colour = Color.White.copy(alpha = 0.45f), lines = 2)
+            Txt(game.fileName, 12f, weight = 500, colour = Color.White.copy(alpha = 0.45f), lines = 2)
         }
 
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
-            GlassButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back") { App.back() }
-            Spacer(Modifier.height(14.dp))
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth()) { GlassButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back") { App.back() } }
+            Spacer(Modifier.height(if (short) 4.dp else 14.dp))
             if (wide) {
-                Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                    art(minOf(across * 0.36f, (tall - 90.dp) * aspect, 420.dp))
+                Row(Modifier.widthIn(max = 1120.dp), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+                    art(minOf(across * 0.42f, (tall - 100.dp) * aspect, 480.dp))
                     details(Modifier.weight(1f))
                 }
             } else {
-                art(minOf(across * 0.62f, 260.dp))
-                Spacer(Modifier.height(20.dp))
+                art(minOf(across - 40.dp, 340.dp * aspect))
+                Spacer(Modifier.height(22.dp))
                 details(Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(24.dp))
@@ -160,7 +198,7 @@ fun SaveTile(save: SaveState, width: Dp = 168.dp, onLong: (() -> Unit)? = null, 
     }
     val shape = RoundedCornerShape(12.dp)
     Column(Modifier.width(width).tap(12.dp, onLong = onLong, action = action), Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(4 / 3f).clip(shape).background(Color.Black).border(1.dp, Color.White.copy(alpha = 0.16f), shape)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(4 / 3f).glow(Color.Black.copy(alpha = 0.5f), 12.dp, 8.dp, 5.dp).clip(shape).background(Color.Black).border(1.dp, edge(0.4f, 0.08f), shape)) {
             picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
         }
         Txt(if (save.automatic) "Where you left off" else "Save ${save.number + 1}", 13f, lines = 1)
@@ -171,7 +209,7 @@ fun SaveTile(save: SaveState, width: Dp = 168.dp, onLong: (() -> Unit)? = null, 
 
 @Composable
 fun Pill(text: String, modifier: Modifier = Modifier, action: () -> Unit) {
-    Box(modifier.tap(21.dp, action = action).height(42.dp).widthIn(min = 60.dp).glass(21.dp).padding(horizontal = 16.dp), Alignment.Center) {
+    Box(modifier.tap(21.dp, action = action).height(42.dp).widthIn(min = 60.dp).glass(21.dp, 0.22f).padding(horizontal = 16.dp), Alignment.Center) {
         Txt(text, 14f, lines = 1)
     }
 }

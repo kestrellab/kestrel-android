@@ -58,6 +58,13 @@ object SaveStates {
         }
     }
 
+    /** The automatic state becomes an ordinary one: still there for the player, no longer where Play goes. */
+    fun setAside(game: String) {
+        if (automatic(game) == null) return
+        val number = (list(game).filter { !it.automatic }.maxOfOrNull { it.number } ?: -1) + 1
+        listOf(".state", ".png", ".core").forEach { File(folder(game), "auto-0$it").renameTo(File(folder(game), "manual-$number$it")) }
+    }
+
     /** What the game shows now, at its own size, stretched to the shape it has on screen. */
     fun picture(): Bitmap? {
         val data = Native.picture() ?: return null

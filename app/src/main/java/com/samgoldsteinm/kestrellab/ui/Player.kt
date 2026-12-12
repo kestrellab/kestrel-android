@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.ui.geometry.Offset
 import android.app.Activity
 import android.graphics.Rect
 import android.view.SurfaceHolder
@@ -14,7 +15,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -55,9 +55,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -190,7 +187,7 @@ private fun Failed(game: Game) {
     val start = remember { FocusRequester() }
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Aurora()
-        Column(Modifier.padding(24.dp).widthIn(max = 460.dp).glass(24.dp, 0.3f).padding(22.dp), Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.padding(24.dp).widthIn(max = 460.dp).glass(24.dp, 0.4f).padding(22.dp), Arrangement.spacedBy(14.dp)) {
             Txt("${game.title} didn't start", 22f, weight = 800)
             Txt(Session.problem, 15f, weight = 500, colour = Color.White.copy(alpha = 0.8f))
             BrandButton("Back to the library", Modifier.fillMaxWidth().focusRequester(start)) { Session.leave() }
@@ -200,6 +197,9 @@ private fun Failed(game: Game) {
 }
 
 // ---- The pause card --------------------------------------------------------------------------------------------------
+
+/** Light on the card's edge, brightest at the top left. */
+private val cardRim = Brush.linearGradient(0f to Color.White.copy(alpha = 0.50f), 0.4f to Color.White.copy(alpha = 0.14f), 1f to Color.White.copy(alpha = 0.24f))
 
 private enum class Panel { Actions, Saves, Settings }
 
@@ -215,27 +215,28 @@ private fun PauseCard(game: Game) {
         val wide = maxWidth >= 585.dp
         val shape = RoundedCornerShape(24.dp)
         val card = Modifier.widthIn(max = 724.dp).heightIn(max = if (wide) 420.dp else 640.dp).clickable(null, null) {}
-            .glow(Color.Black.copy(alpha = 0.45f), 24.dp, 15.dp, 5.dp).clip(shape).background(p.graphite)
+            .glow(p.violet.copy(alpha = 0.35f), 24.dp, 30.dp).glow(Color.Black.copy(alpha = 0.6f), 24.dp, 18.dp, 10.dp).clip(shape).background(p.graphite)
             .background(Brush.linearGradient(listOf(p.violet.copy(alpha = 0.18f), p.substrate, p.u.copy(alpha = 0.09f))))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), shape).padding(16.dp)
+            // The glow of the theme at its top, and light along its edge.
+            .background(Brush.radialGradient(listOf(p.u.copy(alpha = 0.26f), Color.Transparent), Offset(200f, 0f), 900f))
+            .border(1.dp, cardRim, shape).padding(16.dp)
 
         @Composable
         fun aboutGame(modifier: Modifier) = Column(modifier, Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GameArt(game, Modifier.size(50.dp, 64.dp).clip(RoundedCornerShape(8.dp)), star = false)
+                GameArt(game, Modifier.size(50.dp, 66.dp).glow(Color.Black.copy(alpha = 0.5f), 9.dp, 6.dp, 4.dp).clip(RoundedCornerShape(9.dp))
+                    .border(1.dp, cardRim, RoundedCornerShape(9.dp)), star = false)
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Txt(game.system.label, 12f, colour = p.v, lines = 1)
                     Txt(game.title, 19f, weight = 800, lines = 3)
                 }
             }
-            val brand = Brush.horizontalGradient(listOf(p.violet.copy(alpha = 0.86f), p.u.copy(alpha = 0.85f)))
-            Row(Modifier.fillMaxWidth().focusRequester(start).tap(11.dp, lift = 1.02f) { Session.resume() }.height(48.dp)
-                .clip(RoundedCornerShape(11.dp)).background(brand).border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(11.dp)),
+            Row(Modifier.fillMaxWidth().focusRequester(start).tap(14.dp, lift = 1.02f) { Session.resume() }.raised(14.dp, 10.dp).height(50.dp),
                 Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp), Color.White)
                 Txt("Resume", 16f, lines = 1)
             }
-            Column(Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.055f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().glass(14.dp, 0.1f, lifted = false).padding(horizontal = 12.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(16.dp), p.v)
                     Txt("Game sound", 12f, lines = 1)
@@ -298,12 +299,12 @@ private fun ActionRow(content: @Composable androidx.compose.foundation.layout.Ro
 private fun Action(icon: ImageVector, label: String, modifier: Modifier, value: String? = null, lit: Boolean = false, enabled: Boolean = true,
                    destructive: Boolean = false, action: () -> Unit) {
     val p = colours
-    val shape = RoundedCornerShape(11.dp)
-    Column(modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f }.tap(11.dp, lift = 1.03f, enabled = enabled, action = action).heightIn(min = 62.dp).clip(shape)
-        .background(if (destructive) p.rose.copy(alpha = 0.12f) else if (lit) p.u.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.045f))
-        .border(1.dp, Color.White.copy(alpha = 0.075f), shape).padding(horizontal = 4.dp, vertical = 8.dp),
+    val shape = RoundedCornerShape(14.dp)
+    Column(modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f }.tap(14.dp, lift = 1.03f, enabled = enabled, action = action)
+        .glass(14.dp, if (destructive || lit) 0f else 0.12f, lifted = false).heightIn(min = 64.dp)
+        .background(if (destructive) p.rose.copy(alpha = 0.22f) else if (lit) p.u.copy(alpha = 0.40f) else Color.Transparent, shape).padding(horizontal = 4.dp, vertical = 8.dp),
         Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(20.dp), if (destructive) p.rose else p.v)
+        Icon(icon, null, Modifier.size(22.dp), if (destructive) p.rose else p.v)
         Txt(if (value == null) label else "$label $value", 12f, lines = 1)
     }
 }
@@ -340,20 +341,13 @@ private fun SettingsPanel(back: () -> Unit) {
 }
 
 @Composable
-fun KestrelSlider(value: Float, range: ClosedFloatingPointRange<Float> = 0f..1f, change: (Float) -> Unit) {
-    val p = colours
-    Slider(value, change, Modifier.fillMaxWidth().height(34.dp), valueRange = range,
-        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = p.v, inactiveTrackColor = Color.White.copy(alpha = 0.16f)))
-}
-
-@Composable
 fun SwitchRow(title: String, detail: String, on: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f) { change(!on) }.padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Txt(title, 15f, weight = 600)
             if (detail.isNotEmpty()) Txt(detail, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
         }
-        Switch(on, null)
+        KestrelSwitch(on)
     }
 }
 

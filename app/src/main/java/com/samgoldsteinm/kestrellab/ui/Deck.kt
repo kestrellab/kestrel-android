@@ -135,7 +135,8 @@ private fun SpotlightRow(games: List<Game>, position: () -> Float, current: Int,
                     }
                     Spacer(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).wash(Brush.verticalGradient(
                         0.25f to Color.Transparent, 0.6f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black.copy(alpha = 0.9f))))
-                    Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) { info(game, 20f * min(scale, 1.2f), index == current) }
+                    // Only the game in front has its words: on a card tucked behind it they would be cut off.
+                    Box(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = max(0f, 1 - abs(index - position()) * 1.8f) }.padding(16.dp)) { info(game, 20f * min(scale, 1.2f), index == current) }
                 }
             }
         }

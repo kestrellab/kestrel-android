@@ -1,5 +1,8 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ViewAgenda
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -32,7 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -113,7 +115,8 @@ fun ConsoleGrid(state: GridState) {
                         if (App.controller || game.id == focused?.id) App.open(Page.GameDetails(game.id)) else state.focused = game.id
                     }
                     .ring(!App.controller && game.id == focused?.id, 12.dp, 3.dp)
-                    .clip(RoundedCornerShape(12.dp)), title = true, mixed = system == null, tag = system == null)
+                    .glow(Color.Black.copy(alpha = 0.45f), 12.dp, 8.dp, 6.dp)
+                    .clip(RoundedCornerShape(12.dp)).border(1.dp, edge(0.34f, 0.06f), RoundedCornerShape(12.dp)), title = true, mixed = system == null, tag = system == null)
                 if (menu) GameMenu(game) { menu = false }
             }
         }
@@ -133,17 +136,17 @@ fun ConsoleGrid(state: GridState) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Logo(30.dp)
                 Spacer(Modifier.weight(1f))
-                GlassButton(Icons.Rounded.Tune, "Quick menu", size = 38.dp) { App.quickMenu = true }
-                AddButton(38.dp)
-                GlassButton(Icons.Rounded.ViewAgenda, "Switch to the library layout", size = 38.dp) { App.useGrid(false) }
-                GlassButton(Icons.Rounded.Settings, "Settings", size = 38.dp) { App.open(Page.Settings) }
+                BarGlass {
+                    BarButton(Symbols.Sliders, "Quick menu") { App.quickMenu = true }
+                    AddButton()
+                    BarButton(Icons.Outlined.ViewAgenda, "Switch to the library layout") { App.useGrid(false) }
+                    BarButton(Icons.Outlined.Settings, "Settings") { App.open(Page.Settings) }
+                }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = if (shelf) 8.dp else 14.dp),
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = if (shelf) 8.dp else 14.dp, bottom = 6.dp),
                 Arrangement.spacedBy(8.dp)) {
                 tabs.forEach { (key, label) ->
-                    Box(Modifier.tap(18.dp) { show(key) }.height(if (shelf) 32.dp else 36.dp).clip(CircleShape)
-                        .then(if (key == tab) Modifier.background(colours.brand) else Modifier.background(Color.White.copy(alpha = 0.1f)))
-                        .padding(horizontal = 16.dp), Alignment.Center) { Txt(label, 13f, lines = 1) }
+                    Choice(label, key == tab, height = if (shelf) 32.dp else 36.dp) { show(key) }
                 }
             }
             if (games.isEmpty()) {
@@ -173,7 +176,7 @@ fun ConsoleGrid(state: GridState) {
                     if (!Prefs.hideNames || App.controller) Row(
                         bottom.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
                             .glow(Color.Black.copy(alpha = 0.4f), 24.dp, 18.dp, 8.dp).clip(RoundedCornerShape(24.dp))
-                            .background(colours.substrate.copy(alpha = 0.88f)).glass(24.dp).height(62.dp).padding(horizontal = 18.dp),
+                            .background(colours.substrate.copy(alpha = 0.88f)).glass(24.dp, lifted = false).height(62.dp).padding(horizontal = 18.dp),
                         Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                         names(Modifier.weight(1f))
                         if (App.controller && !narrow) Hints()

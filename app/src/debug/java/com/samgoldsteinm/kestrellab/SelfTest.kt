@@ -1,5 +1,10 @@
 package com.samgoldsteinm.kestrellab
 
+import android.net.Uri
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.samgoldsteinm.kestrellab.ui.SettingsPart
+import com.samgoldsteinm.kestrellab.sync.Share
 import android.app.Activity
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -100,7 +105,8 @@ object SelfTest {
         shot("04-grid")
         Prefs.touchGrid = false
         App.open(Page.HomeDesign); shot("05-home-design"); App.back()
-        App.open(Page.Settings); shot("06-settings"); App.back()
+        for (part in SettingsPart.entries) { Prefs.settingsPart = part; App.open(Page.Settings); shot("06-settings-$part"); App.back() }
+        wifi()
         App.open(Page.Icons); shot("07-icons"); App.back()
         App.open(Page.SystemFiles); shot("09-system-files"); App.back()
         App.quickMenu = true; shot("08-quick-menu"); App.quickMenu = false
@@ -114,6 +120,55 @@ object SelfTest {
         check("a zipped game starts", wait(20) { Session.stage == Session.Stage.Playing }, Session.problem)
         leave()
         App.open(Page.GameDetails(Library.games.first { it.fileName == "selftest.nes" }.id)); shot("20-game-page"); App.back()
+        App.open(Page.GameDetails(known.id)); shot("21-game-page-cover"); App.back()
+    }
+
+    /** A stand-in for the iPhone, written from its side of the rules: it finds this device, pairs, sends, and fetches. */
+    private suspend fun wifi() {
+        Share.turn(true)
+        check("sharing starts", wait(10) { runCatching { TestPhone.hello() }.isSuccess })
+        val strangers = withContext(Dispatchers.IO) { TestPhone.list().first }
+        check("a phone that isn't paired is refused", strangers == 401, strangers)
+        Share.newCode()
+        App.open(Page.Wifi); shot("22-wifi-pair")
+        check("a wrong code is refused", withContext(Dispatchers.IO) { TestPhone.pair("AAAAAAAA") } == 403)
+        check("the right one pairs", withContext(Dispatchers.IO) { TestPhone.pair(Share.code!!) } == 200 && Share.phones.size == 1)
+        check("a forged request is refused", withContext(Dispatchers.IO) { TestPhone.forged() } == 403)
+        check("a name that leaves the folder is refused", withContext(Dispatchers.IO) { TestPhone.put("../../escaped.txt", ByteArray(4)) } == 400)
+
+        // A game of the phone's, with a save.
+        val program = KestrelApp.context.assets.open("selftest/selftest.gb").use { it.readBytes() } + ByteArray(512)
+        val save = ByteArray(8192) { (it * 7).toByte() }
+        withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, save, 1) }
+        check("the phone's game is offered", wait(20) { Share.offers.any { it.game.title == "Pocket Comet" && it.playable } }, Share.problem)
+        App.back(); App.open(Page.Wifi); shot("23-wifi-offers"); App.back()
+        Share.receive(Share.offers.filter { it.game.title == "Pocket Comet" })
+        check("and added", wait(20) { Library.games.any { it.title == "Pocket Comet" } }, Share.problem)
+        val game = Library.games.firstOrNull { it.title == "Pocket Comet" } ?: return
+        val file = File(KestrelApp.context.filesDir, "Saves/${game.id}.sav")
+        check("its save comes with it", wait(20) { file.exists() && file.readBytes().contentEquals(save) }, Share.problem)
+
+        // Played here, then fetched by the phone.
+        val later = ByteArray(8192) { (it * 5).toByte() }
+        file.writeBytes(later)
+        Share.sync()
+        check("a newer save goes back", wait(20) { TestPhone.savesOf(game.system.id, program).any { it.contentEquals(later) } }, Share.problem)
+        // Played there without syncing first: both are kept until the player chooses.
+        val apart = ByteArray(8192) { (it * 3).toByte() }
+        withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, apart, 2) }
+        check("saves changed on both sides are not chosen between", wait(20) { Share.conflicts.size == 1 } && file.readBytes().contentEquals(later), Share.problem)
+        App.open(Page.Wifi); shot("24-wifi-conflict"); App.back()
+        Share.conflicts.firstOrNull()?.let { Share.choose(it, it.versions.first { version -> version.device == "Test iPhone" }) }
+        check("the chosen save is used", wait(20) { Share.conflicts.isEmpty() && file.readBytes().contentEquals(apart) }, Share.problem)
+
+        val nes = Library.games.first { it.fileName == "selftest.nes" }
+        Share.send(listOf(nes), true)
+        check("a game chosen here reaches the phone whole", wait(20) { TestPhone.has(nes.title, Library.read(nes)) }, Share.problem)
+        App.open(Page.WifiGames); shot("25-wifi-games"); App.back()
+        Library.remove(game.id)
+        check("removing a received game deletes the copy", !File(Uri.parse(game.uri).path!!).exists())
+        Share.turn(false)
+        check("and sharing stops", wait(10) { runCatching { TestPhone.hello() }.isFailure })
     }
 
     private suspend fun play(game: Game) {

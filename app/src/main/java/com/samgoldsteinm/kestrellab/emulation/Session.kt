@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.library.GameSystem
+import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.SystemFiles
@@ -66,8 +68,10 @@ object Session {
                     val own = if (game.system.ownFolder) File(saves, game.id).apply { mkdirs() } else saves
                     // For the few emulators that only open files: a copy that lasts as long as the game is being played.
                     val content = File(context.cacheDir, "Playing").apply { deleteRecursively(); mkdirs() }
+                    // The emulator tells a CreatiVision game from a ColecoVision one by this, whatever the player's file is called.
+                    val ending = if (game.system == GameSystem.CreatiVision) "crv" else game.extension
                     val options = game.system.options().flatMap { listOf(it.key, it.value) }.toTypedArray()
-                    Native.start("lib${game.system.core}_libretro.so", data, "${saves.path}/${game.id}.${game.extension}", system.path,
+                    Native.start("lib${game.system.core}_libretro.so", data, "${saves.path}/${game.id}.$ending", system.path,
                         own.path, "${saves.path}/${game.id}.sav", content.path, options)?.let { return@withContext it }
                     val state = from ?: if (fresh || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
                     if (state != null) note = open(state)
@@ -98,6 +102,14 @@ object Session {
             return "That save state was made by another version of this console's emulator, so it can't be opened. Your in-game saves are fine."
         }
         return if (Native.load(state.file.path)) null else "That save state couldn't be opened. Your in-game saves are fine."
+    }
+
+    /** Does `work` on a game's saves while nothing is playing it; false when it is being played. */
+    suspend fun withSaves(game: String, work: () -> Unit): Boolean = lock.withLock {
+        if (App.playing?.id == game) return@withLock false
+        withContext(Dispatchers.IO) { work() }
+        savesChanged++
+        true
     }
 
     fun pause() {
@@ -131,6 +143,7 @@ object Session {
                 }
                 savesChanged++
             }
+            Share.sync()
         }
     }
 

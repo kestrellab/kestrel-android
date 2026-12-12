@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab
 
+import com.samgoldsteinm.kestrellab.ui.raised
 import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.ui.ConsoleGrid
 import com.samgoldsteinm.kestrellab.ui.GamePage
 import com.samgoldsteinm.kestrellab.ui.GridState
@@ -61,6 +63,8 @@ import com.samgoldsteinm.kestrellab.ui.SettingsScreen
 import com.samgoldsteinm.kestrellab.ui.SystemFilesScreen
 import com.samgoldsteinm.kestrellab.ui.SwitchRow
 import com.samgoldsteinm.kestrellab.ui.Txt
+import com.samgoldsteinm.kestrellab.ui.WifiGamesScreen
+import com.samgoldsteinm.kestrellab.ui.WifiScreen
 import com.samgoldsteinm.kestrellab.ui.barInsets
 import com.samgoldsteinm.kestrellab.ui.colours
 import com.samgoldsteinm.kestrellab.ui.glass
@@ -84,11 +88,13 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Session.foreground()
+        Share.foreground()
     }
 
     override fun onStop() {
         super.onStop()
         Session.background()
+        Share.background()
     }
 
     override fun onWindowFocusChanged(focused: Boolean) {
@@ -153,6 +159,8 @@ private fun Root() {
                         Page.Icons -> IconsScreen()
                         Page.Licences -> Licences()
                         Page.SystemFiles -> SystemFilesScreen()
+                        Page.Wifi -> WifiScreen()
+                        Page.WifiGames -> WifiGamesScreen()
                     }
                 }
             }
@@ -170,14 +178,14 @@ private fun QuickMenu() {
     BackHandler { App.quickMenu = false }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { App.quickMenu = false }) {
         Column(Modifier.align(Alignment.TopEnd).windowInsetsPadding(barInsets()).padding(12.dp).widthIn(max = 380.dp)
-            .glow(Color.Black.copy(alpha = 0.4f), 24.dp, 18.dp, 8.dp).clip(RoundedCornerShape(24.dp)).background(colours.substrate).glass(24.dp)
+            .glow(colours.violet.copy(alpha = 0.3f), 24.dp, 26.dp).glow(Color.Black.copy(alpha = 0.55f), 24.dp, 20.dp, 10.dp).clip(RoundedCornerShape(24.dp)).background(colours.substrate).glass(24.dp, lifted = false)
             .clickable(null, null) {}.verticalScroll(rememberScrollState()).padding(18.dp), Arrangement.spacedBy(12.dp)) {
             Txt("Quick menu", 20f, weight = 800)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 Palette.entries.forEachIndexed { index, palette ->
                     val size = if (Prefs.palette == palette) 40.dp else 34.dp
                     Box(Modifier.weight(1f).then(if (index == 0) Modifier.focusRequester(start) else Modifier).tap(20.dp) { Prefs.palette = palette }, Alignment.Center) {
-                        Box(Modifier.size(size).clip(RoundedCornerShape(20.dp)).background(palette.brand))
+                        Box(Modifier.size(size).raised(20.dp, if (Prefs.palette == palette) 9.dp else 3.dp, palette.brand, palette.u))
                     }
                 }
             }
@@ -202,7 +210,7 @@ private fun Notices(modifier: Modifier) {
         if (App.notice == shown) App.notice = null
     }
     if (text != null) Row(modifier.windowInsetsPadding(barInsets()).padding(20.dp).widthIn(max = 560.dp).clip(RoundedCornerShape(18.dp))
-        .background(colours.substrate).glass(18.dp).padding(horizontal = 18.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        .background(colours.substrate).glass(18.dp, lifted = false).padding(horizontal = 18.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         if (Library.progress != null) CircularProgressIndicator(Modifier.size(18.dp), color = colours.v, strokeWidth = 2.dp)
         Txt(text, 14f, weight = 600)
     }

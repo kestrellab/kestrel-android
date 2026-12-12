@@ -13,6 +13,8 @@ import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.LibrarySort
 import com.samgoldsteinm.kestrellab.library.SystemFiles
+import com.samgoldsteinm.kestrellab.sync.Share
+import com.samgoldsteinm.kestrellab.ui.SettingsPart
 import com.samgoldsteinm.kestrellab.ui.DeckStyle
 import com.samgoldsteinm.kestrellab.ui.Palette
 import com.samgoldsteinm.kestrellab.ui.TileStyle
@@ -26,7 +28,7 @@ class KestrelApp : Application() {
         super.onCreate()
         context = this
         // Made here, before any screen: Compose state first made inside a screen can't be read elsewhere until it's done.
-        listOf(App, Prefs, Library, Art, Session, SystemFiles).hashCode()
+        listOf(App, Prefs, Library, Art, Session, SystemFiles, Share).hashCode()
     }
 
     companion object {
@@ -61,6 +63,8 @@ sealed interface Page {
     data object Icons : Page
     data object Licences : Page
     data object SystemFiles : Page
+    data object Wifi : Page
+    data object WifiGames : Page
 }
 
 /** The player's settings. Each is Compose state, so a change shows at once everywhere. */
@@ -101,4 +105,5 @@ object Prefs {
     var vibration by flag("touch.vibration", true)
     var resumeGames by flag("play.resume", true)
     var volume by number("sound.volume", 1f)
+    var settingsPart by choice("settings.part", SettingsPart.Display)
 }

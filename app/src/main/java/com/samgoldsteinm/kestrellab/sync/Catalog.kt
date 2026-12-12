@@ -1,0 +1,187 @@
+package com.samgoldsteinm.kestrellab.sync
+
+import com.samgoldsteinm.kestrellab.library.GameSystem
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+// The iPhone app's sync folder, format 2 (Texel/Sync; docs/sync-format.md of the Windows app). Written here exactly as the
+// iPhone writes it: identifiers in capitals, dates as seconds since 2001, and a clock as one list of devices and counts.
+
+class SyncProblem(message: String) : Exception(message)
+
+data class Blob(val hash: String, val size: Long) {
+    val parts: Int get() = if (size == 0L) 1 else ((size - 1) / PART + 1).toInt()
+    companion object { const val PART = 32L shl 20 }
+}
+
+data class SharedGame(val title: String, val system: String, val launch: String, val files: Map<String, Blob>, val copy: String?) {
+    /** The same on every device that has the same game. */
+    val key: String
+        get() {
+            val hash = MessageDigest.getInstance("SHA-256")
+            fun append(text: String) { hash.update(text.toByteArray()); hash.update(0) }
+            append(system)
+            copy?.let { append("copy"); append(it) }
+            for (path in files.keys.sorted()) {
+                if (files.size > 1) { append(path); append(if (path == launch) "launch" else "file") }
+                append(files.getValue(path).hash)
+            }
+            return hash.digest().hex()
+        }
+    val size: Long get() = files.values.sumOf { it.size }
+}
+
+/** One device's version of a save. The clock says which versions it already knew about. */
+data class Revision(val id: String, val writer: String, val device: String, val clock: Map<String, Long>, val date: Double, val files: Map<String, Blob>) {
+    val time: Long get() = ((date + EPOCH) * 1000).toLong()
+    fun includes(other: Revision) = other.clock.all { (device, count) -> (clock[device] ?: 0) >= count }
+    companion object {
+        private const val EPOCH = 978_307_200.0
+        fun dateOf(time: Long) = time / 1000.0 - EPOCH
+    }
+}
+
+class Catalog(val writer: String, var generation: Long = 0, val games: MutableMap<String, SharedGame> = sortedMapOf(),
+              val saves: MutableMap<String, MutableMap<String, Revision>> = sortedMapOf()) {
+    fun json(): String = buildJsonObject {
+        put("format", FORMAT)
+        put("generation", generation)
+        put("writer", writer)
+        putJsonObject("games") {
+            games.toSortedMap().forEach { (key, game) ->
+                putJsonObject(key) {
+                    put("title", game.title)
+                    put("system", game.system)
+                    put("launch", game.launch)
+                    files(game.files)
+                    game.copy?.let { put("copyID", it) }
+                }
+            }
+        }
+        putJsonObject("saves") {
+            saves.toSortedMap().forEach { (key, slots) ->
+                putJsonObject(key) { slots.toSortedMap().forEach { (slot, revision) -> put(slot, revision(revision)) } }
+            }
+        }
+    }.toString()
+
+    companion object {
+        const val FORMAT = 2
+
+        fun revision(revision: Revision) = buildJsonObject {
+            put("id", revision.id)
+            put("writer", revision.writer)
+            put("deviceName", revision.device)
+            putJsonArray("clock") { revision.clock.toSortedMap().forEach { (device, count) -> add(device); add(count) } }
+            put("date", revision.date)
+            files(revision.files)
+        }
+
+        private fun JsonObjectBuilder.files(files: Map<String, Blob>) = putJsonObject("files") {
+            files.toSortedMap().forEach { (path, blob) -> putJsonObject(path) { put("hash", blob.hash); put("size", blob.size) } }
+        }
+
+        fun read(text: String): Catalog {
+            val json = Json.parseToJsonElement(text).jsonObject
+            val format = json.getValue("format").jsonPrimitive.int
+            if (format != FORMAT) throw SyncProblem("That device's list was written by a different version of Kestrel Lab. Update both and try again.")
+            val catalog = Catalog(json.text("writer"), json.getValue("generation").jsonPrimitive.long)
+            json.getValue("games").jsonObject.forEach { (key, value) ->
+                val game = value.jsonObject
+                catalog.games[key] = SharedGame(game.text("title"), game.text("system"), game.text("launch"), files(game), game["copyID"]?.jsonPrimitive?.contentOrNull)
+            }
+            json.getValue("saves").jsonObject.forEach { (key, slots) ->
+                catalog.saves[key] = slots.jsonObject.mapValuesTo(sortedMapOf()) { revision(it.value) }
+            }
+            return catalog
+        }
+
+        fun revision(value: JsonElement): Revision {
+            val json = value.jsonObject
+            val clock = json.getValue("clock")
+            val counts = if (clock is JsonArray) clock.jsonArray.chunked(2).filter { it.size == 2 }.associate { it[0].jsonPrimitive.content to it[1].jsonPrimitive.long }
+                else clock.jsonObject.mapValues { it.value.jsonPrimitive.long }
+            return Revision(json.text("id"), json.text("writer"), json.text("deviceName"), counts, json.getValue("date").jsonPrimitive.double, files(json))
+        }
+
+        private fun JsonObject.text(name: String) = getValue(name).jsonPrimitive.content
+        private fun files(json: JsonObject) = json.getValue("files").jsonObject.mapValues { (_, file) ->
+            val hash = file.jsonObject.text("hash")
+            val size = file.jsonObject.getValue("size").jsonPrimitive.long
+            if (!isHash(hash) || size < 0) throw SyncProblem("A list from another device is damaged. Sync again from that device.")
+            Blob(hash, size)
+        }
+    }
+}
+
+/** Where things go in the folder. A file is found again by the hash in its name, so names only have to be readable. */
+object Layout {
+    private fun clean(text: String, fallback: String): String =
+        text.map { if (it in "/\\:*?\"<>|" || it.isISOControl()) ' ' else it }.joinToString("").split(' ').filter { it.isNotEmpty() }
+            .joinToString(" ").take(80).trim('.', ' ').ifEmpty { fallback }
+
+    private fun console(system: String) = clean(GameSystem.of(system)?.label ?: system, "Other")
+
+    fun game(game: SharedGame, file: String, hash: String): String {
+        val ending = file.substringAfterLast('.', "").let { if (it.length in 1..12) "." + clean(it, "bin") else "" }
+        return "Games/${console(game.system)}/${clean(game.title, "Untitled")} [$hash]$ending"
+    }
+
+    fun save(game: SharedGame, device: String, time: Long, hash: String): String {
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date(time))
+        return "Saves/${console(game.system)}/${clean(game.title, "Untitled")}/Battery save - ${clean(device, "Device")} - $stamp [$hash].sav"
+    }
+
+    fun catalog(device: String, id: String) = "Devices/${clean(device, "Device")} [$id]/catalog.json"
+
+    /** The place a received game is kept, named as it was on the other device. */
+    fun received(game: SharedGame) = "${console(game.system)}/${clean(game.launch.substringAfterLast('/'), "game")}"
+
+    /** The hash in a file's name: `… [<hash>].ending`. */
+    fun hashIn(name: String): String? = name.substringAfterLast(" [", "").substringBefore(']').takeIf(::isHash)
+
+    /** A name sent by another device, inside the folder and nowhere else; null for anything else. */
+    fun inside(root: File, name: String?): File? {
+        if (name.isNullOrEmpty() || name.any { it == '\\' || it == ':' || it.isISOControl() }) return null
+        if (name.split('/').any { it.isEmpty() || it.startsWith('.') || it.toByteArray().size > 255 }) return null
+        val file = File(root, name)
+        return file.takeIf { it.canonicalPath.startsWith(root.canonicalPath + File.separator) }
+    }
+}
+
+fun isHash(text: String) = text.length == 64 && text.all { it in '0'..'9' || it in 'a'..'f' }
+fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+
+fun fingerprint(stream: InputStream): Blob = stream.use {
+    val hash = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(1 shl 18)
+    var size = 0L
+    while (true) {
+        val read = it.read(buffer)
+        if (read < 0) break
+        hash.update(buffer, 0, read)
+        size += read
+    }
+    Blob(hash.digest().hex(), size)
+}

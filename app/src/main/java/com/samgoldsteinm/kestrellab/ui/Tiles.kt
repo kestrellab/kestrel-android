@@ -121,7 +121,7 @@ fun SystemTag(tag: String) {
     Txt(tag, 10f, Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp), 700)
 }
 
-private fun edge(top: Float, bottom: Float) =
+fun edge(top: Float, bottom: Float) =
     Brush.verticalGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom)))
 
 /** One game in the home grid, in the chosen tile style. */
@@ -147,8 +147,8 @@ fun GameTile(game: Game, style: TileStyle, aspect: Float, mixed: Boolean, showsN
     }
 
     when (style) {
-        TileStyle.Plain -> Box(modifier.ring(lit, 12.dp, 3.dp).glow(Color.Black.copy(alpha = 0.35f), 12.dp, 6.dp, 4.dp)) {
-            art(12.dp, if (lit) Modifier else Modifier.border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp)))
+        TileStyle.Plain -> Box(modifier.ring(lit, 12.dp, 3.dp).glow(Color.Black.copy(alpha = 0.45f), 12.dp, 8.dp, 6.dp)) {
+            art(12.dp, if (lit) Modifier else Modifier.border(1.dp, edge(0.34f, 0.06f), RoundedCornerShape(12.dp)))
         }
         TileStyle.Card -> Column(
             modifier.ring(lit, 15.dp, 3.dp).glow(Color.Black.copy(alpha = 0.55f), 15.dp, 11.dp, 9.dp)
@@ -163,27 +163,9 @@ fun GameTile(game: Game, style: TileStyle, aspect: Float, mixed: Boolean, showsN
         }
         TileStyle.Glow -> Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
             val field = Art.field(game)
-            Box(Modifier.drawWithContent {
-                // The art's own colours, spread out beneath the tile.
-                if (field != null) {
-                    val grow = 14.dp.toPx()
-                    val down = 12.dp.toPx()
-                    val rings = 5
-                    for (i in rings downTo 1) {
-                        val out = grow * i / rings
-                        val corner = androidx.compose.ui.graphics.Path().apply {
-                            addRoundRect(androidx.compose.ui.geometry.RoundRect(-out, down - out, size.width + out, size.height + down + out,
-                                androidx.compose.ui.geometry.CornerRadius(12.dp.toPx() + out)))
-                        }
-                        drawContext.canvas.save()
-                        drawContext.canvas.clipPath(corner)
-                        drawImage(field, dstOffset = IntOffset(-out.roundToInt(), (down - out).roundToInt()),
-                            dstSize = IntSize((size.width + 2 * out).roundToInt(), (size.height + 2 * out).roundToInt()), alpha = 0.26f)
-                        drawContext.canvas.restore()
-                    }
-                }
-                drawContent()
-            }.ring(lit, 12.dp, 3.dp).glow(Color.Black.copy(alpha = 0.5f), 12.dp, 5.dp, 3.dp)) {
+            // The art's own colours, spread out softly beneath the tile.
+            Box((if (field != null) Modifier.glow(Color.White.copy(alpha = 0.85f), 12.dp, 14.dp, 10.dp, picture = field) else Modifier)
+                .ring(lit, 12.dp, 3.dp).glow(Color.Black.copy(alpha = 0.5f), 12.dp, 5.dp, 3.dp)) {
                 art(12.dp, Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(12.dp)))
             }
             names()

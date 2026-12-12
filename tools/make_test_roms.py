@@ -207,7 +207,8 @@ def nds() -> bytes:
 def z80_tms(ports: bool = True) -> bytes:
     """Z80 code for the TMS9918 picture chip: the display on and the border colour, which an empty screen shows, blue."""
     code = bytes([0xF3])  # DI
-    for value in (0xC0, 0x81, 0x04, 0x87):  # register 1 = $C0, register 7 = 4 (blue)
+    # Registers 0 and 2 to 6 are zero, as a Master System's chip starts in its own mode; 1 = $C0, 7 = 4 (blue).
+    for value in (0x00, 0x80, 0x00, 0x82, 0x00, 0x83, 0x00, 0x84, 0x00, 0x85, 0x00, 0x86, 0xC0, 0x81, 0x04, 0x87):
         code += bytes([0x3E, value]) + (bytes([0xD3, 0xBF]) if ports else bytes([0x32, 0x02, 0xE0]))  # LD A,value; OUT ($BF),A or LD ($E002),A
     return code + bytes([0x18, 0xFE])  # JR to itself
 

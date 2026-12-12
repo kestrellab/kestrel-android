@@ -56,6 +56,8 @@ data class Game(
 ) {
     /** The name the collections know it by: the file's, without its ending. */
     val originalName: String get() = fileName.substringBeforeLast('.')
+    /** Received from another device: the app's own copy, not the player's file. */
+    val isCopy: Boolean get() = uri.startsWith("file:")
     val extension: String get() = fileName.substringAfterLast('.', "").lowercase()
 }
 
@@ -125,7 +127,18 @@ object Library {
     fun addPlayTime(id: String, seconds: Long) = update(id) { it.copy(playSeconds = it.playSeconds + seconds) }
 
     /** Takes a game off the list. Its file, its saves and its save states are left alone. */
-    fun remove(id: String) = change(data.copy(games = data.games.filter { it.id != id }, removed = data.removed + id))
+    fun remove(id: String) {
+        // A game received from another device is the app's own copy, which nothing else would ever use or delete.
+        game(id)?.takeIf { it.isCopy }?.let { runCatching { File(Uri.parse(it.uri).path!!).delete() } }
+        change(data.copy(games = data.games.filter { it.id != id }, removed = data.removed + id))
+    }
+
+    /** A game another device sent, kept in the app's own folder. */
+    fun addReceived(file: File, name: String, title: String, system: GameSystem) {
+        val uri = Uri.fromFile(file)
+        val game = make(Found(uri, name, file.length()), null, name, system, file.length()).copy(title = title)
+        if (game(game.id) == null) change(data.copy(games = data.games + game, removed = data.removed - game.id))
+    }
 
     fun removeFolder(folder: String) {
         val inside = data.games.filter { it.uri.startsWith(folder) }.map { it.id }.toSet()
@@ -336,6 +349,7 @@ object Library {
     // ---- Reading games --------------------------------------------------------------------------------------------
 
     /** The whole game, in memory. Nothing is copied to storage. */
+    fun stream(game: Game): InputStream = open(Uri.parse(game.uri), game.entry)
     fun read(game: Game): ByteArray = open(Uri.parse(game.uri), game.entry).use { it.readBytes() }
 
     private fun open(uri: Uri, entry: String?): InputStream {
