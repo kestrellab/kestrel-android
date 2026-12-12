@@ -855,10 +855,14 @@ object SelfTest {
         val stranger = java.util.UUID.randomUUID().toString().uppercase()
         val manifest = """{"created":"2026-12-12T10:00:00Z","games":[{"id":"$there","system":"${game.system.id}","title":"Copper Wings"},{"id":"$stranger","system":"gb","title":"Not Here"}],"includesStates":true,"version":1}"""
         val phone = file("phone.zip", zip("manifest.json" to manifest.toByteArray(), "files/Saves/$there.sav" to later, "files/Saves/$stranger.sav" to first,
-            "files/States/$there/auto-0.state" to first, "android/Saves/$there/../../../escaped" to first))
+            "files/States/$there/auto-0.state" to first))
         val got = withContext(Dispatchers.IO) { SaveBackup.restore(phone) }
         check("an iPhone's backup is matched by title and console", save.readBytes().contentEquals(later) && got.files == 1 && got.left == listOf("Not Here"), "${got.files}, ${got.left}")
-        check("and nothing lands outside", context.filesDir.walk().none { it.name == "escaped" })
+        // Android itself won't open a zip with such a name in it, so nothing of it is used.
+        val sly = file("sly.zip", zip("manifest.json" to manifest.toByteArray(), "files/Saves/$there.sav" to first, "android/Saves/$there/../../../escaped" to first))
+        val outside = runCatching { withContext(Dispatchers.IO) { SaveBackup.restore(sly) } }
+        check("a backup can't write outside its place", context.filesDir.walk().none { it.name == "escaped" }, outside.exceptionOrNull()?.message)
+        save.writeBytes(later)
         val wrong = runCatching { withContext(Dispatchers.IO) { SaveBackup.restore(file("other.zip", zip("a.txt" to first))) } }.exceptionOrNull()
         check("another zip is refused", wrong is SaveProblem, wrong?.message)
 
