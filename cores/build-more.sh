@@ -159,8 +159,8 @@ if [[ $core == armsx2 ]]; then
   dep https://github.com/webmproject/libwebp v1.6.0 libwebp . -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF \
     -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF \
     -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
-  # Sound goes out through libretro: no OpenSL ES (SDL would link it; AAudio it only opens when asked).
-  dep https://github.com/libsdl-org/SDL release-3.2.26 sdl3 . -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_OPENSLES=OFF \
+  # Sound goes out through libretro, so SDL has no audio: on Android its audio would link OpenSL ES.
+  dep https://github.com/libsdl-org/SDL release-3.2.26 sdl3 . -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_AUDIO=OFF \
     -DSDL_EXAMPLES=OFF
   dep https://github.com/freetype/freetype VER-2-14-1 freetype . -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON \
     -DFT_DISABLE_PNG=ON -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON
