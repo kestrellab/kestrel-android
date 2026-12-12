@@ -61,6 +61,9 @@ class WifiServer(private val context: Context, private val root: File, name: Str
     private var began = 0L
     private var last = 0L
     private var moved = 0L
+    /** Nanoseconds the uploads spent waiting for the network, and checking and writing what came. */
+    private var waited = 0L
+    private var wrote = 0L
     private var closed = false
 
     private fun <T> busy(work: () -> T): T {
@@ -70,6 +73,8 @@ class WifiServer(private val context: Context, private val root: File, name: Str
                 began = System.nanoTime()
                 last = began
                 moved = 0
+                waited = 0
+                wrote = 0
                 runCatching { awake.acquire() }.onFailure { Log.w(TAG, "no Wi-Fi lock", it) }
                 Share.moving = true
                 thread(name = "wifi-sync-idle") { do Thread.sleep(1000) while (!rested()) }
@@ -78,15 +83,24 @@ class WifiServer(private val context: Context, private val root: File, name: Str
         try { return work() } finally { synchronized(traffic) { active--; last = System.nanoTime() } }
     }
 
-    private fun count(bytes: Long) = synchronized(traffic) { moved += bytes }
+    private fun count(bytes: Long, waiting: Long = 0, writing: Long = 0) = synchronized(traffic) { moved += bytes; waited += waiting; wrote += writing }
+
+    /** "5 GHz, linked at 866 Mbps": what the Wi-Fi itself could do at the moment. */
+    @Suppress("DEPRECATION")
+    private fun link(): String? = runCatching {
+        val info = (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo
+        val band = when (info.frequency) { in 2400..2500 -> "2.4 GHz"; in 4900..5900 -> "5 GHz"; in 5901..7200 -> "6 GHz"; else -> return@runCatching null }
+        if (info.linkSpeed > 0) "$band, linked at ${info.linkSpeed} Mbps" else band
+    }.getOrNull()
 
     /** Ten quiet seconds end it: an iPhone reads its own files in between. */
     private fun rested(): Boolean = synchronized(traffic) {
         if (!closed && (active > 0 || System.nanoTime() - last < 10_000_000_000)) return false
         val seconds = (last - began) / 1e9
         if (moved > 1_000_000 && seconds > 0) {
-            Log.i(TAG, "%d bytes in %.1f s, %.1f MB/s".format(moved, seconds, moved / 1e6 / seconds))
-            Share.moved(moved, seconds)
+            val wifi = link()
+            Log.i(TAG, "%d bytes in %.1f s, %.1f MB/s; waiting %.1f s, writing %.1f s; %s".format(moved, seconds, moved / 1e6 / seconds, waited / 1e9, wrote / 1e9, wifi))
+            Share.moved(Moved(moved, seconds, if (waited + wrote == 0L) null else waited.toDouble() / (waited + wrote), wifi))
         }
         began = 0
         runCatching { awake.release() }
@@ -200,21 +214,28 @@ class WifiServer(private val context: Context, private val root: File, name: Str
             if (request.length > 0) {
                 val file = File(root, ".upload-" + UUID.randomUUID()).also { staged = it }
                 val hash = MessageDigest.getInstance("SHA-256")
-                val from = System.nanoTime()
+                var at = System.nanoTime()
+                var waiting = 0L
+                var writing = 0L
                 file.outputStream().use { out ->
                     val buffer = ByteArray(1 shl 18)
                     var left = request.length
                     while (left > 0) {
                         val read = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
                         if (read < 0) throw IOException("the upload stopped")
+                        val came = System.nanoTime()
+                        waiting += came - at
                         hash.update(buffer, 0, read)
                         out.write(buffer, 0, read)
                         left -= read
+                        at = System.nanoTime()
+                        writing += at - came
                     }
                 }
                 body = hash.digest()
-                count(request.length)
-                if (request.length > 1_000_000) Log.i(TAG, "received %d bytes at %.1f MB/s".format(request.length, request.length * 1e3 / (System.nanoTime() - from)))
+                count(request.length, waiting, writing)
+                if (request.length > 1_000_000) Log.i(TAG, "received %d bytes at %.1f MB/s; waiting %.1f s, writing %.1f s"
+                    .format(request.length, request.length * 1e3 / (waiting + writing).coerceAtLeast(1), waiting / 1e9, writing / 1e9))
             }
             if (!genuine(request, key, body)) return reply(403)
             request.headers["x-kestrel-progress"]?.let { Share.heard(phone, runCatching { URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }.getOrDefault("").take(200)) }

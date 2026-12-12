@@ -31,6 +31,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
+/** A transfer that is over. `waiting` is the part of the time spent on the network and not on this device; null when nothing was received. */
+class Moved(val bytes: Long, val seconds: Double, val waiting: Double?, val wifi: String?)
+
 /** A paired iPhone, and the key its requests are signed with. */
 @Serializable
 data class Phone(val id: String, val name: String, val key: String)
@@ -168,10 +171,9 @@ object Share {
     var watching by mutableStateOf(false)
     /** The screen stays on: once it goes off, Android stops the app and with it the transfer. */
     val awake get() = on && (moving || watching || status != null)
-    /** How much the last transfer was, and how long it took. */
-    var lastMoved by mutableStateOf<Pair<Long, Double>?>(null)
+    var lastMoved by mutableStateOf<Moved?>(null)
         private set
-    fun moved(bytes: Long, seconds: Double) { lastMoved = bytes to seconds }
+    fun moved(transfer: Moved) { lastMoved = transfer }
 
     /** Devices whose version sends everything at once. While there is one, nothing can wait to be asked for. */
     var older by mutableStateOf<List<String>>(emptyList())

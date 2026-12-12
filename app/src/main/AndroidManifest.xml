@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Keeps the Wi-Fi at full speed while another device sends or fetches. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- To say which Wi-Fi band a slow transfer was on. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />

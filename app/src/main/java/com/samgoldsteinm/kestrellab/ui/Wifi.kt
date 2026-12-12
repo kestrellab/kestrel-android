@@ -54,9 +54,12 @@ fun WifiScreen() {
                     Txt(it, 13f, weight = 600)
                 }
             }
-            if (Share.on) Share.lastMoved?.let { (bytes, seconds) ->
+            if (Share.on) Share.lastMoved?.let { last ->
+                val bytes = last.bytes
+                val seconds = last.seconds
                 Txt("Last transfer: ${Formatter.formatShortFileSize(context, bytes)} in ${if (seconds < 60) "${seconds.toInt().coerceAtLeast(1)} s" else "${(seconds / 60).toInt()} min ${(seconds % 60).toInt()} s"}, " +
-                    "${"%.1f".format(bytes / 1e6 / seconds)} MB/s", 13f, weight = 500, colour = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 8.dp))
+                    "${"%.1f".format(bytes / 1e6 / seconds)} MB/s." + (last.wifi?.let { "\nWi-Fi: $it." } ?: "") +
+                    (last.waiting?.let { "\nOf the time spent receiving, ${(it * 100).toInt()}% was waiting for the iPhone or the Wi-Fi, and the rest was saving on this device." } ?: ""), 13f, weight = 500, colour = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 8.dp))
             }
             Share.problem?.let { Txt(it, 13f, weight = 600, colour = colours.rose, modifier = Modifier.padding(vertical = 8.dp)) }
         }
