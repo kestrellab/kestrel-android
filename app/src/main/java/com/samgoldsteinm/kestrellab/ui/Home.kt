@@ -350,7 +350,7 @@ fun Backdrop(games: List<Game>, position: () -> Float, cinema: Boolean, wide: Bo
     val p = colours
     val fields = games.map { Art.field(it) }
     val near by remember(games) { derivedStateOf { position().roundToInt() } }
-    val patterns = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1) Art.pattern(game) else null } else emptyList()
+    val patterns = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1 && !Art.file(game.id).exists()) Art.pattern(game) else null } else emptyList()
     val heroes = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1) Art.cover(game, 2000) else null } else emptyList()
     Canvas(Modifier.fillMaxSize()) {
         drawRect(p.graphite)

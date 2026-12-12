@@ -93,6 +93,7 @@ object SelfTest {
 
         for (deck in DeckStyle.entries) {
             Prefs.deck = deck
+            delay(4000) // its covers are decoded at their own size, slowly on the emulator
             shot("02-home-${deck.name}")
         }
         Prefs.deck = DeckStyle.Spotlight

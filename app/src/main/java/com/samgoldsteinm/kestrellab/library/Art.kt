@@ -67,7 +67,8 @@ object Art {
             if (image == null) image = decode(game.id, key, size)
             if (image == null) lookUp(game)
         }
-        return image
+        // Another size of it does until this one is ready, rather than a moment without a cover.
+        return image ?: listOf(900, 400, 2000).firstNotNullOfOrNull { memory.get("${game.id}/${revisions[game.id] ?: 0}/$it") }
     }
 
     private suspend fun decode(id: String, key: String, size: Int): ImageBitmap? = decoding.withPermit {
