@@ -72,7 +72,7 @@ class SessionTest {
 
         private fun frame(pads: Array<NetPad?>) {
             var all = 17L
-            for (pad in pads) all = all * 1_000_003 + if (pad == null) 5 else pad.buttons * 65_537L + pad.lx * 257L + pad.ly * 17L + pad.rx * 3L + pad.ry
+            for (pad in pads) all = all * 1_000_003 + if (pad == null) 0 else pad.buttons * 65_537L + pad.lx * 257L + pad.ly * 17L + pad.rx * 3L + pad.ry
             val at = frames and 4095
             memory[at] = memory[at] * 6_364_136_223_846_793_005L + all + hidden
             hidden = hidden * 31 + memory[(at * 7) and 4095]
@@ -185,6 +185,80 @@ class SessionTest {
         assertNull(friend.status.value.problem)
         val (a, b) = hostGame.frames to friendGame.frames
         wait("both play on alone") { hostGame.frames > a + 50 && friendGame.frames > b + 50 }
+    }
+
+    /** Kestrel Lab for Windows' own code as the other player (tools/netplay-windows), where the job has built it. */
+    private inner class Windows(lobby: TestLobby, vararg arguments: String) {
+        private val process = ProcessBuilder("dotnet", System.getenv("KESTREL_WINDOWS_PLAYER"), *arguments)
+            .apply { environment()["KESTREL_LOBBY"] = lobby.address }.redirectErrorStream(true).start()
+        val lines = CopyOnWriteArrayList<String>()
+
+        init {
+            closing += { process.destroyForcibly() }
+            thread(isDaemon = true) { runCatching { process.inputStream.bufferedReader().forEachLine(lines::add) } }
+        }
+
+        fun said(start: String) = lines.lastOrNull { it.startsWith(start) }
+        fun leave() { process.outputStream.run { write("leave\n".toByteArray()); flush() } }
+
+        /** 700 more frames, the same here and there. */
+        fun inStep(device: Device) {
+            fun count() = said("frame ")?.split(' ')?.get(1)?.toInt() ?: 0
+            val to = count() + 700
+            wait("700 frames: ${lines.takeLast(5)}") { count() >= to && device.history.size >= to }
+            val here = device.history.toList()
+            var compared = 0
+            for (line in lines.takeLastWhile { !it.startsWith("frame 100 ") }) {
+                val (_, number, value) = line.takeIf { it.startsWith("frame ") }?.split(' ') ?: continue
+                if (number.toInt() <= here.size) { assertEquals("frame $number", value.toLong(), here[number.toInt() - 1]); compared++ }
+            }
+            assertTrue(compared >= 5)
+            assertTrue(lines.none { "drifted" in it })
+        }
+    }
+
+    private fun windows(lobby: TestLobby, vararg arguments: String): Windows {
+        org.junit.Assume.assumeTrue("the Windows player isn't built here", System.getenv("KESTREL_WINDOWS_PLAYER") != null)
+        return Windows(lobby, *arguments)
+    }
+
+    @Test fun joiningWindows() {
+        val lobby = lobby()
+        val pc = windows(lobby, "host")
+        wait("the PC's room: ${pc.lines}") { pc.said("code ") != null }
+        val here = join(lobby, "Android")
+        found(here)
+        assertEquals(game.copy(options = options), here.status.value.game)
+        here.accept()
+        val device = device(here, 2)
+        playing(here, players = 2)
+        assertEquals(mapOf(0 to "Windows", 1 to "Android"), here.status.value.players)
+        pc.inStep(device)
+        pc.leave()
+        wait("the PC's goodbye arrives", 5) { here.status.value.phase == NetplayPhase.ENDED }
+        assertEquals("The host left", here.status.value.problem)
+    }
+
+    @Test fun hostingWindows() {
+        val lobby = lobby()
+        val here = host(lobby, "Android")
+        val device = device(here, 1)
+        val pc = windows(lobby, "join", "ABC234")
+        playing(here, players = 2)
+        assertEquals("game Test gba ab crc:00000001:4 4 mgba_libretro [mgba_idle_optimization, Remove Known]", pc.said("game "))
+        assertEquals(mapOf(0 to "Android", 1 to "Windows"), here.status.value.players)
+        pc.inStep(device)
+        // A third player, whose state the PC has to load too.
+        val friend = join(lobby, "Friend")
+        found(friend)
+        friend.accept()
+        val third = device(friend, 3)
+        playing(here, friend, players = 3)
+        inStep(device, third, frames = 300)
+        pc.inStep(device)
+        here.leave()
+        wait("the goodbye arrives at the PC", 5) { pc.said("ended ") != null }
+        assertEquals("ended Android left", pc.said("ended "))
     }
 
     @Test fun theHostLeaves() {
