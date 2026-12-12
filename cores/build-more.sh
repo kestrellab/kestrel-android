@@ -159,9 +159,9 @@ if [[ $core == armsx2 ]]; then
   dep https://github.com/webmproject/libwebp v1.6.0 libwebp . -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF \
     -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF \
     -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
-  # Sound goes out through libretro, so SDL has no audio: on Android its audio would link OpenSL ES.
+  # Picture and sound go out through libretro, so SDL has neither: on Android they would link OpenSL ES and GLES 1.
   dep https://github.com/libsdl-org/SDL release-3.2.26 sdl3 . -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_AUDIO=OFF \
-    -DSDL_EXAMPLES=OFF
+    -DSDL_VIDEO=OFF -DSDL_EXAMPLES=OFF
   dep https://github.com/freetype/freetype VER-2-14-1 freetype . -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON \
     -DFT_DISABLE_PNG=ON -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON
   dep https://github.com/sammycage/plutovg v1.3.2 plutovg . -DPLUTOVG_BUILD_EXAMPLES=OFF
@@ -171,6 +171,21 @@ if [[ $core == armsx2 ]]; then
   dep https://github.com/the-tcpdump-group/libpcap libpcap-1.10.5 libpcap . -DDISABLE_DBUS=ON -DDISABLE_RDMA=ON \
     -DDISABLE_DAG=ON -DDISABLE_SEPTEL=ON -DDISABLE_SNF=ON -DDISABLE_TC=ON -DDISABLE_NETMAP=ON -DDISABLE_DPDK=ON \
     -DDISABLE_BLUETOOTH=ON -DDISABLE_LINUX_USBMON=ON -DBUILD_WITH_LIBNL=OFF -DENABLE_REMOTE=OFF
+  # Its shaders and game list are compiled in from its source. So is patches.zip (the widescreen and no-interlacing
+  # patches its options offer), which its CMake would otherwise download ready-made: here it is zipped flat, as PCSX2
+  # reads it, from PCSX2's own patch collection at a fixed revision.
+  patches="$root/build/src-pcsx2_patches"
+  if [[ ! -d "$patches/.git" ]]; then git init -q "$patches"; git -C "$patches" remote add origin https://github.com/PCSX2/pcsx2_patches.git; fi
+  git -C "$patches" fetch -q --depth=1 origin 835dc05900b9d2360eaccda5f7d75e94ed1241a3
+  git -C "$patches" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+  python3 -c 'import os, sys, zipfile
+folder = sys.argv[2]
+names = sorted(n for n in os.listdir(folder) if n.endswith(".pnach"))
+assert names, "no patches"
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
+    for name in names: out.writestr(zipfile.ZipInfo(name), open(os.path.join(folder, name), "rb").read(), zipfile.ZIP_DEFLATED)
+print(len(names), "patches")' "$work/patches.zip" "$patches/patches"
+  args+=(-DARMSX2_PATCHES_ZIP="$work/patches.zip" -DARMSX2_PATCHES_ZIP_URL=none)
 fi
 
 built=
@@ -221,32 +236,6 @@ if [[ $core == dolphin ]]; then
   (cd "$src/Data" && zip -qr "$out/dolphin_assets.zip" $(for item in GameSettings GC Wii Shaders Maps Load codehandler.bin \
     totaldb.dsy wiitdb-en.txt; do [[ -e "Sys/$item" ]] && echo "Sys/$item"; done))
   cp "$src/Externals/licenses.md" "$out/dolphin_parts.LICENSE.txt"
-fi
-
-if [[ $core == armsx2 ]]; then
-  # What it reads while running, from its source: the host puts this in <system folder>/pcsx2, next to the player's own
-  # BIOS in pcsx2/bios. The game list, the OpenGL shaders, the on-screen font, and patches.zip: the widescreen and
-  # no-interlacing patches from PCSX2's own patch collection, at a fixed revision, zipped flat as PCSX2 reads them.
-  patches="$root/build/src-pcsx2_patches"
-  if [[ ! -d "$patches/.git" ]]; then git init -q "$patches"; git -C "$patches" remote add origin https://github.com/PCSX2/pcsx2_patches.git; fi
-  git -C "$patches" fetch -q --depth=1 origin 835dc05900b9d2360eaccda5f7d75e94ed1241a3
-  git -C "$patches" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
-  (cd "$src/bin" && python3 -c 'import os, sys, zipfile
-with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
-    for top in sys.argv[3:]:
-        files = [top] if os.path.isfile(top) else sorted(os.path.join(d, f) for d, _, fs in os.walk(top) for f in fs)
-        assert files, top + " is missing"
-        for name in files: out.writestr(zipfile.ZipInfo(name), open(name, "rb").read(), zipfile.ZIP_DEFLATED)
-    import io
-    pack = io.BytesIO()
-    with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as inner:
-        folder = os.path.join(sys.argv[2], "patches")
-        names = sorted(n for n in os.listdir(folder) if n.endswith(".pnach"))
-        assert names, "no patches"
-        for name in names: inner.writestr(zipfile.ZipInfo(name), open(os.path.join(folder, name), "rb").read(), zipfile.ZIP_DEFLATED)
-    out.writestr(zipfile.ZipInfo("resources/patches.zip"), pack.getvalue(), zipfile.ZIP_STORED)
-' "$out/armsx2_assets.zip" "$patches" resources/GameIndex.yaml resources/shaders/common resources/shaders/opengl \
-    resources/fonts/Roboto-Regular.ttf resources/fonts/Roboto-Regular-copyright)
 fi
 
 # The library must be arm64, export the libretro calls, and need nothing but Android's own libraries.
