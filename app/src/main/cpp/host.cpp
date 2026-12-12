@@ -537,6 +537,12 @@ private:
         setpriority(PRIO_PROCESS, 0, -8); // this thread only, on Linux
         if (!core.open(request.core.c_str())) return "The emulator for this console could not be opened.";
         core.set_environment(environment);
+        retro_system_info info{};
+        core.get_system_info(&info);
+        coreName = std::string(info.library_name ? info.library_name : "") + " " + (info.library_version ? info.library_version : "");
+        core.init();
+        initialised = true;
+        // After init, as RetroArch does: Mesen and Mesen-S only then have the objects these are kept in.
         core.set_video_refresh(video);
         core.set_audio_sample([](int16_t l, int16_t r) {
             const int16_t both[2] = {l, r};
@@ -548,11 +554,6 @@ private:
         });
         core.set_input_poll([] {});
         core.set_input_state(input);
-        retro_system_info info{};
-        core.get_system_info(&info);
-        coreName = std::string(info.library_name ? info.library_name : "") + " " + (info.library_version ? info.library_version : "");
-        core.init();
-        initialised = true;
         describe();
         retro_game_info game{};
         game.path = request.path.c_str();

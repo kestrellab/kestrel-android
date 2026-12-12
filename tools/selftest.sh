@@ -7,6 +7,8 @@ mkdir -p "$out"
 adb shell getprop ro.product.cpu.abilist
 adb install -r --abi arm64-v8a "$apk" || adb install -r "$apk" || exit 1
 adb shell settings put global window_animation_scale 0
+# The emulator's own launcher stalls now and then; its box would cover the pictures.
+adb shell settings put global hide_error_dialogs 1
 adb shell settings put secure immersive_mode_confirmations confirmed
 
 run() { # <what> <seconds>

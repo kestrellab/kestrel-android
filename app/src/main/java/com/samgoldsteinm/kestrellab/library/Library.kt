@@ -142,7 +142,7 @@ object Library {
     /** Jump back in: last played first, then favourites, then what was added last. */
     fun quickPlay(system: GameSystem?, limit: Int = 10): List<Game> = games
         .filter { system == null || it.system == system }
-        .sortedWith(compareByDescending<Game> { it.lastPlayedAt ?: 0 }.thenByDescending { it.favorite }
+        .sortedWith(compareByDescending<Game> { it.lastPlayedAt ?: 0L }.thenByDescending { it.favorite }
             .thenByDescending { it.addedAt }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title })
         .take(limit)
 
@@ -154,7 +154,7 @@ object Library {
                 (words.isEmpty() || it.title.lowercase().contains(words))
         }.sortedWith(when (sort) {
             LibrarySort.Title -> byTitle
-            LibrarySort.Recent -> compareByDescending<Game> { it.lastPlayedAt ?: 0 }.then(byTitle)
+            LibrarySort.Recent -> compareByDescending<Game> { it.lastPlayedAt ?: 0L }.then(byTitle)
             LibrarySort.Added -> compareByDescending<Game> { it.addedAt }.then(byTitle)
             LibrarySort.Played -> compareByDescending<Game> { it.playSeconds }.then(byTitle)
             LibrarySort.Console -> compareBy<Game> { it.system.ordinal }.then(byTitle)
