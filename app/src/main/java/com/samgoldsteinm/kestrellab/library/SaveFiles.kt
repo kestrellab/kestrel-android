@@ -87,7 +87,8 @@ object SaveBackup {
     }
 
     private fun write(games: List<Game>, states: Boolean, name: String): File {
-        val at = File(folder, "$name.zip")
+        // Two in one second are still two backups.
+        val at = generateSequence(1) { it + 1 }.map { File(folder, if (it == 1) "$name.zip" else "$name ($it).zip") }.first { !it.exists() }
         var count = 0
         replace(at) { part ->
             ZipOutputStream(part.outputStream().buffered()).use { zip ->
