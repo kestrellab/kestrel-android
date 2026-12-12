@@ -55,25 +55,26 @@ const val WIDE = 920f / 430f
 const val PORTRAIT = 600f / 900f
 
 /** Draws a picture inside the space, whole, or filling it with the edges cut off. */
-fun DrawScope.drawPicture(picture: ImageBitmap, fill: Boolean, alpha: Float = 1f, quality: FilterQuality = FilterQuality.Medium) {
+fun DrawScope.drawPicture(picture: ImageBitmap, fill: Boolean, alpha: Float = 1f, quality: FilterQuality = FilterQuality.Medium, left: Boolean = false) {
     val sx = size.width / picture.width
     val sy = size.height / picture.height
     val scale = if (fill) max(sx, sy) else min(sx, sy)
     val w = picture.width * scale
     val h = picture.height * scale
     clipRect {
-        drawImage(picture, dstOffset = IntOffset(((size.width - w) / 2).roundToInt(), ((size.height - h) / 2).roundToInt()),
+        drawImage(picture, dstOffset = IntOffset(if (left) 0 else ((size.width - w) / 2).roundToInt(), ((size.height - h) / 2).roundToInt()),
             dstSize = IntSize(ceil(w).toInt(), ceil(h).toInt()), alpha = alpha, filterQuality = quality)
     }
 }
 
 /**
  * A game's cover in any space. Box art that doesn't fit the space is shown whole over its own softened colours; a game
- * without art gets its console's colours, a pattern of its own and its title.
+ * without art gets its console's colours, a pattern of its own and its title. `left` stands a cover that doesn't fill the
+ * space at its left edge, for words beside it.
  */
 @Composable
 fun GameArt(game: Game, modifier: Modifier = Modifier, pixels: Int = 400, title: Boolean = false, mixed: Boolean = true, tag: Boolean = false,
-            star: Boolean = true) {
+            star: Boolean = true, left: Boolean = false) {
     val cover = Art.cover(game, pixels)
     val field = if (mixed && cover != null) Art.field(game) else null
     val pattern = Art.pattern(game)
@@ -99,7 +100,7 @@ fun GameArt(game: Game, modifier: Modifier = Modifier, pixels: Int = 400, title:
                     }
                 }
                 // Close enough to the space's shape: fill it rather than leave a thin edge.
-                drawPicture(cover, fill = fits > 0.94f)
+                drawPicture(cover, fill = fits > 0.94f, left = left && fits <= 0.94f)
             }
         }
         if (cover == null && title || tag) {
@@ -193,10 +194,10 @@ fun GameTile(game: Game, style: TileStyle, aspect: Float, mixed: Boolean, showsN
 
 /** A card on the "Jump back in" deck: the art, a lit edge, and a dark layer for cards further back. `inside` lays out the art alone. */
 @Composable
-fun DeckArt(game: Game, radius: Dp, modifier: Modifier = Modifier, pixels: Int = 900, inside: Modifier = Modifier, dim: () -> Float = { 0f }) {
+fun DeckArt(game: Game, radius: Dp, modifier: Modifier = Modifier, pixels: Int = 900, inside: Modifier = Modifier, left: Boolean = false, dim: () -> Float = { 0f }) {
     GameArt(game, modifier.clip(RoundedCornerShape(radius)).border(1.dp, edge(0.38f, 0.06f), RoundedCornerShape(radius)).drawWithContent {
         drawContent()
         val dark = dim()
         if (dark > 0f) drawRect(Color.Black, alpha = dark.coerceAtMost(1f))
-    }.then(inside), pixels = pixels, star = false)
+    }.then(inside), pixels = pixels, star = false, left = left)
 }

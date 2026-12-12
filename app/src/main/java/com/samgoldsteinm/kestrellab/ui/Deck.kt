@@ -16,12 +16,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
@@ -38,8 +39,11 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import kotlin.math.abs
 import kotlin.math.max
@@ -175,8 +179,9 @@ private fun SpotlightRow(games: List<Game>, position: () -> Float, current: Int,
                     DeckArt(game, 22.dp, Modifier.fillMaxSize().card(index, current, game, open, select)) {
                         min(1f, abs(index - position()) * 0.56f) * 0.3f
                     }
-                    Spacer(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).wash(Brush.verticalGradient(
-                        0.25f to Color.Transparent, 0.6f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black.copy(alpha = 0.9f))))
+                    // Darker only where the words are, and only on the card that shows them.
+                    Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = max(0f, 1 - abs(index - position()) * 1.8f) }.clip(RoundedCornerShape(22.dp))
+                        .wash(Brush.verticalGradient(0.42f to Color.Transparent, 0.7f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.8f))))
                     // Only the game in front has its words: on a card tucked behind it they would be cut off.
                     Box(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = max(0f, 1 - abs(index - position()) * 1.8f) }.padding(16.dp)) { info(game, 20f * min(scale, 1.2f), index == current) }
                 }
@@ -352,18 +357,31 @@ fun shelf(count: Int, at: Float, spine: Float, gap: Float, open: Float, room: Fl
     }
 }
 
-/** A picture always as large as the open book, seen through a book as wide as it is now: opening it uncovers more. */
-private fun Modifier.uncovered(open: () -> Int) = layout { picture, space ->
-    val width = max(space.maxWidth, open())
-    val placed = picture.measure(Constraints.fixed(width, space.maxHeight))
-    layout(space.maxWidth, space.maxHeight) { placed.place((space.maxWidth - width) / 2, 0) }
+/** The open book's size, and its cover's: the cover stands whole at the left, the words beside it. */
+private class OpenBook(val size: IntSize, shape: Float?, gap: Float) {
+    /** Nothing for a game without a cover, whose pattern fills the book. */
+    val cover = if (shape == null) 0f else min(size.width.toFloat(), size.height * shape)
+    /** What the closed book shows the middle of. */
+    val middle = if (shape == null) size.width / 2f else cover / 2
+    val words = (size.width - cover - gap).coerceIn(size.width * 0.5f, size.width * 0.66f)
 }
 
-/** Words set once, for the open book, so they don't wrap again while it closes. They stand at its right edge. */
-private fun Modifier.unsqueezed(open: () -> Int) = layout { words, space ->
-    val placed = words.measure(Constraints(maxWidth = max(space.maxWidth, open()) * 3 / 5, maxHeight = space.maxHeight))
-    val width = min(placed.width, space.maxWidth)
-    layout(width, placed.height) { placed.place(width - placed.width, 0) }
+/** A picture always as large as the open book, seen through a book as wide as it is now: opening it uncovers more. */
+private fun Modifier.uncovered(book: () -> OpenBook) = layout { picture, space ->
+    val open = book()
+    val width = max(space.maxWidth, open.size.width)
+    val placed = picture.measure(Constraints.fixed(width, space.maxHeight))
+    layout(space.maxWidth, space.maxHeight) {
+        placed.place(-(open.middle - space.maxWidth / 2f).coerceIn(0f, (width - space.maxWidth).toFloat()).roundToInt(), 0)
+    }
+}
+
+/** Words set once, for the open book, so they don't wrap again while it closes. */
+private fun Modifier.unsqueezed(book: () -> OpenBook) = layout { words, space ->
+    val room = book().words.roundToInt()
+    val placed = words.measure(Constraints(maxWidth = room, maxHeight = space.maxHeight))
+    val width = min(room, space.maxWidth)
+    layout(width, placed.height) { placed.place(width - room, 0) }
 }
 
 /** The others stand as slim spines with their titles up them; the chosen one opens out like a book off the shelf. */
@@ -371,21 +389,28 @@ private fun Modifier.unsqueezed(open: () -> Int) = layout { words, space ->
 private fun Spines(games: List<Game>, position: () -> Float, current: Int, scale: Float, modifier: Modifier,
                    info: @Composable (Game, Float, Boolean) -> Unit, open: (Game) -> Unit, select: (Int) -> Unit) {
     fun openness(index: Int) = max(0f, 1 - abs(index - position()))
-    var opened by remember { mutableIntStateOf(0) }
+    var opened by remember { mutableStateOf(IntSize.Zero) }
     Layout(content = {
         games.forEachIndexed { index, game ->
             key(game.id) {
+                val shape = Art.cover(game, 900)?.let { it.width.toFloat() / it.height }
+                val space = with(LocalDensity.current) { 18.dp.toPx() }
+                val book = { OpenBook(opened, shape, space) }
                 Box(Modifier.glow(Color.Black.copy(alpha = 0.5f), 16.dp, 12.dp, 8.dp).clip(RoundedCornerShape(16.dp))) {
                     DeckArt(game, 16.dp, Modifier.fillMaxSize().card(index, current, game, open, select),
-                        inside = Modifier.uncovered { opened }) { (1 - openness(index)) * 0.55f }
-                    Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = openness(index) }.wash(Brush.horizontalGradient(
-                        0.3f to Color.Transparent, 0.62f to Color.Black.copy(alpha = 0.9f))))
+                        inside = Modifier.uncovered(book), left = true) { (1 - openness(index)) * 0.35f }
+                    Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = openness(index) }.drawBehind {
+                        // Only under the words: the cover keeps its own colours.
+                        val open = book()
+                        val from = min(if (open.cover > 0) open.cover else size.width, size.width - open.words - space).coerceAtLeast(0f)
+                        drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.5f), startX = from, endX = from + space))
+                    })
                     // The title up the spine, read from the bottom as on a book.
                     Box(Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = max(0f, 1 - openness(index) * 2.5f) }) {
-                        Upwards(scale) { Txt(game.title, 12f * scale, weight = 800, lines = 1) }
+                        Upwards(scale) { Txt(game.title, 12f * scale, weight = 800, lines = 1, shadow = true) }
                     }
                     if (index == current) {
-                        Box(Modifier.align(Alignment.CenterEnd).graphicsLayer { alpha = ((openness(index) - 0.6f) / 0.4f).coerceIn(0f, 1f).let { it * it } }.unsqueezed { opened }) {
+                        Box(Modifier.align(Alignment.CenterEnd).graphicsLayer { alpha = ((openness(index) - 0.6f) / 0.4f).coerceIn(0f, 1f).let { it * it } }.unsqueezed(book)) {
                             info(game, 21f * min(scale, 1.3f), true)
                         }
                     }
@@ -400,7 +425,7 @@ private fun Spines(games: List<Game>, position: () -> Float, current: Int, scale
         val wide = min(space.maxWidth * 0.56f, 520 * dp)
         val h = space.maxHeight - 10 * density
         val side = 20 * density
-        if (opened != wide.roundToInt()) opened = wide.roundToInt()
+        IntSize(wide.roundToInt(), h.roundToInt()).let { if (opened != it) opened = it }
         val books = shelf(cards.size, at, spine, gap, wide, space.maxWidth - 2 * side)
         val placed = cards.mapIndexed { i, card -> card.measure(Constraints.fixed(books[i].second.roundToInt(), h.roundToInt())) }
         layout(space.maxWidth, space.maxHeight) {
