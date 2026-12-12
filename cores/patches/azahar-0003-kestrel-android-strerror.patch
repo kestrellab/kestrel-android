@@ -1,0 +1,40 @@
+Kestrel Lab: bionic gives the GNU strerror_r (returning the text) when _GNU_SOURCE is on, which the Android libretro
+build then calls as the XSI one (returning an int) and fails to compile. Two overloads take either. GPL-2.0-or-later, as Azahar.
+
+diff --git a/src/common/error.cpp b/src/common/error.cpp
+index 45683c9..10d269d 100644
+--- a/src/common/error.cpp
++++ b/src/common/error.cpp
+@@ -18,6 +18,17 @@
+ 
+ namespace Common {
+ 
++#ifndef _WIN32
++// Kestrel Lab: strerror_r is the GNU one (returning the text) or the XSI one (returning 0) depending on the C library
++// and its feature macros; bionic with _GNU_SOURCE gives the GNU one even in libretro builds. Overloads take either.
++[[maybe_unused]] static std::string FromStrerror(int result, const char* buffer) {
++    return result == 0 ? std::string(buffer) : "(strerror_r failed to format error)";
++}
++[[maybe_unused]] static std::string FromStrerror(const char* result, const char*) {
++    return std::string(result);
++}
++#endif
++
+ std::string NativeErrorToString(int e) {
+ #ifdef _WIN32
+     LPSTR err_str;
+@@ -40,12 +51,8 @@ std::string NativeErrorToString(int e) {
+     const char* str = strerror_r(e, err_str, sizeof(err_str));
+     return std::string(str);
+ #else
+-    // Thread safe (XSI-compliant)
+-    int second_err = strerror_r(e, err_str, sizeof(err_str));
+-    if (second_err != 0) {
+-        return "(strerror_r failed to format error)";
+-    }
+-    return std::string(err_str);
++    // Thread safe (XSI-compliant, or GNU on bionic)
++    return FromStrerror(strerror_r(e, err_str, sizeof(err_str)), err_str);
+ #endif // GLIBC etc.
+ #endif // _WIN32
+ }

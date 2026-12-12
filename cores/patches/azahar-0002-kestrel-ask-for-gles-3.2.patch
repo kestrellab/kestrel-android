@@ -1,0 +1,18 @@
+Kestrel Lab: on OpenGL ES, ask for ES 3.2 by version (RETRO_HW_CONTEXT_OPENGLES_VERSION) instead of OPENGLES3, which a
+frontend may answer with ES 3.0. The renderer needs 3.2, so an older device is refused at the start. GPL-2.0-or-later, as Azahar.
+
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+index 54df4dc..3409a58 100644
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -576,7 +576,9 @@ bool retro_load_game(const struct retro_game_info* info) {
+         LOG_INFO(Frontend, "Using OpenGL hw renderer");
+         LibRetro::SetHWSharedContext();
+ #if defined(USING_GLES)
+-        emu_instance->hw_render.context_type = RETRO_HW_CONTEXT_OPENGLES3;
++        // Kestrel Lab: OPENGLES3 means ES 3.0 to a frontend, which can't run this renderer; ask for 3.2 by version, so a
++        // device without it is refused at the start instead of showing a black screen.
++        emu_instance->hw_render.context_type = RETRO_HW_CONTEXT_OPENGLES_VERSION;
+         emu_instance->hw_render.version_major = 3;
+         emu_instance->hw_render.version_minor = 2;
+ #else
