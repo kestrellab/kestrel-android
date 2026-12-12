@@ -3,6 +3,10 @@ name: try cores
 # Builds the later cores on their own, on branches: a core joins build.yml's app once it is known to work.
 on:
   workflow_dispatch:
+    inputs:
+      core:
+        description: One core by name, or nothing for all of them
+        default: ""
 
 permissions:
   contents: read
@@ -18,7 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: list
-        run: echo "cores=$(bash cores/build-more.sh list)" >> "$GITHUB_OUTPUT"
+        env:
+          ONE: ${{ inputs.core }}
+        run: echo "cores=$([ -n "$ONE" ] && echo "[\"$ONE\"]" || bash cores/build-more.sh list)" >> "$GITHUB_OUTPUT"
   core:
     name: ${{ matrix.core }}
     needs: list

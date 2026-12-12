@@ -65,6 +65,12 @@ case "${1:-}" in
   ppsspp)     url=https://github.com/hrydgard/ppsspp;               rev=77106069bf68fd80d4a7a5a519ae9d06b5677c4b; build=cmake; license=LICENSE.TXT
               args=(-DLIBRETRO=ON -DUSE_FFMPEG=ON -DUSE_SYSTEM_FFMPEG=OFF -DUSE_DISCORD=OFF -DUSE_MINIUPNPC=OFF
                     -DUSE_SYSTEM_LIBPNG=OFF -DUSE_CCACHE=OFF) ;;
+  # GameCube and Wii, drawing with OpenGL like the others here.
+  dolphin)    url=https://github.com/libretro/dolphin;              rev=0863ee3700978e826b0d95b72d4742e537a7325b; build=cmake
+              license=LICENSES/GPL-2.0-or-later.txt
+              args=(-DLIBRETRO=ON -DENABLE_VULKAN=OFF -DUSE_MGBA=ON -DENABLE_QT=OFF -DENABLE_TESTS=OFF -DENABLE_ANALYTICS=OFF
+                    -DENABLE_AUTOUPDATE=OFF -DUSE_DISCORD_PRESENCE=OFF -DUSE_RETRO_ACHIEVEMENTS=OFF -DENCODE_FRAMEDUMPS=OFF
+                    -DUSE_UPNP=OFF -DUSE_SYSTEM_LIBS=OFF) ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1
@@ -82,7 +88,7 @@ for lib in pthread rt; do "$tools/llvm-ar" rcs "$stubs/lib$lib.a"; done
 link="-static-libstdc++ -L$stubs -Wl,-z,max-page-size=16384"
 # Emulators that open discs themselves get cores/files.c, which lets them read the player's folder without a copy.
 files=
-case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp)
+case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin)
   "$tools/aarch64-linux-android$api-clang" -O2 -fPIC -c "$root/cores/files.c" -o "$root/build/files.o"
   files="$root/build/files.o"
   for call in fopen fopen64 open open64 __open_2 stat stat64 lstat access; do files="$files -Wl,--wrap=$call"; done ;;
@@ -102,6 +108,11 @@ elif [[ $core == ppsspp ]]; then # only what it builds from: its test suites sta
   git -C "$src" submodule update -q --init --recursive --depth 1 -- libretro/libretro-common ext/armips ext/glslang \
     ext/SPIRV-Cross ext/rapidjson ext/miniupnp ext/zstd ext/cpu_features ext/rcheevos ext/libchdr ext/lua ext/nanosvg \
     ext/aemu_postoffice ext/libadrenotools ext/OpenXR-SDK
+elif [[ $core == dolphin ]]; then # the iPhone's list: none of the desktop app's
+  (cd "$src/Externals" && git submodule update -q --init --recursive --depth 1 -- SFML/SFML Vulkan-Headers \
+    VulkanMemoryAllocator bzip2/bzip2 cpp-optparse/cpp-optparse curl/curl enet/enet fmt/fmt glslang/glslang imgui/imgui \
+    implot/implot libspng/libspng lz4/lz4 mGBA/mgba minizip-ng/minizip-ng pugixml/pugixml spirv_cross/SPIRV-Cross \
+    tinygltf/tinygltf xxhash/xxHash zlib-ng/zlib-ng zstd/zstd)
 elif [[ $core != mupen64plus_next ]]; then # its tree already holds what it builds, and one submodule has no address
   git -C "$src" submodule update -q --init --recursive --depth 1 2>/dev/null || git -C "$src" submodule update -q --init --recursive
 fi
@@ -155,6 +166,12 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
 ' "$out/ppsspp_assets.zip" compat.ini flash0 ppge_atlas.meta ppge_atlas.zim font_atlas.meta font_atlas.zim \
     asciifont_atlas.meta asciifont_atlas.zim langregion.ini lang/en_US.ini adhoc-servers.json infra-dns.json)
   cat "$src/ext/ffmpeg/COPYING.LGPLv2.1" > "$out/ppsspp_ffmpeg.LICENSE.txt"
+fi
+if [[ $core == dolphin ]]; then
+  # The same files the iPhone app carries, all from its source: the host puts this in <system folder>/dolphin-emu.
+  (cd "$src/Data" && zip -qr "$out/dolphin_assets.zip" $(for item in GameSettings GC Wii Shaders Maps Load codehandler.bin \
+    totaldb.dsy wiitdb-en.txt; do [[ -e "Sys/$item" ]] && echo "Sys/$item"; done))
+  cp "$src/Externals/licenses.md" "$out/dolphin_parts.LICENSE.txt"
 fi
 
 # The library must be arm64, export the libretro calls, and need nothing but Android's own libraries.

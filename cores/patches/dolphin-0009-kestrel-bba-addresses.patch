@@ -1,0 +1,30 @@
+Kestrel Lab: broadband adapter DNS server and XLink Kai address from the frontend (KESTREL_BBA_DNS,
+KESTREL_BBA_XLINK_IP).
+
+diff --git a/Source/Core/DolphinLibretro/Boot.cpp b/Source/Core/DolphinLibretro/Boot.cpp
+index 7c00d85..a8fd3e0 100644
+--- a/Source/Core/DolphinLibretro/Boot.cpp
++++ b/Source/Core/DolphinLibretro/Boot.cpp
+@@ -1,4 +1,5 @@
+ #include <cstdio>
++#include <cstdlib>
+ #include <libretro.h>
+ #include <string>
+ #include <functional>
+@@ -483,6 +484,16 @@ bool retro_load_game(const struct retro_game_info* game)
+     const auto device = static_cast<ExpansionInterface::EXIDeviceType>(device_int);
+ 
+     Config::SetBase(Config::MAIN_SERIAL_PORT_1, device);
++
++    // Kestrel Lab: the broadband adapter's DNS server (Ethernet Built-In) and the XLink Kai engine's address
++    // (Ethernet XLink) come from the frontend, which can pass any text this way; a core option offers only a list.
++    // Unset, Dolphin's own defaults (set again here, so an earlier game's addresses never carry over).
++    const char* dns = std::getenv("KESTREL_BBA_DNS");
++    Config::SetBase(Config::MAIN_BBA_BUILTIN_DNS, dns != nullptr && *dns != 0 ?
++                    std::string(dns) : Config::MAIN_BBA_BUILTIN_DNS.GetDefaultValue());
++    const char* xlink = std::getenv("KESTREL_BBA_XLINK_IP");
++    Config::SetBase(Config::MAIN_BBA_XLINK_IP, xlink != nullptr && *xlink != 0 ?
++                    std::string(xlink) : Config::MAIN_BBA_XLINK_IP.GetDefaultValue());
+   }
+ 
+   // SYSCONF.IPL
