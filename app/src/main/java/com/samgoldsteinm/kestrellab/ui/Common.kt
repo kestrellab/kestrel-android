@@ -1,5 +1,7 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -116,5 +118,6 @@ fun RemoveDialog(game: Game, close: () -> Unit) = Ask("Remove ${game.title}?",
 fun Ask(title: String, text: String, yes: String, close: () -> Unit, action: () -> Unit) {
     AlertDialog(close, { TextButton({ close(); action() }) { Txt(yes, 15f, colour = colours.rose) } },
         dismissButton = { TextButton(close) { Txt("Cancel", 15f) } },
-        title = { Txt(title, 20f, weight = 800) }, text = { Txt(text, 15f, weight = 500, colour = Wafer.copy(alpha = 0.8f)) })
+        title = { Txt(title, 20f, weight = 800) }, // A long one scrolls where the screen is short.
+        text = { Txt(text, 15f, weight = 500, colour = Wafer.copy(alpha = 0.8f), modifier = Modifier.verticalScroll(rememberScrollState())) })
 }

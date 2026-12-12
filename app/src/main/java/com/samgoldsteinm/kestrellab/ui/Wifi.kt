@@ -50,6 +50,7 @@ fun WifiScreen() {
     val context = LocalContext.current
     var forgetting by remember { mutableStateOf<Phone?>(null) }
     var emptying by remember { mutableStateOf(false) }
+    var warning by remember { mutableStateOf(false) }
     // Sharing needs the app open, so the screen stays on while this page is.
     val view = LocalView.current
     DisposableEffect(Unit) {
@@ -58,7 +59,10 @@ fun WifiScreen() {
     }
     SettingsPage("Share with iPhone") {
         Card("Wi-Fi sharing", "Works while Kestrel Lab is open on this device. Both devices have to be on the same Wi-Fi; nothing goes through the internet.") {
-            SwitchRow("Share with my iPhone", "Games you choose, and in-game saves both ways. Save states stay on each device.", Share.on) { Share.turn(it) }
+            SwitchRow("Share with my iPhone", "Games you choose, and in-game saves both ways. Save states stay on each device.", Share.on) { if (it) warning = true else Share.turn(false) }
+            if (Share.on) SwitchRow("BIOS and system files", "Your own files, both ways. One that is already on a device is never replaced.", Share.system) { Share.shareSystem(it) }
+            if (Share.on && Share.system && Share.waiting) Txt("Your iPhone also has files for consoles this version doesn't play yet. They stay with the shared copies until it does.", 12f,
+                weight = 500, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 6.dp))
             if (Share.on) Share.status?.let {
                 Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), color = colours.v, strokeWidth = 2.dp)
@@ -99,6 +103,11 @@ fun WifiScreen() {
             }
         }
     }
+    if (warning) Ask("Before you turn this on",
+        "Your iPhone sends its whole library here, with its BIOS and firmware files. That can be many gigabytes, and this device has " +
+            "${Formatter.formatShortFileSize(context, remember { Share.room() })} free. To send less, turn on Choose which games sync on the iPhone first.\n\n" +
+            "In-game saves then update on both devices by themselves. If a game was played on both, you choose which save to keep, and the other one is replaced.\n\n" +
+            "The iPhone has to be disconnected from iCloud or your PC first. Its games and saves stay.", "Turn on", { warning = false }) { Share.turn(true) }
     forgetting?.let { phone ->
         Ask("Forget ${phone.name}?", "It can't connect until it is paired again. Games and saves already on this device stay.", "Forget", { forgetting = null }) { Share.forget(phone) }
     }

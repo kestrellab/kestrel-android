@@ -13,6 +13,7 @@ import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.SystemFiles
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -60,6 +61,10 @@ object Share {
         val id: String = UUID.randomUUID().toString().uppercase(),
         val phones: List<Phone> = emptyList(),
         val sending: Set<String> = emptySet(),
+        /** The player's BIOS and system files go both ways too. */
+        val system: Boolean = true,
+        /** System files the player took out here: the iPhone's copy doesn't bring them back. */
+        val refused: Set<String> = emptySet(),
         val prints: Map<String, Print> = emptyMap(),
         /** The version of each game's save this device last had in place. */
         val seen: Map<String, JsonObject> = emptyMap(),
@@ -83,6 +88,16 @@ object Share {
     val on get() = memory.on
     val phones get() = memory.phones
     val sending get() = memory.sending
+    val system get() = memory.system
+    /** The iPhone has system files for consoles this version doesn't play yet. */
+    var waiting by mutableStateOf(false)
+        private set
+    /** What this device has room for. */
+    fun room(): Long = storage.usableSpace
+
+    fun shareSystem(on: Boolean) { remember { it.copy(system = on) }; sync() }
+    fun systemFileAdded(name: String) { if (name in memory.refused) remember { it.copy(refused = it.refused - name) }; sync() }
+    fun systemFileRemoved(name: String) { remember { it.copy(refused = it.refused + name) }; sync() }
     var code by mutableStateOf<String?>(null)
         private set
     private var codeUntil = 0L
@@ -195,7 +210,7 @@ object Share {
         KestrelApp.scope.launch {
             one.withLock {
                 withContext(Dispatchers.IO) { root.deleteRecursively(); root.mkdirs() }
-                remember { Memory(on = it.on, prints = it.prints) }
+                remember { Memory(on = it.on, prints = it.prints, system = it.system, refused = it.refused) }
                 offers = emptyList()
                 conflicts = emptyList()
             }
@@ -400,6 +415,21 @@ object Share {
             game.files.values.forEach { blob -> folder.find(blob)?.forEach { it.delete() } }
         }
 
+        // The player's own system files.
+        val listed = own.system.toMap()
+        own.system.clear()
+        if (memory.system) for (file in SystemFiles.all.filter { SystemFiles.has(it.name) }) {
+            val local = File(SystemFiles.folder, file.name)
+            try {
+                val blob = fingerprint(local.inputStream())
+                if (folder.find(blob) == null) folder.put(Layout.system(file.name, blob.hash), blob) { local.inputStream() }
+                own.system[file.name] = blob
+            } catch (error: SyncProblem) {
+                note = error.message
+                listed[file.name]?.let { own.system[file.name] = it }
+            }
+        }
+
         // Which of the games here the folder knows, by what is in them. Only a size that matches is worth reading through.
         val sizes = library.values.filter { it.files.size == 1 && it.copy == null }.map { it.system to it.files.values.first().size }.toSet()
         val here = linkedMapOf<String, Game>()
@@ -457,6 +487,26 @@ object Share {
             File(root, "Devices").listFiles { it -> it.name.endsWith("[$me]") && it.name != target.parentFile?.name }?.forEach { it.deleteRecursively() }
         }
 
+        // System files this device doesn't have. One that is here already is never replaced.
+        var arrived = 0
+        var later = false
+        if (memory.system) for ((name, blob) in others.sortedBy { it.writer }.flatMap { it.system.entries }) {
+            val file = if ('/' in name) null else SystemFiles.named(name)
+            if (file == null) { later = true; continue }
+            if (SystemFiles.has(file.name) || file.name in memory.refused || folder.find(blob) == null) continue
+            try {
+                folder.fetch(blob, File(SystemFiles.folder, file.name))
+                arrived++
+            } catch (error: SyncProblem) {
+                note = error.message
+            }
+        }
+        waiting = later
+        if (arrived > 0) {
+            SystemFiles.arrived()
+            App.notice = "$arrived system ${if (arrived == 1) "file" else "files"} added from your iPhone."
+        }
+
         // What changed on the other devices.
         val open = mutableListOf<Conflict>()
         for ((key, game) in here) {
@@ -504,6 +554,11 @@ object Share {
         val named = (others + own).flatMap { it.saves.values }.flatMap { it.values }.flatMap { it.files.values }.map { it.hash }.toSet()
         Catalog.read(before).saves.values.flatMap { it.values }.filter { it.writer == me }.flatMap { it.files.values }.filter { it.hash !in named }
             .forEach { blob -> folder.files.filter { it.startsWith("Saves/") && blob.hash in it }.forEach { File(root, it).delete() } }
+
+        // And its system files, the same way.
+        val used = named + (others + own).flatMap { it.system.values + it.games.values.flatMap { game -> game.files.values } }.map { it.hash }
+        listed.values.filter { it.hash !in used }
+            .forEach { blob -> folder.files.filter { it.startsWith("BIOS/") && blob.hash in it }.forEach { File(root, it).delete() } }
 
         offers = others.flatMap { it.games.entries }.distinctBy { it.key }.filter { it.key !in here }
             .map { Offer(it.key, it.value) }.filter { offer -> offer.game.files.values.all { folder.find(it) != null } }.sortedBy { it.game.title.lowercase() }

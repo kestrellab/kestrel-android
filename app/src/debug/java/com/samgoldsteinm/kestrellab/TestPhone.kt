@@ -79,6 +79,14 @@ object TestPhone {
     private fun keyOf(system: String, program: ByteArray) = hex(sha(system.toByteArray() + 0 + hex(sha(program)).toByteArray() + 0))
     private fun blob(data: ByteArray) = JSONObject(mapOf("hash" to hex(sha(data)), "size" to data.size))
 
+    /** Made-up bytes under real names: one this device lacks, one it has its own of, and one for a console it doesn't play. */
+    val systemFiles = mapOf("bios.gg" to ByteArray(1024) { 1 }, "o2rom.bin" to ByteArray(1024) { 2 }, "pcsx2/bios/ps2.bin" to ByteArray(1024) { 3 })
+
+    /** A system file the other device lists, downloaded. */
+    fun systemFile(name: String): ByteArray? = away {
+        lists().firstNotNullOfOrNull { it.optJSONObject("extras")?.getJSONObject("bios")?.optJSONObject(name) }?.let(::fetch)
+    }
+
     /** What an iPhone does when it syncs: the files first, then its list of them. */
     fun publish(title: String, system: String, launch: String, program: ByteArray, save: ByteArray, turn: Int, after: Boolean = false) {
         // Played on from the version the other device last listed, or without having seen it.
@@ -88,11 +96,13 @@ object TestPhone {
 
         put("Games/Game Boy/$title [${hex(sha(program))}].gb", program)
         put("Saves/Game Boy/$title/Battery save - Test iPhone - 2026-12-11 10.0$turn [${hex(sha(save))}].sav", save)
+        for ((name, data) in systemFiles) put("BIOS/${name.substringBeforeLast('.')} [${hex(sha(data))}].${name.substringAfterLast('.')}", data)
         val game = JSONObject(mapOf("title" to title, "system" to system, "launch" to launch, "files" to JSONObject(mapOf(launch to blob(program)))))
         val revision = JSONObject(mapOf("id" to UUID.randomUUID().toString().uppercase(), "writer" to ID, "deviceName" to "Test iPhone",
             "clock" to clock, "date" to 787_000_000.5 + turn, "files" to JSONObject(mapOf("sav" to blob(save)))))
         val list = JSONObject(mapOf("format" to 2, "generation" to ++generation, "writer" to ID, "games" to JSONObject(mapOf(keyOf(system, program) to game)),
-            "saves" to JSONObject(mapOf(keyOf(system, program) to JSONObject(mapOf("battery" to revision))))))
+            "saves" to JSONObject(mapOf(keyOf(system, program) to JSONObject(mapOf("battery" to revision)))),
+            "extras" to JSONObject(mapOf("bios" to JSONObject(systemFiles.mapValues { blob(it.value) }), "manuals" to JSONObject(), "textures" to JSONObject()))))
         check(put("Devices/Test iPhone [$ID]/catalog.json", list.toString().toByteArray()) == 200)
     }
 

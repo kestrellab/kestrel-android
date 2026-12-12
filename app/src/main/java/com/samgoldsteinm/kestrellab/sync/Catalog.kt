@@ -63,7 +63,9 @@ data class Revision(val id: String, val writer: String, val device: String, val 
 }
 
 class Catalog(val writer: String, var generation: Long = 0, val games: MutableMap<String, SharedGame> = sortedMapOf(),
-              val saves: MutableMap<String, MutableMap<String, Revision>> = sortedMapOf()) {
+              val saves: MutableMap<String, MutableMap<String, Revision>> = sortedMapOf(),
+              /** The player's own BIOS and system files, by where they are in the System folder. */
+              val system: MutableMap<String, Blob> = sortedMapOf()) {
     fun json(): String = buildJsonObject {
         put("format", FORMAT)
         put("generation", generation)
@@ -84,6 +86,12 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
                 putJsonObject(key) { slots.toSortedMap().forEach { (slot, revision) -> put(slot, revision(revision)) } }
             }
         }
+        // Older iPhone versions read this only with all three kinds in it.
+        if (system.isNotEmpty()) putJsonObject("extras") {
+            blobs("bios", system)
+            putJsonObject("manuals") {}
+            putJsonObject("textures") {}
+        }
     }.toString()
 
     companion object {
@@ -98,7 +106,8 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
             files(revision.files)
         }
 
-        private fun JsonObjectBuilder.files(files: Map<String, Blob>) = putJsonObject("files") {
+        private fun JsonObjectBuilder.files(files: Map<String, Blob>) = blobs("files", files)
+        private fun JsonObjectBuilder.blobs(name: String, files: Map<String, Blob>) = putJsonObject(name) {
             files.toSortedMap().forEach { (path, blob) -> putJsonObject(path) { put("hash", blob.hash); put("size", blob.size) } }
         }
 
@@ -114,6 +123,7 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
             json.getValue("saves").jsonObject.forEach { (key, slots) ->
                 catalog.saves[key] = slots.jsonObject.mapValuesTo(sortedMapOf()) { revision(it.value) }
             }
+            json["extras"]?.jsonObject?.let { if ("bios" in it) catalog.system += blobs(it, "bios") }
             return catalog
         }
 
@@ -126,7 +136,8 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
         }
 
         private fun JsonObject.text(name: String) = getValue(name).jsonPrimitive.content
-        private fun files(json: JsonObject) = json.getValue("files").jsonObject.mapValues { (_, file) ->
+        private fun files(json: JsonObject) = blobs(json, "files")
+        private fun blobs(json: JsonObject, name: String) = json.getValue(name).jsonObject.mapValues { (_, file) ->
             val hash = file.jsonObject.text("hash")
             val size = file.jsonObject.getValue("size").jsonPrimitive.long
             if (!isHash(hash) || size < 0) throw SyncProblem("A list from another device is damaged. Sync again from that device.")
@@ -165,6 +176,12 @@ object Layout {
     fun save(game: SharedGame, device: String, time: Long, hash: String): String {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date(time))
         return "Saves/${console(game.system)}/${clean(game.title, "Untitled")}/Battery save - ${clean(device, "Device")} - $stamp [$hash].sav"
+    }
+
+    /** One of the player's BIOS or system files. */
+    fun system(file: String, hash: String): String {
+        val ending = file.substringAfterLast('.', "").let { if (it.isEmpty()) "" else "." + clean(it, "bin") }
+        return "BIOS/${clean(file.substringBeforeLast('.'), "File")} [$hash]$ending"
     }
 
     fun catalog(device: String, id: String) = "Devices/${clean(device, "Device")} [$id]/catalog.json"

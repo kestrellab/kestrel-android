@@ -150,6 +150,16 @@ object SelfTest {
         val file = File(KestrelApp.context.filesDir, "Saves/${game.id}.sav")
         check("its save comes with it", wait(20) { file.exists() && file.readBytes().contentEquals(save) }, Share.problem)
 
+        val own = File(SystemFiles.folder, "o2rom.bin").readBytes()
+        check("a system file it lacks comes too", wait(20) { SystemFiles.has("bios.gg") } && File(SystemFiles.folder, "bios.gg").readBytes().contentEquals(TestPhone.systemFiles["bios.gg"]!!), Share.problem)
+        check("one for a console it doesn't play waits", Share.waiting && !File(SystemFiles.folder, "pcsx2").exists())
+        check("this device's system files reach the phone", TestPhone.systemFile("o2rom.bin")?.contentEquals(own) == true)
+        SystemFiles.remove(SystemFiles.named("bios.gg")!!)
+        Share.sync()
+        delay(5000)
+        check("one the player removed stays away", !SystemFiles.has("bios.gg"))
+        check("and one already here isn't replaced", File(SystemFiles.folder, "o2rom.bin").readBytes().contentEquals(own))
+
         // Played here, then fetched by the phone.
         val later = ByteArray(8192) { (it * 5).toByte() }
         file.writeBytes(later)
