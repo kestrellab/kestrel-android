@@ -85,6 +85,8 @@ enum class GameLanguage(val label: String, private val code: String) {
             Dreamcast -> "reicast_language" to entries.associateWith { it.name }
             Saturn -> "beetle_saturn_autortc_lang" to entries.associateWith { it.name.lowercase() }
             Psp -> "ppsspp_language" to entries.associateWith { it.name }
+            Wii -> "dolphin_language" to mapOf(English to "1", Japanese to "0", German to "2", French to "3", Spanish to "4", Italian to "5")
+            GameCube -> "dolphin_language" to mapOf(English to "1", German to "2", French to "3", Spanish to "4", Italian to "5")
             else -> null
         }
 
@@ -105,9 +107,12 @@ enum class GameLanguage(val label: String, private val code: String) {
 object Resolution {
     private val known = mapOf(N64 to ("mupen64plus-43screensize" to listOf("320x240", "640x480", "960x720", "1280x960")),
         Dreamcast to ("reicast_internal_resolution" to listOf("640x480", "1280x960", "1920x1440")),
-        Psp to ("ppsspp_internal_resolution" to listOf("480x272", "960x544", "1440x816")))
+        Psp to ("ppsspp_internal_resolution" to listOf("480x272", "960x544", "1440x816")),
+        GameCube to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")), Wii to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")))
 
     fun choices(system: GameSystem): List<String> = known[system]?.second.orEmpty()
+    /** These two count in multiples of the console's own. */
+    fun label(choice: String) = choice.toIntOrNull()?.let { "${640 * it}x${528 * it}" } ?: choice
     /** What a game starts with when nothing else is chosen. */
     fun usual(system: GameSystem): String? = known[system]?.let { system.options()[it.first] }
     fun options(system: GameSystem, own: String?): Map<String, String> =
@@ -129,6 +134,8 @@ data class GameChoices(
     /** The button mapping used for this game instead of its console's. */
     val mapping: String? = null,
     val resolution: String? = null,
+    /** Null is the one the game is known for. */
+    val wii: WiiController? = null,
 ) {
     fun effect(system: GameSystem) = if (ScreenEffect.supports(system)) effect ?: ScreenEffect.default(system) else ScreenEffect.None
     fun ahead(system: GameSystem) = if (system in RunAhead.systems) runAhead ?: Prefs.runAhead else RunAhead.Off
@@ -148,6 +155,7 @@ data class GameChoices(
         if (!rumble) put("rumble", false)
         mapping?.let { put("mapping", it) }
         resolution?.let { put("resolution", it) }
+        wii?.let { put("wii", it.name) }
     }
 
     companion object {
@@ -156,7 +164,7 @@ data class GameChoices(
         fun read(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick<TouchPicture>("touchPicture"),
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),
             from.pick<GameLanguage>("language"), from.optInt("hold"), from.optBoolean("rumble", true), from.optString("mapping").ifEmpty { null },
-            from.optString("resolution").ifEmpty { null })
+            from.optString("resolution").ifEmpty { null }, from.pick<WiiController>("wii"))
     }
 }
 

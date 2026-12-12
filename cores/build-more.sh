@@ -112,7 +112,7 @@ elif [[ $core == dolphin ]]; then # the iPhone's list: none of the desktop app's
   (cd "$src/Externals" && git submodule update -q --init --recursive --depth 1 -- SFML/SFML Vulkan-Headers \
     VulkanMemoryAllocator bzip2/bzip2 cpp-optparse/cpp-optparse curl/curl enet/enet fmt/fmt glslang/glslang imgui/imgui \
     implot/implot libspng/libspng lz4/lz4 mGBA/mgba minizip-ng/minizip-ng pugixml/pugixml spirv_cross/SPIRV-Cross \
-    tinygltf/tinygltf xxhash/xxHash zlib-ng/zlib-ng zstd/zstd)
+    tinygltf/tinygltf watcher/watcher xxhash/xxHash zlib-ng/zlib-ng zstd/zstd)
 elif [[ $core != mupen64plus_next ]]; then # its tree already holds what it builds, and one submodule has no address
   git -C "$src" submodule update -q --init --recursive --depth 1 2>/dev/null || git -C "$src" submodule update -q --init --recursive
 fi

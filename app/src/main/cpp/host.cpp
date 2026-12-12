@@ -918,6 +918,8 @@ public:
         call([&] {
             std::vector<uint8_t> state;
             if (!readWhole(path, state) || state.empty()) return;
+            // Some emulators only wake with the first frames, and until then have no state to replace.
+            for (int tries = 0; !played && tries < 10 && !core.serialize_size(); tries++) core.run();
             ok = core.unserialize(state.data(), state.size());
             // One frame, so a paused game shows where it is now.
             if (ok) {

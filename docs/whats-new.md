@@ -1,5 +1,5 @@
-- PlayStation, Nintendo 64, Sega Saturn, Dreamcast and PSP. Discs are read where they are, and Saturn needs your own system file.
-- Resolution, in a Nintendo 64, Dreamcast or PSP game's settings.
+- PlayStation, Nintendo 64, Sega Saturn, Dreamcast, PSP, GameCube and Wii. Discs are read where they are, and Saturn needs your own system file.
+- Resolution, in a Nintendo 64, Dreamcast, PSP, GameCube or Wii game's settings.
 - SteamGridDB is asked for a cover when the box art collection has none.
 - Rewind: go back through the last moments of a game and play on from any of them. It's in the pause menu, or hold L2 and R2.
 - Game manuals: your own PDFs, CBZs and pictures, or found on ScreenScraper, also while you play.

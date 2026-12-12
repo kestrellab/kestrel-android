@@ -110,11 +110,16 @@ object Session {
                     val content = File(context.cacheDir, "Playing").apply { deleteRecursively(); mkdirs() }
                     // The emulator tells a CreatiVision game from a ColecoVision one by this, whatever the player's file is called.
                     val ending = if (game.system == GameSystem.CreatiVision) "crv" else game.extension
+                    val wii = if (game.system != GameSystem.Wii) null
+                        else GameSettings[game].wii ?: WiiController.suggested(Discs.wiiCode(Uri.parse(game.uri)))
+                    withContext(Dispatchers.Main) { this@Session.wii = wii }
                     val chosen = if (guest) online!!.options else game.system.options() + GameLanguage.options(game.system, GameSettings[game].language) +
                         Resolution.options(game.system, GameSettings[game].resolution) +
-                        listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() })
+                        listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() }) +
+                        // The Wii's pointer: the right stick of a controller, or a finger on the picture.
+                        if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected) "1" else "2")
                     val options = chosen.flatMap { listOf(it.key, it.value) }.toTypedArray()
-                    Pads.stick = game.system.hasStick
+                    Pads.stick = game.system.hasStick && wii != WiiController.Sideways
                     Native.start("lib${game.system.core}_libretro.so", data,
                         if (disc) GameFiles.FOLDER + game.fileName else "${saves.path}/${game.id}.$ending", system.path,
                         own.path, if (guest) "" else "${saves.path}/${game.id}.sav", content.path, options, online != null)?.let { return@withContext it }
@@ -334,6 +339,10 @@ object Session {
     class Moments(val back: FloatArray, /** Why there are none, in words for the player. */ val none: String)
 
     val canRewind: Boolean get() = online == null && stage == Stage.Playing && Prefs.rewind && App.playing?.system?.let { it.states && !it.bigStates } == true
+
+    /** The Wii controller this game was started with. */
+    var wii by mutableStateOf<WiiController?>(null)
+        private set
 
     fun openRewind() {
         if (!canRewind || rewinding) return

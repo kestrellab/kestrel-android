@@ -121,6 +121,8 @@ object ScreenScraper {
         GameSystem.SuperCassetteVision -> 67
         GameSystem.Ps1 -> 57
         GameSystem.Psp -> 61
+        GameSystem.GameCube -> 13
+        GameSystem.Wii -> 16
         GameSystem.ChannelF -> 80
         GameSystem.MegaDuck -> 90
         GameSystem.Vectrex -> 102

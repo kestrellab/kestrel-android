@@ -9,10 +9,10 @@ import java.nio.channels.FileChannel
 
 /** Games on discs: which console one belongs to, and the files beside it. A disc is always read where it is. */
 object Discs {
-    val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso")
+    val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol")
 
     /** The consoles whose games come on discs and that this version plays. */
-    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp)
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii)
 
     sealed interface Kind
     class Plays(val system: GameSystem) : Kind
@@ -57,6 +57,18 @@ object Discs {
             }
             // Packed, so nothing inside can be read here. PlayStation 2 discs are sometimes kept this way too.
             "cso" -> named ?: Plays(GameSystem.Psp)
+            "wbfs", "wad" -> Plays(GameSystem.Wii)
+            // The ways GameCube and Wii discs are packed each say which of the two is inside.
+            "rvz", "wia" -> when (channel(uri) { it.part(0x48, 4) }?.takeIf { it.size == 4 }?.get(3)?.toInt()) {
+                1 -> Plays(GameSystem.GameCube)
+                2 -> Plays(GameSystem.Wii)
+                else -> NotAGame
+            }
+            "gcz" -> channel(uri) { it.part(0, 8) }?.takeIf { it.size == 8 && it.int(0) == 0xB10BC001.toInt() }
+                ?.let { Plays(if (it.int(4) == 1) GameSystem.Wii else GameSystem.GameCube) } ?: NotAGame
+            "ciso" -> channel(uri) { nintendo(it.part(0x8000, 0x20)) } ?: named ?: Unclear
+            // A program on its own, as homebrew comes.
+            "dol" -> named ?: Plays(GameSystem.GameCube)
             "chd" -> {
                 // Compressed, so only its description is readable: a GD-ROM is always Dreamcast, a CD could be several.
                 val described = channel(uri, ::chdTracks).orEmpty()
@@ -75,7 +87,9 @@ object Discs {
     private fun forFolder(folder: String): Kind? {
         val plain = folder.lowercase().filter { it.isLetterOrDigit() }
         return when {
-            listOf("playstation2", "ps2", "segacd", "megacd", "gamecube", "wii", "3do", "pcengine", "turbografx").any { it in plain } -> Later
+            listOf("playstation2", "ps2", "segacd", "megacd", "wiiu", "3do", "pcengine", "turbografx").any { it in plain } -> Later
+            "gamecube" in plain -> Plays(GameSystem.GameCube)
+            "wii" in plain -> Plays(GameSystem.Wii)
             "psp" in plain || "portable" in plain -> Plays(GameSystem.Psp)
             "playstation" in plain || "ps1" in plain || "psx" in plain -> Plays(GameSystem.Ps1)
             "saturn" in plain -> Plays(GameSystem.Saturn)
@@ -83,6 +97,21 @@ object Discs {
             else -> null
         }
     }
+
+    /** GameCube and Wii discs each carry a number of their own. */
+    private fun nintendo(head: ByteArray): Kind? = when {
+        head.size < 0x20 -> null
+        head.int(0x1C) == 0x3D9F33C2 -> Plays(GameSystem.GameCube)
+        head.int(0x18) == 0xA39E1C5D.toInt() -> Plays(GameSystem.Wii)
+        else -> null
+    }
+
+    /** The six characters a Wii disc is known by, wherever its packing keeps them. Off the main thread. */
+    fun wiiCode(uri: Uri): String? = channel(uri) { file ->
+        val start = file.part(0, 4)
+        val at = when (start.text(0, 4)) { "RVZ\u0001", "WIA\u0001" -> 0x58L; "WBFS" -> 0x200L; "CISO" -> 0x8000L; else -> 0L }
+        file.part(at, 6).text(0, 6)
+    }?.takeIf { code -> code.length == 6 && code.all { it in 'A'..'Z' || it in '0'..'9' } }
 
     /** The names of a CHD's metadata entries. */
     private fun chdTracks(file: FileChannel): String {
@@ -109,8 +138,7 @@ object Discs {
             if (text.startsWith("SEGA SEGAKATANA")) return Plays(GameSystem.Dreamcast)
             if (text.startsWith("SEGADISCSYSTEM")) return Later
         }
-        // GameCube and Wii discs carry a number of their own.
-        if (head.size >= 0x20 && (head.int(0x1C) == 0x3D9F33C2 || head.int(0x18) == 0xA39E1C5D.toInt())) return Later
+        nintendo(head)?.let { return it }
         // Sectors as plain data, or whole: the data then starts 24 (or, on a computer's disc, 16) bytes in.
         for ((size, data) in listOf(2048 to 0, 2352 to 24, 2352 to 16)) {
             fun sector(number: Long) = file.part(number * size + data, 2048)

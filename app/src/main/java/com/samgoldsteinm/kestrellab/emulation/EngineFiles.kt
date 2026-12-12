@@ -7,20 +7,25 @@ import java.io.File
 import java.util.zip.ZipInputStream
 
 /**
- * What an emulator reads while it runs, from its own source: PPSSPP's fonts and lists. It comes in the app and is unpacked
+ * What an emulator reads while it runs, from its own source: PPSSPP's fonts and lists, Dolphin's
+ * settings for each game. It comes in the app and is unpacked
  * the first time it is needed, apart from the player's own system files so neither is ever taken for the other.
  */
 object EngineFiles {
     /** The folder this console's emulator looks in, or null when that is the player's system files. Off the main thread. */
     fun folder(system: GameSystem): File? {
-        if (system != GameSystem.Psp) return null
+        val (name, place) = when (system) {
+            GameSystem.Psp -> "PPSSPP" to "PPSSPP"
+            GameSystem.GameCube, GameSystem.Wii -> "Dolphin" to "dolphin-emu"
+            else -> return null
+        }
         val root = File(KestrelApp.context.filesDir, "Engines")
-        val ready = File(root, "PPSSPP.version")
+        val ready = File(root, "$name.version")
         val version = BuildConfig.VERSION_CODE.toString()
         if (ready.isFile && ready.readText() == version) return root
         ready.delete()
-        val inside = File(root, "PPSSPP").apply { deleteRecursively(); mkdirs() }
-        ZipInputStream(KestrelApp.context.assets.open("engines/PPSSPP.zip").buffered()).use { zip ->
+        val inside = File(root, place).apply { deleteRecursively(); mkdirs() }
+        ZipInputStream(KestrelApp.context.assets.open("engines/$name.zip").buffered()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 if (entry.isDirectory) continue

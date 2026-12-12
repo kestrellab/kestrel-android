@@ -48,6 +48,9 @@ object Pads {
     private var touch = 0
     private var touchX = 0
     private var touchY = 0
+    /** The second touch stick. */
+    private var touchX2 = 0
+    private var touchY2 = 0
 
     /** True while the console being played has a stick of its own. Otherwise the stick presses the d-pad too. */
     @Volatile var stick = false
@@ -191,14 +194,18 @@ object Pads {
     }
 
     /** The touch buttons, always player 1's. */
-    fun touch(buttons: Int, x: Float = 0f, y: Float = 0f) {
+    fun touch(buttons: Int, x: Float = 0f, y: Float = 0f, x2: Float = 0f, y2: Float = 0f) {
         val across = (x * 32767).toInt()
         val down = (y * 32767).toInt()
-        if (buttons == touch && across == touchX && down == touchY) return
+        val across2 = (x2 * 32767).toInt()
+        val down2 = (y2 * 32767).toInt()
+        if (buttons == touch && across == touchX && down == touchY && across2 == touchX2 && down2 == touchY2) return
         latched = latched xor (buttons and touch.inv() and hold)
         touch = buttons
         touchX = across
         touchY = down
+        touchX2 = across2
+        touchY2 = down2
         send(held.values.firstOrNull { it.port == 0 })
     }
 
@@ -211,8 +218,11 @@ object Pads {
         val thumb = port == 0 && (touchX != 0 || touchY != 0)
         val x = if (thumb) touchX else pad?.axes?.get(0) ?: 0
         val y = if (thumb) touchY else pad?.axes?.get(1) ?: 0
-        if (port == 0) first = intArrayOf(buttons, x, y, pad?.axes?.get(2) ?: 0, pad?.axes?.get(3) ?: 0)
-        Native.input(port, buttons, x, y, pad?.axes?.get(2) ?: 0, pad?.axes?.get(3) ?: 0)
+        val thumb2 = port == 0 && (touchX2 != 0 || touchY2 != 0)
+        val x2 = if (thumb2) touchX2 else pad?.axes?.get(2) ?: 0
+        val y2 = if (thumb2) touchY2 else pad?.axes?.get(3) ?: 0
+        if (port == 0) first = intArrayOf(buttons, x, y, x2, y2)
+        Native.input(port, buttons, x, y, x2, y2)
     }
 
     /** Lets go of everything: nothing stays pressed while the menu is open or when the next game starts. */
@@ -220,6 +230,8 @@ object Pads {
         touch = 0
         touchX = 0
         touchY = 0
+        touchX2 = 0
+        touchY2 = 0
         latched = 0
         held.values.forEach { it.keys = 0; it.sticks = 0; it.axes.fill(0) }
         point(null)

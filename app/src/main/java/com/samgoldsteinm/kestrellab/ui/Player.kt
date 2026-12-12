@@ -144,9 +144,9 @@ fun Player(game: Game) {
         if (Session.stage == Session.Stage.Playing) {
             val bottom = size.height - with(density) { 12.dp.roundToPx() }
             if (touch) {
-                val layout = remember(game.system, size, left, right, picture, Prefs.padSize) {
+                val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize) {
                     touchLayout(game.system, size, left.toFloat(), right.toFloat(), if (upright) picture.bottom.toFloat() else 0f, bottom.toFloat(),
-                        density.density, Prefs.padSize)
+                        density.density, Prefs.padSize, Session.wii)
                 }
                 TouchPad(layout)
             } else if (game.system == GameSystem.Ds) {

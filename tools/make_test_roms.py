@@ -474,6 +474,31 @@ def ps1_disc() -> bytes:
     return disc("PLAYSTATION", {"SYSTEM.CNF": b"BOOT = cdrom:\\KST.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n", "KST.EXE": ps1_exe()}, raw=True)
 
 
+def gamecube() -> bytes:
+    """GameCube program: sets the picture up as 480 lines and fills it, in memory, with blue. Expected middle pixel: blue."""
+    import struct
+    base, picture = 0x80003100, 0x00200000
+    code = []
+    def put(register, value):
+        code.extend([0x3C000000 | register << 21 | value >> 16, 0x60000000 | register << 21 | register << 16 | value & 0xFFFF])  # LIS; ORI
+    put(3, 0xCC002000)  # the video interface
+    for at, value in ((0x04, 0x476901AD), (0x08, 0x02EA5140), (0x0C, 0x00030018), (0x10, 0x00020019), (0x14, 0x410C410C), (0x18, 0x40ED40ED),
+                      (0x1C, picture), (0x24, picture + 1280), (0x48, 0x28500100), (0x00, 0x0F060001)):
+        put(4, value)
+        code.append(0x90830000 | at)             # STW r4,at(r3)
+    put(5, 0x80000000 + picture - 4)
+    put(6, 640 * 480 * 2 // 4)
+    put(4, 0x1DFF1D6B)                           # two blue pixels: Y, U, Y, V
+    code += [0x7CC903A6, 0x94850004, 0x4200FFFC, 0x48000000]  # MTCTR r6; STWU r4,4(r5); BDNZ; then for ever
+    body = struct.pack(f">{len(code)}I", *code).ljust(0x200, b"\0")
+    head = bytearray(0x100)
+    struct.pack_into(">I", head, 0x00, 0x100)      # where the code is in the file, in memory, and how long
+    struct.pack_into(">I", head, 0x48, base)
+    struct.pack_into(">I", head, 0x90, len(body))
+    struct.pack_into(">I", head, 0xE0, base)
+    return bytes(head) + body
+
+
 def psp_program() -> bytes:
     """PSP ELF: fills a 512x272 picture in video memory with blue and shows it, through three of the system's display
     calls. Expected middle pixel: blue."""
@@ -588,7 +613,7 @@ MORE = {
     "selftest.p8": lambda: b"pico-8 cartridge // http://www.pico-8.com\nversion 41\n__lua__\nfunction _draw()\n cls(12)\nend\n",
     "selftest.tic": tic, "selftest.wasm": wasm4, "selftest.uw8": lambda: wasm(b"upd", b"", 4), "selftest.gtr": gametank,
     "selftest.nx": lambda: b"#1:MAIN PROGRAM\nCLS\nDO\nWAIT VBL\nLOOP\n", "selftest.hex": lambda: b":02000000FFCF30\n:00000001FF\n",
-    "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc, "PSP/selftest.iso": psp_disc,
+    "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc, "PSP/selftest.iso": psp_disc, "selftest.dol": gamecube,
     "Discs/selftest.cue": lambda: cue("track01.bin", "MODE1/2048"), "Discs/track01.bin": saturn_disc, "mpr-17933.bin": saturn_bios,
     "GD/selftest.gdi": lambda: b"3\n1 0 4 2048 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.bin 0\n",
     "GD/track01.bin": lambda: bytes(2048 * 300), "GD/track02.raw": lambda: bytes(2352 * 300), "GD/track03.bin": dreamcast_disc,
