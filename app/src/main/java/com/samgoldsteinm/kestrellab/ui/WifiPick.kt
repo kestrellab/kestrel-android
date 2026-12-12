@@ -79,7 +79,7 @@ fun WifiGetScreen(system: String?) {
     val marked = offers.filter { it.key in Share.picked }
     val shown = if (system == null) offers else offers.filter { it.system == system }
     val open = shown.filter { !it.here && it.key !in Share.wants }
-    PickPage(if (system == null) "From your iPhone" else Consoles.label(system), if (system == null) getScroll else remember(system) { LazyListState() }, top = {
+    PickPage(if (system == null) "iPhone to Android" else Consoles.label(system), if (system == null) getScroll else remember(system) { LazyListState() }, top = {
         if (system != null && open.isNotEmpty()) {
             val all = open.all { it.key in Share.picked }
             Pill(if (all) "Unmark all" else "Mark all") { Share.pick(open, !all) }
@@ -149,8 +149,8 @@ fun WifiSendScreen(system: String?) {
     val context = LocalContext.current
     val games = remember(Library.data) { Library.games.sortedBy { it.title.lowercase() } }
     val held by produceState(emptyList<Held>(), SystemFiles.changed, Share.offers) { value = withContext(Dispatchers.IO) { Share.held() } }
-    PickPage(if (system == null) "To your iPhone" else Consoles.label(system), if (system == null) sendScroll else remember(system) { LazyListState() }) {
-        if (games.isEmpty() && held.isEmpty()) item { Quiet("There are no games or system files on this device yet.") }
+    PickPage(if (system == null) "Android to iPhone" else Consoles.label(system), if (system == null) sendScroll else remember(system) { LazyListState() }) {
+        if (games.isEmpty() && held.isEmpty()) item { Quiet("There are no games or system files on this device to send yet.") }
         if (system == null) {
             val all: List<Any> = games + held
             consoles(all.groupBy { if (it is Game) it.system.id else (it as Held).system },

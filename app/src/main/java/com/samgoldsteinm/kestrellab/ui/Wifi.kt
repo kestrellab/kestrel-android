@@ -68,10 +68,10 @@ fun WifiScreen() {
             if (Share.conflicts.isNotEmpty()) Card("Choose a save", "These were played on both devices without syncing in between. The one you don't choose is replaced on both.") {
                 Share.conflicts.forEach { Versions(it) }
             }
-            Card("From your iPhone", "A game's saves come with it. BIOS and firmware from an older Kestrel Lab wait until you choose them.") {
+            Card("iPhone to Android", "What your iPhone has, to add to the library on this device. A game's saves come with it. BIOS and firmware from an older Kestrel Lab wait until you choose them.") {
                 SwitchRow("Add games by themselves", "Games your iPhone sends go straight into the library.", Share.automatic) { Share.addByItself(it) }
                 val new = Share.offers.count { !it.here }
-                LinkRow("Choose games and system files", when {
+                LinkRow("Choose what to add to this Android", when {
                     Share.picked.isNotEmpty() -> "${Share.picked.size} marked"
                     Share.wants.isNotEmpty() -> "Waiting for ${Share.wants.size}: added after the iPhone syncs"
                     Share.offers.isEmpty() -> "What your iPhone syncs shows up here"
@@ -81,10 +81,10 @@ fun WifiScreen() {
                 if (Share.older.isNotEmpty()) Txt("Sending only what you choose needs the newest Kestrel Lab on ${Share.older.joinToString(" and ")}. Until then, everything it syncs is sent.", 13f,
                     weight = 500, colour = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 8.dp))
             }
-            Card("To your iPhone", "What you choose is sent the next time the iPhone syncs, to every device paired with this one.") {
+            Card("Android to iPhone", "What this device has, to send to your iPhone. What you choose is sent the next time the iPhone syncs, to every device paired with this one.") {
                 val count = Library.games.count { it.id in Share.sending }
                 val files = Share.sendingFiles.size
-                LinkRow("Choose games and system files", if (count + files == 0) "None yet" else amount(count, files)) { App.open(Page.WifiSend()) }
+                LinkRow("Choose what to send to your iPhone", if (count + files == 0) "None yet" else amount(count, files)) { App.open(Page.WifiSend()) }
             }
             val space by produceState(0L, Share.status, Share.offers) { value = withContext(Dispatchers.IO) { Share.space() } }
             Card("Space", "What your iPhone sent that isn't in your library, and saves on their way. Nothing in your library is kept twice, apart from big games inside a zip that you send.") {
