@@ -128,7 +128,7 @@ private fun Pairing(forget: (Phone) -> Unit) {
                 "2. Under Your PC (Wi-Fi), tap Find my PC, then ${Share.deviceName}. The iPhone calls this device a PC." +
                 (if (address != null) "\n    If it isn't found, tap Enter the PC's address and type $address." else "") +
                 "\n3. Type the code above. It works for 5 minutes.\n\n" +
-                "The iPhone sends its whole library unless you turn on Choose which games sync there.", 14f, weight = 500, colour = Color.White.copy(alpha = 0.8f))
+                "The iPhone sends its whole library. If it is a big one, turn on Choose which games sync there first: saves come last, and a full device stops them.", 14f, weight = 500, colour = Color.White.copy(alpha = 0.8f))
         }
         if (address == null) Txt("This device isn't on a Wi-Fi network right now.", 13f, weight = 600, colour = colours.rose, modifier = Modifier.padding(vertical = 8.dp))
     }

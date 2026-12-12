@@ -139,7 +139,21 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
 object Layout {
     private fun clean(text: String, fallback: String): String =
         text.map { if (it in "/\\:*?\"<>|" || it.isISOControl()) ' ' else it }.joinToString("").split(' ').filter { it.isNotEmpty() }
-            .joinToString(" ").take(80).trim('.', ' ').ifEmpty { fallback }
+            .joinToString(" ").let(::short).trim('.', ' ').ifEmpty { fallback }
+
+    /** At most 80 characters and 140 bytes: a file's whole name may have 255, and a letter can take four. */
+    private fun short(text: String): String {
+        var end = 0
+        var bytes = 0
+        while (end < text.length) {
+            val letter = text.codePointAt(end)
+            val next = end + Character.charCount(letter)
+            bytes += String(Character.toChars(letter)).toByteArray().size
+            if (next > 80 || bytes > 140) break
+            end = next
+        }
+        return text.substring(0, end)
+    }
 
     private fun console(system: String) = clean(GameSystem.of(system)?.label ?: system, "Other")
 
@@ -156,7 +170,11 @@ object Layout {
     fun catalog(device: String, id: String) = "Devices/${clean(device, "Device")} [$id]/catalog.json"
 
     /** The place a received game is kept, named as it was on the other device. */
-    fun received(game: SharedGame) = "${console(game.system)}/${clean(game.launch.substringAfterLast('/'), "game")}"
+    fun received(game: SharedGame): String {
+        val file = game.launch.substringAfterLast('/')
+        val ending = file.substringAfterLast('.', "").let { if (it.length in 1..12) "." + clean(it, "bin") else "" }
+        return "${console(game.system)}/${clean(file.substringBeforeLast('.'), "game")}$ending"
+    }
 
     /** The hash in a file's name: `… [<hash>].ending`. */
     fun hashIn(name: String): String? = name.substringAfterLast(" [", "").substringBefore(']').takeIf(::isHash)

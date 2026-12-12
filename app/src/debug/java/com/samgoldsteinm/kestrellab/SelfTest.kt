@@ -86,6 +86,8 @@ object SelfTest {
         check("a text file and a disc track are not taken for games", Library.games.none { it.title == "notes" || it.title == "track" })
         Library.games.take(9).forEach { Library.markPlayed(it.id); delay(5) }
         val known = Library.games.first { it.title == "Micro Mages" }
+        // Covers are looked up as they come into view: the last game played is the first on the screen.
+        Library.markPlayed(known.id)
         Art.lookAgain(known)
         check("a cover is found online", wait(25) { Art.file(known.id).exists() })
 
@@ -165,6 +167,14 @@ object SelfTest {
         Share.send(listOf(nes), true)
         check("a game chosen here reaches the phone whole", wait(20) { TestPhone.has(nes.title, Library.read(nes)) }, Share.problem)
         App.open(Page.WifiGames); shot("25-wifi-games"); App.back()
+        // The phone's newest save is here, and then its list goes: the older one listed here must not come back.
+        val newest = ByteArray(8192) { (it * 11).toByte() }
+        withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, newest, 3, after = true) }
+        check("a save played on from this one is used at once", wait(20) { file.readBytes().contentEquals(newest) }, Share.problem)
+        delay(1000)
+        Share.forget(Share.phones.first())
+        delay(6000)
+        check("forgetting a phone keeps the newest save", file.readBytes().contentEquals(newest) && Share.problem == null, Share.problem)
         Library.remove(game.id)
         check("removing a received game deletes the copy", !File(Uri.parse(game.uri).path!!).exists())
         Share.turn(false)

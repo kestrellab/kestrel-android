@@ -63,6 +63,8 @@ object Share {
         val prints: Map<String, Print> = emptyMap(),
         /** The version of each game's save this device last had in place. */
         val seen: Map<String, JsonObject> = emptyMap(),
+        /** How far each device's list had got: one that goes missing or goes back isn't to be trusted. */
+        val lists: Map<String, Long> = emptyMap(),
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -178,11 +180,12 @@ object Share {
         App.notice = "${phone.name} is paired."
     }
 
-    /** The phone can't connect any more, and what it listed is no longer offered. Games and saves already here stay. */
+    /** The phone can't connect any more. Games and saves already here stay. */
     fun forget(phone: Phone) {
-        remember { memory -> memory.copy(phones = memory.phones.filter { it.id != phone.id }) }
+        remember { memory -> memory.copy(phones = memory.phones.filter { it.id != phone.id }, lists = memory.lists - phone.id) }
         KestrelApp.scope.launch {
-            one.withLock { withContext(Dispatchers.IO) { File(root, "Devices").listFiles { it -> it.name.endsWith("[${phone.id}]") }?.forEach { it.deleteRecursively() } } }
+            // Another iPhone stops syncing when a list it has seen disappears, so then the list stays.
+            if (phones.isEmpty()) one.withLock { withContext(Dispatchers.IO) { File(root, "Devices").listFiles { it -> it.name.endsWith("[${phone.id}]") }?.forEach { it.deleteRecursively() } } }
             sync()
         }
     }
@@ -203,6 +206,9 @@ object Share {
     fun space(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     fun heard(phone: Phone, text: String) = say(if (text.isBlank()) null else "${phone.name}: $text")
+
+    /** A phone took a device's list out on purpose. */
+    fun listRemoved(writer: String) = remember { it.copy(lists = it.lists - writer) }
 
     fun phoneSynced(phone: Phone) {
         say(null)
@@ -342,13 +348,23 @@ object Share {
             val id = path.substringAfterLast(" [", "").substringBefore(']')
             try {
                 val catalog = Catalog.read(File(root, path).readText())
-                if (catalog.writer != id) return@forEach
+                if (catalog.writer != id) throw SyncProblem("A list from one of your devices is damaged. Sync again from that device.")
                 if (id == me) { if (catalog.generation >= own.generation) own = catalog } else others += catalog
-            } catch (problem: SyncProblem) { note = problem.message } catch (error: Exception) {
+            } catch (problem: SyncProblem) {
+                throw problem
+            } catch (error: Exception) {
+                // Without every list an old save looks like the newest, and a file another device needs looks unused.
                 Log.w(TAG, path, error)
-                note = "The list from one of your devices couldn't be read. Sync again from that device."
+                throw SyncProblem("The list from one of your devices couldn't be read. Sync again from that device.")
             }
         }
+        for (phone in phones) {
+            val last = memory.lists[phone.id] ?: continue
+            val now = others.filter { it.writer == phone.id }.maxOfOrNull { it.generation }
+            if (now == null || now < last) throw SyncProblem("The latest list from ${phone.name} isn't here. Sync again from it, or forget it here and pair it again.")
+        }
+        val lists = others.groupBy { it.writer }.mapValues { (_, all) -> all.maxOf { it.generation } }
+        if (lists != memory.lists) remember { it.copy(lists = lists) }
         val before = own.json()
         val library = sortedMapOf<String, SharedGame>()
         (others + own).forEach { catalog -> catalog.games.forEach { (key, game) -> library.putIfAbsent(key, game) } }
@@ -359,8 +375,8 @@ object Share {
         for (game in games.filter { it.id in memory.sending }) {
             val blob = runCatching { print(game) }.getOrElse { note = "${game.title} couldn't be opened to be sent."; null } ?: continue
             val key = keyOf(game.system.id, blob.hash)
-            val file = game.fileName.trimStart('.').takeIf { it.isNotEmpty() && it.toByteArray().size <= 255 } ?: "game.${game.extension}"
-            val entry = library[key] ?: SharedGame(game.title, game.system.id, file, mapOf(file to blob), null)
+            val file = game.fileName.map { if (it in "/\\" || it.isISOControl()) ' ' else it }.joinToString("").trimStart('.', ' ').takeIf { it.isNotEmpty() && it.toByteArray().size <= 255 } ?: "game.${game.extension}"
+            val entry = library[key] ?: SharedGame(game.title.ifBlank { "Untitled" }, game.system.id, file, mapOf(file to blob), null)
             if (entry.files.size != 1) continue
             if (folder.find(blob) == null) {
                 say("Getting ${game.title} ready to send")
@@ -417,7 +433,9 @@ object Share {
                 val basis = memory.seen[key]?.let(Catalog::revision)
                 val published = own.saves[key]?.get(BATTERY)
                 val told = published?.files == files && !(basis != null && basis.includes(published))
-                if ((basis?.files != files || heads(key).isEmpty()) && !told && heads(key).none { it.files == files }) {
+                // The version last put in place here is in nobody's list any more: it is listed again, or an older one would win.
+                val lost = basis != null && heads(key).none { it.includes(basis) }
+                if ((basis?.files != files || lost) && !told && heads(key).none { it.files == files }) {
                     if (folder.find(blob) == null) folder.put(Layout.save(library.getValue(key), name, local.lastModified(), blob.hash), blob) { data.inputStream() }
                     record(key, files, Revision.dateOf(local.lastModified()), listOfNotNull(basis))
                 }
@@ -444,7 +462,15 @@ object Share {
         for ((key, game) in here) {
             val versions = heads(key)
             val first = versions.firstOrNull() ?: continue
-            if (versions.any { it.files != first.files }) { open += Conflict(key, library.getValue(key).title, versions); continue }
+            if (versions.any { it.files != first.files }) {
+                open += Conflict(key, library.getValue(key).title, versions)
+                // Playing on from here builds on the version that is here, and isn't one more to choose from.
+                val local = save(game).takeIf { it.isFile }?.let { mapOf("sav" to fingerprint(it.inputStream())) }
+                versions.firstOrNull { it.files == local }?.let(Catalog::revision)?.let { mine ->
+                    if (memory.seen[key] != mine) remember { it.copy(seen = it.seen + (key to mine)) }
+                }
+                continue
+            }
             val winner = first.copy(clock = joined(versions))
             val staged = File(KestrelApp.context.cacheDir, "received.sav")
             val target = save(game)

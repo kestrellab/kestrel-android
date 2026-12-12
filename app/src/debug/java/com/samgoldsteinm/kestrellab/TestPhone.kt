@@ -79,12 +79,17 @@ object TestPhone {
     private fun blob(data: ByteArray) = JSONObject(mapOf("hash" to hex(sha(data)), "size" to data.size))
 
     /** What an iPhone does when it syncs: the files first, then its list of them. */
-    fun publish(title: String, system: String, launch: String, program: ByteArray, save: ByteArray, turn: Int) {
+    fun publish(title: String, system: String, launch: String, program: ByteArray, save: ByteArray, turn: Int, after: Boolean = false) {
+        // Played on from the version the other device last listed, or without having seen it.
+        val clock = JSONArray(listOf(ID, turn))
+        if (after) lists().firstNotNullOf { it.getJSONObject("saves").optJSONObject(keyOf(system, program))?.optJSONObject("battery") }.getJSONArray("clock")
+            .let { known -> for (i in 0 until known.length() step 2) if (known.getString(i) != ID) clock.put(known.get(i)).put(known.get(i + 1)) }
+
         put("Games/Game Boy/$title [${hex(sha(program))}].gb", program)
         put("Saves/Game Boy/$title/Battery save - Test iPhone - 2026-12-11 10.0$turn [${hex(sha(save))}].sav", save)
         val game = JSONObject(mapOf("title" to title, "system" to system, "launch" to launch, "files" to JSONObject(mapOf(launch to blob(program)))))
         val revision = JSONObject(mapOf("id" to UUID.randomUUID().toString().uppercase(), "writer" to ID, "deviceName" to "Test iPhone",
-            "clock" to JSONArray(listOf(ID, turn)), "date" to 787_000_000.5 + turn, "files" to JSONObject(mapOf("sav" to blob(save)))))
+            "clock" to clock, "date" to 787_000_000.5 + turn, "files" to JSONObject(mapOf("sav" to blob(save)))))
         val list = JSONObject(mapOf("format" to 2, "generation" to ++generation, "writer" to ID, "games" to JSONObject(mapOf(keyOf(system, program) to game)),
             "saves" to JSONObject(mapOf(keyOf(system, program) to JSONObject(mapOf("battery" to revision))))))
         check(put("Devices/Test iPhone [$ID]/catalog.json", list.toString().toByteArray()) == 200)

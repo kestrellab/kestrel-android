@@ -3,6 +3,7 @@ package com.samgoldsteinm.kestrellab.library
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.util.Log
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -217,8 +218,9 @@ object Art {
                         valid(part) && part.renameTo(file(game.id))
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
                         // No connection: try again at the next start.
+                        Log.w("kestrel-art", "no cover for now", error)
                         false
                     }
                 }

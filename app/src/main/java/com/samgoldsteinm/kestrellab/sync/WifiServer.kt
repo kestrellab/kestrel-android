@@ -39,7 +39,10 @@ import kotlinx.serialization.json.put
  * is, so it needs nothing new: found by Bonjour, paired once with a code shown here, and every request after that signed with
  * the key the pairing made (docs/wifi-sync.md of the Windows app).
  */
-class WifiServer(private val context: Context, private val root: File, private val name: String) {
+class WifiServer(private val context: Context, private val root: File, name: String) {
+    /** What the iPhone finds this device by. Android changes it when another device has the same one. */
+    @Volatile private var name = name
+
     private val socket = ServerSocket()
     private val room = Semaphore(12)
     private var announced: NsdManager.RegistrationListener? = null
@@ -65,7 +68,7 @@ class WifiServer(private val context: Context, private val root: File, private v
 
     private fun announce() {
         val listener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(info: NsdServiceInfo) {}
+            override fun onServiceRegistered(info: NsdServiceInfo) { info.serviceName?.let { name = it } }
             override fun onServiceUnregistered(info: NsdServiceInfo) {}
             override fun onRegistrationFailed(info: NsdServiceInfo, error: Int) { Log.w(TAG, "not announced: $error") }
             override fun onUnregistrationFailed(info: NsdServiceInfo, error: Int) {}
@@ -142,7 +145,7 @@ class WifiServer(private val context: Context, private val root: File, private v
         val key = phone.key.bytes()
         // Uploads come in pieces of 32 MB; a list is much smaller. Nothing sent here needs more.
         if (request.length > 2 * Blob.PART) refuse(413)
-        if (request.length > root.usableSpace - (64L shl 20)) refuse(507)
+        if (request.length > 0 && request.length > root.usableSpace - (64L shl 20)) refuse(507)
 
         var staged: File? = null
         try {
@@ -185,7 +188,11 @@ class WifiServer(private val context: Context, private val root: File, private v
                     reply(200, key = key)
                     if (file.name == "catalog.json") Share.phoneSynced(phone)
                 }
-                "DELETE /file" -> { file?.takeIf { it.isFile }?.delete(); reply(200, key = key) }
+                "DELETE /file" -> {
+                    if (file?.name == "catalog.json") Share.listRemoved(file.parentFile?.name.orEmpty().substringAfterLast(" [", "").substringBefore(']'))
+                    file?.takeIf { it.isFile }?.delete()
+                    reply(200, key = key)
+                }
                 "POST /move" -> {
                     val to = Layout.inside(root, request.query("to"))
                     if (file == null || to == null) return reply(400)
