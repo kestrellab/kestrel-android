@@ -27,6 +27,13 @@ object SystemFiles {
         SystemFile("upd7801g.s01", GameSystem.SuperCassetteVision, true, "The console's startup program"),
         SystemFile("bios.sms", GameSystem.MasterSystem, false, "Shows the console's startup screen"),
         SystemFile("7800 BIOS (U).rom", GameSystem.Atari7800, false, "Shows the console's startup screen"),
+        SystemFile("sega_101.bin", GameSystem.Saturn, false, "For Japanese games. Either this or mpr-17933.bin is needed"),
+        SystemFile("mpr-17933.bin", GameSystem.Saturn, false, "For American and European games. Either this or sega_101.bin is needed"),
+        SystemFile("scph5500.bin", GameSystem.Ps1, false, "For Japanese games. A few games need it"),
+        SystemFile("scph5501.bin", GameSystem.Ps1, false, "For American games. A few games need it", "scph1001.bin", "scph7001.bin"),
+        SystemFile("scph5502.bin", GameSystem.Ps1, false, "For European games. A few games need it"),
+        SystemFile("dc_boot.bin", GameSystem.Dreamcast, false, "Shows the startup screen. Goes with dc_flash.bin"),
+        SystemFile("dc_flash.bin", GameSystem.Dreamcast, false, "Goes with dc_boot.bin"),
         SystemFile("lynxboot.img", GameSystem.Lynx, false, "A few games need it"),
         SystemFile("bios.gg", GameSystem.GameGear, false, "Shows the console's startup screen"),
         SystemFile("aes.zip", GameSystem.NeoGeo, false, "The home console. Either this or neogeo.zip is needed"),
@@ -51,6 +58,9 @@ object SystemFiles {
         val names = if (system == GameSystem.NeoGeo) {
             if (has("aes.zip") || has("neogeo.zip")) return null
             "aes.zip or neogeo.zip"
+        } else if (system == GameSystem.Saturn) {
+            if (has("sega_101.bin") || has("mpr-17933.bin")) return null
+            "mpr-17933.bin (American and European games) or sega_101.bin (Japanese games)"
         } else {
             all.filter { it.system == system && it.needed && !has(it.name) }.ifEmpty { return null }.joinToString(" and ") { it.name }
         }

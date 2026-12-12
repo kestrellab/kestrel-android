@@ -173,7 +173,7 @@ object SelfTest {
 
     /** Programs of ours that turn the screen blue. The others only loop: they show that the console starts and runs. */
     private val turnsBlue = setOf(GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.Sg1000, GameSystem.PcEngine, GameSystem.SuperGrafx,
-        GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Pico8, GameSystem.Tic80, GameSystem.Wasm4, GameSystem.Ds)
+        GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Pico8, GameSystem.Tic80, GameSystem.Wasm4, GameSystem.Ds, GameSystem.Ps1)
 
     private suspend fun tryOut(game: Game) {
         val name = game.system.label

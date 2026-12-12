@@ -1,0 +1,132 @@
+package com.samgoldsteinm.kestrellab.library
+
+import android.net.Uri
+import android.provider.DocumentsContract
+import com.samgoldsteinm.kestrellab.KestrelApp
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+
+/** Games on discs: which console one belongs to, and the files beside it. A disc is always read where it is. */
+object Discs {
+    val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp")
+
+    /** The consoles whose games come on discs and that this version plays. */
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast)
+
+    sealed interface Kind
+    class Plays(val system: GameSystem) : Kind
+    /** A console that comes later. */
+    data object Later : Kind
+    /** The file doesn't say, and neither does its folder. */
+    data object Unclear : Kind
+    data object NotAGame : Kind
+
+    /** A file beside this one, or null when there is no permission for its folder. */
+    fun beside(uri: Uri, name: String): Uri? = runCatching {
+        if (!DocumentsContract.isTreeUri(uri)) return null
+        val id = DocumentsContract.getDocumentId(uri)
+        val cut = maxOf(id.lastIndexOf('/'), id.lastIndexOf(':'))
+        if (cut < 0) return null
+        DocumentsContract.buildDocumentUriUsingTree(uri, id.substring(0, cut + 1) + name.replace('\\', '/').removePrefix("./"))
+    }.getOrNull()
+
+    private fun <T> channel(uri: Uri, use: (FileChannel) -> T): T? = runCatching {
+        KestrelApp.context.contentResolver.openFileDescriptor(uri, "r")?.use { FileInputStream(it.fileDescriptor).channel.use(use) }
+    }.getOrNull()
+
+    private fun FileChannel.part(from: Long, size: Int): ByteArray {
+        val buffer = ByteBuffer.allocate(size)
+        while (buffer.hasRemaining() && read(buffer, from + buffer.position()) > 0) Unit
+        return buffer.array().copyOf(buffer.position())
+    }
+    private fun ByteArray.text(from: Int, size: Int) = if (from >= this.size) "" else String(this, from, minOf(size, this.size - from), Charsets.ISO_8859_1)
+    private fun ByteArray.int(at: Int) = (this[at].toInt() and 255) or (this[at + 1].toInt() and 255 shl 8) or (this[at + 2].toInt() and 255 shl 16) or (this[at + 3].toInt() and 255 shl 24)
+
+    fun identify(uri: Uri, name: String, folder: String): Kind {
+        val named = forFolder(folder)
+        return when (name.substringAfterLast('.').lowercase()) {
+            "gdi", "cdi" -> Plays(GameSystem.Dreamcast)
+            "pbp" -> {
+                // Sony's own PlayStation downloads and PSP programs share this ending; the data part says which.
+                val inside = channel(uri) { file ->
+                    val head = file.part(0, 0x28)
+                    if (head.size < 0x28 || head.text(1, 3) != "PBP") "" else file.part(head.int(0x24).toLong() and 0xFFFFFFFFL, 8).text(0, 8)
+                }.orEmpty()
+                if (inside.startsWith("PSISOIMG") || inside.startsWith("PSTITLE")) Plays(GameSystem.Ps1) else Later
+            }
+            "chd" -> {
+                // Compressed, so only its description is readable: a GD-ROM is always Dreamcast, a CD could be several.
+                val described = channel(uri, ::chdTracks).orEmpty()
+                if ("CHGD" in described || "CHGT" in described) Plays(GameSystem.Dreamcast) else named ?: Unclear
+            }
+            "cue" -> {
+                val sheet = channel(uri) { it.part(0, minOf(it.size(), 65536L).toInt()) } ?: return NotAGame
+                val track = Regex("""FILE\s+(?:"([^"]+)"|(\S+))""", RegexOption.IGNORE_CASE).find(String(sheet, Charsets.UTF_8))
+                    ?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } } ?: return NotAGame
+                beside(uri, track)?.let { channel(it, ::sniff) } ?: named ?: Unclear
+            }
+            else -> channel(uri, ::sniff) ?: named ?: NotAGame
+        }
+    }
+
+    private fun forFolder(folder: String): Kind? {
+        val plain = folder.lowercase().filter { it.isLetterOrDigit() }
+        return when {
+            listOf("playstation2", "ps2", "psp", "portable", "segacd", "megacd", "gamecube", "wii", "3do", "pcengine", "turbografx").any { it in plain } -> Later
+            "playstation" in plain || "ps1" in plain || "psx" in plain -> Plays(GameSystem.Ps1)
+            "saturn" in plain -> Plays(GameSystem.Saturn)
+            "dreamcast" in plain -> Plays(GameSystem.Dreamcast)
+            else -> null
+        }
+    }
+
+    /** The names of a CHD's metadata entries. */
+    private fun chdTracks(file: FileChannel): String {
+        val head = file.part(0, 124)
+        if (head.size < 124 || head.text(0, 8) != "MComprHD" || head[15].toInt() != 5) return ""
+        val names = StringBuilder()
+        var at = ByteBuffer.wrap(head).getLong(48)
+        var left = 200
+        while (at > 0 && left-- > 0) {
+            val entry = file.part(at, 16)
+            if (entry.size < 16) break
+            names.append(entry.text(0, 4)).append(' ')
+            at = ByteBuffer.wrap(entry).getLong(8)
+        }
+        return names.toString()
+    }
+
+    /** What the disc's own first sectors say. Null when they say nothing known. */
+    private fun sniff(file: FileChannel): Kind? {
+        val head = file.part(0, 0x40)
+        for (start in intArrayOf(0, 0x10)) {
+            val text = head.text(start, 0x10)
+            if (text.startsWith("SEGA SEGASATURN")) return Plays(GameSystem.Saturn)
+            if (text.startsWith("SEGA SEGAKATANA")) return Plays(GameSystem.Dreamcast)
+            if (text.startsWith("SEGADISCSYSTEM")) return Later
+        }
+        // GameCube and Wii discs carry a number of their own.
+        if (head.size >= 0x20 && (head.int(0x1C) == 0x3D9F33C2 || head.int(0x18) == 0xA39E1C5D.toInt())) return Later
+        // Sectors as plain data, or whole: the data then starts 24 (or, on a computer's disc, 16) bytes in.
+        for ((size, data) in listOf(2048 to 0, 2352 to 24, 2352 to 16)) {
+            fun sector(number: Long) = file.part(number * size + data, 2048)
+            val volume = sector(16)
+            if (volume.text(1, 5) != "CD001" || volume.size < 190) continue
+            val system = volume.text(8, 32)
+            if ("PLAYSTATION" !in system) return if ("PSP GAME" in system) Later else NotAGame
+            val root = sector(volume.int(158).toLong())
+            var at = 0
+            while (at + 34 < root.size && root[at].toInt() != 0) {
+                if (root.text(at + 33, 10).equals("SYSTEM.CNF", true)) {
+                    val config = sector(root.int(at + 2).toLong()).text(0, 2048)
+                    return if (Regex("""(?im)^\s*BOOT2\b""").containsMatchIn(config)) Later else Plays(GameSystem.Ps1)
+                }
+                at += root[at].toInt() and 255
+            }
+            // The earliest PlayStation games have no such file, and a PlayStation 2 disc always does.
+            return Plays(GameSystem.Ps1)
+        }
+        return null
+    }
+}

@@ -1,6 +1,8 @@
 package com.samgoldsteinm.kestrellab.emulation
 
 import android.graphics.Rect
+import android.net.Uri
+import android.provider.DocumentsContract
 import android.view.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -9,6 +11,7 @@ import androidx.compose.runtime.setValue
 import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.library.Discs
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.SystemFiles
@@ -53,8 +56,12 @@ object Session {
                 var note: String? = null
                 val wrong = withContext(Dispatchers.IO) {
                     SystemFiles.missing(game.system)?.let { return@withContext it }
+                    val disc = game.system in Discs.systems
+                    GameFiles.offer(if (disc) game else null)
+                    if (disc && game.extension == "cue" && !DocumentsContract.isTreeUri(Uri.parse(game.uri)))
+                        return@withContext "This disc is made of several files. Add the folder it is in, instead of the file, so all of them can be opened."
                     val data = try {
-                        Library.read(game)
+                        if (disc) ByteArray(0) else Library.read(game)
                     } catch (_: Exception) {
                         return@withContext "This game's file can't be opened. It may have been moved, or its folder is no longer shared with Kestrel Lab."
                     } catch (_: OutOfMemoryError) {
@@ -66,8 +73,11 @@ object Session {
                     val own = if (game.system.ownFolder) File(saves, game.id).apply { mkdirs() } else saves
                     // For the few emulators that only open files: a copy that lasts as long as the game is being played.
                     val content = File(context.cacheDir, "Playing").apply { deleteRecursively(); mkdirs() }
-                    val options = game.system.options().flatMap { listOf(it.key, it.value) }.toTypedArray()
-                    Native.start("lib${game.system.core}_libretro.so", data, "${saves.path}/${game.id}.${game.extension}", system.path,
+                    val options = (game.system.options() + listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() }))
+                        .flatMap { listOf(it.key, it.value) }.toTypedArray()
+                    Pads.stick = game.system.hasStick
+                    Native.start("lib${game.system.core}_libretro.so", data,
+                        if (disc) GameFiles.FOLDER + game.fileName else "${saves.path}/${game.id}.${game.extension}", system.path,
                         own.path, "${saves.path}/${game.id}.sav", content.path, options)?.let { return@withContext it }
                     val state = from ?: if (fresh || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
                     if (state != null) note = open(state)

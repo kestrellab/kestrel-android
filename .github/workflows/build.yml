@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main, more-consoles]
+    branches: [main, more-consoles, heavy]
   pull_request:
   workflow_dispatch:
 
@@ -23,7 +23,8 @@ jobs:
                gearsystem, gearcoleco, mednafen_pce_fast, mednafen_supergrafx, mednafen_vb, mednafen_ngp, mednafen_wswan, stella, handy,
                virtualjaguar, prosystem, a5200, freeintv, pokemini, vecx, gw, o2em, freechaf,
                potator, sameduck, jollycv, vemulator, emuscv, geolith, uzem, fake08, lowresnx,
-               jaxe, gametank, uw8, arduous, wasm4, tic80, melonds]
+               jaxe, gametank, uw8, arduous, wasm4, tic80, melonds,
+               pcsx_rearmed, mupen64plus_next, mednafen_saturn, flycast]
     steps:
       - uses: actions/checkout@v4
       # A core is rebuilt only when its pin, its patches or the build script change.
@@ -32,7 +33,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/cores/${{ matrix.core }}
-          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles(format('cores/{0}.sh', contains(fromJSON('["mesen","mesens","mgba","clownmdemu"]'), matrix.core) && 'build-core' || 'build-more'), format('cores/patches/{0}-*.patch', matrix.core)) }}
+          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles(format('cores/{0}.sh', contains(fromJSON('["mesen","mesens","mgba","clownmdemu"]'), matrix.core) && 'build-core' || 'build-more'), format('cores/{0}', contains(fromJSON('["pcsx_rearmed","mednafen_saturn","flycast"]'), matrix.core) && 'files.c' || 'none'), format('cores/patches/{0}-*.patch', matrix.core)) }}
       - name: Build from source
         if: steps.cache.outputs.cache-hit != 'true'
         run: |

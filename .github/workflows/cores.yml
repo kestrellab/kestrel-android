@@ -2,9 +2,7 @@ name: try cores
 
 # Builds the later cores on their own, on branches: a core joins build.yml's app once it is known to work.
 on:
-  push:
-    branches-ignore: [main]
-    paths: ['cores/**', '.github/workflows/cores.yml']
+  workflow_dispatch:
 
 permissions:
   contents: read

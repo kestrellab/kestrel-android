@@ -42,6 +42,11 @@ object Pads {
 
     private val held = linkedMapOf<Int, Held>()
     private var touch = 0
+    private var touchX = 0
+    private var touchY = 0
+
+    /** True while the console being played has a stick of its own. Otherwise the stick presses the d-pad too. */
+    @Volatile var stick = false
 
     /** True while a controller is connected: the touch buttons make way for the picture. */
     var connected by mutableStateOf(false)
@@ -132,12 +137,14 @@ object Pads {
         pad.axes[1] = (y * 32767).toInt()
         pad.axes[2] = (axis(MotionEvent.AXIS_Z) * 32767).toInt()
         pad.axes[3] = (axis(MotionEvent.AXIS_RZ) * 32767).toInt()
-        // Every console so far steers with the d-pad, so the left stick does too.
+        // On a console steered with the d-pad, the left stick does that too.
         var sticks = 0
-        if (x < -0.5f || hatX < -0.5f) sticks = sticks or Pad.LEFT
-        if (x > 0.5f || hatX > 0.5f) sticks = sticks or Pad.RIGHT
-        if (y < -0.5f || hatY < -0.5f) sticks = sticks or Pad.UP
-        if (y > 0.5f || hatY > 0.5f) sticks = sticks or Pad.DOWN
+        val pressX = if (stick) 0f else x
+        val pressY = if (stick) 0f else y
+        if (pressX < -0.5f || hatX < -0.5f) sticks = sticks or Pad.LEFT
+        if (pressX > 0.5f || hatX > 0.5f) sticks = sticks or Pad.RIGHT
+        if (pressY < -0.5f || hatY < -0.5f) sticks = sticks or Pad.UP
+        if (pressY > 0.5f || hatY > 0.5f) sticks = sticks or Pad.DOWN
         if (triggerL > 0.5f) sticks = sticks or Pad.L2
         if (triggerR > 0.5f) sticks = sticks or Pad.R2
         pad.sticks = sticks
@@ -146,9 +153,13 @@ object Pads {
     }
 
     /** The touch buttons, always player 1's. */
-    fun touch(buttons: Int) {
-        if (buttons == touch) return
+    fun touch(buttons: Int, x: Float = 0f, y: Float = 0f) {
+        val across = (x * 32767).toInt()
+        val down = (y * 32767).toInt()
+        if (buttons == touch && across == touchX && down == touchY) return
         touch = buttons
+        touchX = across
+        touchY = down
         send(held.values.firstOrNull { it.port == 0 })
     }
 
@@ -158,12 +169,15 @@ object Pads {
     private fun send(pad: Held?) {
         val port = pad?.port ?: 0
         val buttons = (pad?.keys ?: 0) or (pad?.sticks ?: 0) or if (port == 0) touch else 0
-        Native.input(port, buttons, pad?.axes?.get(0) ?: 0, pad?.axes?.get(1) ?: 0, pad?.axes?.get(2) ?: 0, pad?.axes?.get(3) ?: 0)
+        val thumb = port == 0 && (touchX != 0 || touchY != 0)
+        Native.input(port, buttons, if (thumb) touchX else pad?.axes?.get(0) ?: 0, if (thumb) touchY else pad?.axes?.get(1) ?: 0, pad?.axes?.get(2) ?: 0, pad?.axes?.get(3) ?: 0)
     }
 
     /** Lets go of everything: nothing stays pressed while the menu is open or when the next game starts. */
     fun release() {
         touch = 0
+        touchX = 0
+        touchY = 0
         held.values.forEach { it.keys = 0; it.sticks = 0; it.axes.fill(0) }
         point(null)
         for (port in 0..3) Native.input(port, 0, 0, 0, 0, 0)

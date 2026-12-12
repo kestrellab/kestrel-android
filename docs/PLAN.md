@@ -11,7 +11,7 @@ and how far the work is. It is kept up to date with each build.
 | 1 | This plan, the rules (CLAUDE.md), cores built in CI | Done |
 | 2 | First APK: home screen, games from a folder, touch buttons, controllers, save states, six consoles with sound | Written. The self-test starts, saves and continues a game on each console. Not yet tried on a real device or with a real controller |
 | 3 | The rest of the design | Home layouts, tiles, themes, icons, game page, settings written; list below |
-| 4 | More consoles | Written: 37 more that need no graphics chip or disc, among them Master System, PC Engine, Atari 2600 to Jaguar, Neo Geo, WonderSwan, Virtual Boy, DS and the fantasy consoles. PlayStation's core builds. Next: disc reading and OpenGL in the host, then PS1, N64, Dreamcast, Saturn, PSP. Neo Geo and Game & Watch have no test program of ours |
+| 4 | More consoles | Written: 37 more that need no graphics chip or disc, among them Master System, PC Engine, Atari 2600 to Jaguar, Neo Geo, WonderSwan, Virtual Boy, DS and the fantasy consoles. PlayStation, Nintendo 64, Saturn and Dreamcast are written: cores/files.c lets an emulator read a disc in the player's folder without a copy, and the host gives 3D emulators an OpenGL ES context of their own. Discs on several .cue files are listed one by one; changing disc mid-game is to do. Next: PSP, then GameCube, Wii, 3DS, PS2. Neo Geo and Game & Watch have no test program of ours |
 | 5 | Extras | Fast-forward written; the rest not started |
 | 6 | Switch, Wii U, Vita | Not started: first a report to the owner on what is realistic, with licences and sources |
 

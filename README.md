@@ -2,7 +2,7 @@
 
 Your own games from classic consoles, in one library. Free, with no ads.
 
-This version plays 43 consoles, from the Channel F to the Nintendo DS, on 64-bit ARM devices with Android 10 or newer.
+This version plays 47 consoles, from the Channel F to the Dreamcast and Nintendo DS, on 64-bit ARM devices with Android 10 or newer.
 A few need a file from your own console. More consoles are on the way: see [docs/PLAN.md](docs/PLAN.md).
 
 Kestrel Lab comes with no games and doesn't help find any. Use the ones you own: choose the folder they are in, and they

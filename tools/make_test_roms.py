@@ -361,6 +361,138 @@ def uze() -> bytes:
     return bytes(header) + program
 
 
+def ps1_exe() -> bytes:
+    """PlayStation PS-X EXE: sets up the GPU and fills the screen blue. Expected middle pixel: blue."""
+    import struct
+    words = []
+
+    def gpu(port_offset: int, value: int) -> None:
+        words.extend([0x3C090000 | (value >> 16), 0x35290000 | (value & 0xFFFF), 0xAD090000 | port_offset])
+
+    words.append(0x3C081F80)  # lui t0, 0x1F80
+    for value in (0x00000000, 0x03000000, 0x08000001, 0x06C60260, 0x07042018, 0x05000000):
+        gpu(0x1814, value)  # GP1: reset, display on, 320x240 NTSC 15-bit, ranges, start
+    for value in (0xE1000400, 0x02FF0000, 0x00000000, 0x00F00140):
+        gpu(0x1810, value)  # GP0: draw to display area, fill blue (BGR 0xFF0000) at 0,0 size 320x240
+    words += [0x1000FFFF, 0]  # b . ; nop
+    code = b"".join(struct.pack("<I", w) for w in words)
+    code += bytes(-len(code) % 0x800)
+    header = bytearray(0x800)
+    header[0:8] = b"PS-X EXE"
+    struct.pack_into("<IIIIII", header, 0x10, 0x80010000, 0, 0x80010000, len(code), 0, 0)
+    struct.pack_into("<II", header, 0x30, 0x801FFF00, 0)
+    header[0x4C:0x4C + 55] = b"Sony Computer Entertainment Inc. for North America area"
+    return bytes(header) + code
+
+
+def n64() -> bytes:
+    """Nintendo 64: the cartridge boot code (run from SP memory) fills a 320x240 16-bit framebuffer with blue and
+    starts the video interface. Expected middle pixel: blue."""
+    import struct
+    t0, t1, t2, t3 = 8, 9, 10, 11
+
+    def lui(rt, imm): return 0x3C000000 | rt << 16 | imm
+    def ori(rt, rs, imm): return 0x34000000 | rs << 21 | rt << 16 | imm
+    def sw(rt, off, base): return 0xAC000000 | base << 21 | rt << 16 | off
+    def addiu(rt, rs, imm): return 0x24000000 | rs << 21 | rt << 16 | (imm & 0xFFFF)
+
+    code = [lui(t0, 0xA010), lui(t1, 0x003F), ori(t1, t1, 0x003F), ori(t2, 0, 0x9600),
+            sw(t1, 0, t0), addiu(t2, t2, -1), 0x14000000 | t2 << 21 | (-3 & 0xFFFF), addiu(t0, t0, 4),
+            lui(t3, 0xA440)]
+    vi = [(0x00, 0x00003202), (0x04, 0x00100000), (0x08, 320), (0x0C, 2), (0x14, 0x03E52239), (0x18, 0x20D),
+          (0x1C, 0x00000C15), (0x20, 0x0C150C15), (0x24, 0x006C02EC), (0x28, 0x002501FF), (0x2C, 0x000E0204),
+          (0x30, 0x200), (0x34, 0x400)]
+    for register, value in vi:
+        code += [lui(t1, value >> 16), ori(t1, t1, value & 0xFFFF), sw(t1, register, t3)]
+    code += [0x1000FFFF, 0]  # b . ; nop
+    rom = bytearray(0x100000)
+    struct.pack_into(">IIII", rom, 0, 0x80371240, 0x0000000F, 0x80000400, 0x00001444)
+    rom[0x20:0x34] = b"KESTREL SELF TEST".ljust(20)
+    rom[0x3B:0x3F] = b"NKLE"
+    for i, word in enumerate(code):
+        struct.pack_into(">I", rom, 0x40 + i * 4, word)
+    return bytes(rom)
+
+
+def disc(system_id: str, files: dict, first: bytes = b"", base: int = 0, raw: bool = False) -> bytes:
+    """A small data disc (ISO 9660): `first` opens it, then its directory and files. `base` is where on the disc the
+    track starts. raw writes whole 2352-byte sectors, with the data 24 bytes in, as PlayStation discs are kept."""
+    both16 = lambda n: n.to_bytes(2, "little") + n.to_bytes(2, "big")
+    both32 = lambda n: n.to_bytes(4, "little") + n.to_bytes(4, "big")
+
+    def record(name: bytes, lba: int, size: int, folder: bool) -> bytes:
+        body = bytes([0]) + both32(base + lba) + both32(size) + bytes(7) + bytes([2 if folder else 0, 0, 0]) + both16(1) + bytes([len(name)]) + name
+        return bytes([len(body) + 1 + (len(body) + 1) % 2]) + body + bytes((len(body) + 1) % 2)
+
+    sectors = {i: first[i * 2048:(i + 1) * 2048].ljust(2048, b"\0") for i in range((len(first) + 2047) // 2048)}
+    entries, lba = [record(b"\0", 20, 2048, True), record(b"\1", 20, 2048, True)], 21
+    for name, data in files.items():
+        entries.append(record(name.encode() + b";1", lba, len(data), False))
+        for at in range(0, max(len(data), 1), 2048):
+            sectors[lba] = data[at:at + 2048].ljust(2048, b"\0")
+            lba += 1
+    volume = bytearray(2048)
+    volume[0:7] = b"\x01CD001\x01"
+    volume[8:40] = system_id.encode().ljust(32)
+    volume[40:72] = b"KESTREL_TEST".ljust(32)
+    volume[80:88] = both32(base + lba)
+    volume[120:124] = volume[124:128] = both16(1)
+    volume[128:132] = both16(2048)
+    volume[156:190] = record(b"\0", 20, 2048, True)
+    sectors[16] = bytes(volume)
+    sectors[17] = b"\xffCD001\x01".ljust(2048, b"\0")
+    sectors[20] = b"".join(entries).ljust(2048, b"\0")
+    out = bytearray()
+    bcd = lambda n: n // 10 * 16 + n % 10
+    for i in range(max(lba, 320)):  # a real disc is never shorter than a few seconds
+        data = sectors.get(i, bytes(2048))
+        if raw:
+            at = base + i + 150
+            out += bytes([0] + [0xFF] * 10 + [0, bcd(at // 4500), bcd(at // 75 % 60), bcd(at % 75), 2]) + bytes([0, 0, 8, 0] * 2) + data + bytes(280)
+        else:
+            out += data
+    return bytes(out)
+
+
+def cue(track: str, kind: str) -> bytes:
+    return f'FILE "{track}" BINARY\n  TRACK 01 {kind}\n    INDEX 01 00:00:00\n'.encode()
+
+
+def ps1_disc() -> bytes:
+    return disc("PLAYSTATION", {"SYSTEM.CNF": b"BOOT = cdrom:\\KST.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n", "KST.EXE": ps1_exe()}, raw=True)
+
+
+def saturn_disc() -> bytes:
+    head = bytearray(0x1000)
+    head[0:16] = b"SEGA SEGASATURN "
+    head[0x10:0x20] = b"SEGA ENTERPRISES"
+    head[0x20:0x40] = b"T-00000   V1.000".ljust(32)
+    head[0x40:0x50] = b"U".ljust(16)
+    head[0x60:0xD0] = b"KESTREL TEST".ljust(112)
+    return disc("SEGA SEGASATURN", {"0.BIN": bytes(2048)}, bytes(head))
+
+
+def saturn_bios() -> bytes:
+    """Stands in for the console's startup program: SH-2 code that loops."""
+    rom = bytearray(0x80000)
+    for at, value in ((0, 0x200), (4, 0x06002000), (8, 0x200), (12, 0x06002000)):
+        rom[at:at + 4] = value.to_bytes(4, "big")
+    rom[0x200:0x204] = bytes([0xAF, 0xFE, 0x00, 0x09])  # BRA to itself; NOP
+    return bytes(rom)
+
+
+def dreamcast_disc() -> bytes:
+    """The high-density track: its header names a program, and the header's own startup code loops."""
+    head = bytearray(0x8000)
+    for at, words in ((0, b"SEGA SEGAKATANA "), (0x10, b"SEGA ENTERPRISES"), (0x20, b"0000 GD-ROM1/1  "), (0x30, b"JUE     "), (0x38, b"E000F10"),
+                      (0x40, b"T00000    V1.000"), (0x50, b"20260101        "), (0x60, b"1ST_READ.BIN    "), (0x70, b"KESTREL         "),
+                      (0x80, b"KESTREL TEST".ljust(128))):
+        head[at:at + len(words)] = words
+    loop = bytes([0xFE, 0xAF, 0x09, 0x00])
+    head[0x300:0x304] = loop
+    return disc("SEGA SEGAKATANA", {"1ST_READ.BIN": loop.ljust(2048, b"\0")}, bytes(head), base=45000)
+
+
 # Programs by file name. Those in a folder have an ending several consoles share: the folder says which it is.
 MORE = {
     "selftest.sms": sms, "selftest.gg": gg, "selftest.sg": lambda: padded(z80_tms(), 8192), "selftest.pce": pce, "selftest.sgx": pce,
@@ -371,6 +503,10 @@ MORE = {
     "selftest.p8": lambda: b"pico-8 cartridge // http://www.pico-8.com\nversion 41\n__lua__\nfunction _draw()\n cls(12)\nend\n",
     "selftest.tic": tic, "selftest.wasm": wasm4, "selftest.uw8": lambda: wasm(b"upd", b"", 4), "selftest.gtr": gametank,
     "selftest.nx": lambda: b"#1:MAIN PROGRAM\nCLS\nDO\nWAIT VBL\nLOOP\n", "selftest.hex": lambda: b":02000000FFCF30\n:00000001FF\n",
+    "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc,
+    "Discs/selftest.cue": lambda: cue("track01.bin", "MODE1/2048"), "Discs/track01.bin": saturn_disc, "mpr-17933.bin": saturn_bios,
+    "GD/selftest.gdi": lambda: b"3\n1 0 4 2048 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.bin 0\n",
+    "GD/track01.bin": lambda: bytes(2048 * 300), "GD/track02.raw": lambda: bytes(2352 * 300), "GD/track03.bin": dreamcast_disc,
     "selftest.uze": uze, "selftest.ch8": lambda: bytes([0x12, 0x00]),
     "selftest.col": lambda: padded(bytes([0xAA, 0x55]), 8192), "selftest.int": lambda: bytes(8192), "selftest.chf": lambda: padded(b"\x55", 2048),
     "selftest.cart": lambda: bytes([0xFF]) * 8192, "selftest.crv": lambda: bytes(8192), "Odyssey 2/selftest.bin": lambda: bytes(2048),

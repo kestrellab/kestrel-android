@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -40,8 +41,18 @@ class TouchKey(val button: Int, val label: String, val x: Float, val y: Float, v
     fun holds(at: Offset) = if (pill) abs(at.x - x) < r * 2.1f && abs(at.y - y) < r * 1.7f else hypot(at.x - x, at.y - y) < r * 1.32f
 }
 
+/** The thumb stick. A thumb that starts on it keeps it, however far it slides. */
+class TouchStick(val x: Float, val y: Float, val r: Float) {
+    fun holds(at: Offset) = hypot(at.x - x, at.y - y) < r * 1.35f
+    fun lean(at: Offset): Offset {
+        val lean = Offset((at.x - x) / (r * 0.8f), (at.y - y) / (r * 0.8f))
+        val far = lean.getDistance()
+        return if (far > 1f) lean / far else lean
+    }
+}
+
 /** Where everything sits for one console and one screen. */
-class TouchLayout(val keys: List<TouchKey>, val padX: Float, val padY: Float, val padR: Float) {
+class TouchLayout(val keys: List<TouchKey>, val padX: Float, val padY: Float, val padR: Float, val stick: TouchStick? = null) {
     /** Every button under one finger: between two, it presses both. */
     fun at(point: Offset): Int {
         var held = 0
@@ -71,7 +82,13 @@ private class Faces(
     /** Small keys above the main ones: keypads and switches, four to a row. */
     val extra: List<Pair<Int, String>> = emptyList(),
     val row: Boolean = false,
+    /** With a stick as well as a d-pad: which of the two is where the thumb rests. */
+    val stick: Stick = Stick.None,
+    /** Second shoulders, inside the first. */
+    val left2: Pair<Int, String>? = null,
+    val right2: Pair<Int, String>? = null,
 )
+private enum class Stick { None, First, Second }
 
 private val twoKeys = listOf(Pad.B to "B", Pad.A to "A")
 private val diamond = listOf(Pad.B to "B", Pad.A to "A", Pad.Y to "Y", Pad.X to "X")
@@ -81,6 +98,13 @@ private val shoulderR = Pad.R to "R"
 /** Each from its emulator's own input code, the same as the iPhone and Windows apps name them. */
 private fun faces(system: GameSystem): Faces = when (system) {
     GameSystem.Snes, GameSystem.Uzebox, GameSystem.Ds -> Faces(diamond, left = shoulderL, right = shoulderR)
+    GameSystem.Ps1 -> Faces(listOf(Pad.B to "✕", Pad.A to "○", Pad.Y to "□", Pad.X to "△"), left = Pad.L to "L1", right = Pad.R to "R1",
+        left2 = Pad.L2 to "L2", right2 = Pad.R2 to "R2", stick = Stick.Second)
+    GameSystem.Saturn -> Faces(listOf(Pad.B to "A", Pad.A to "B", Pad.R to "C", Pad.Y to "X", Pad.X to "Y", Pad.L to "Z"), select = null,
+        left = Pad.L2 to "L", right = Pad.R2 to "R")
+    GameSystem.N64 -> Faces(listOf(Pad.B to "A", Pad.Y to "B"), select = null, left = Pad.SELECT to "L", right = Pad.R2 to "R", left2 = Pad.L2 to "Z",
+        extra = listOf(Pad.L to "◀", Pad.X to "▲", Pad.A to "▼", Pad.R to "▶"), stick = Stick.First)
+    GameSystem.Dreamcast -> Faces(diamond, select = null, left = Pad.L2 to "L", right = Pad.R2 to "R", stick = Stick.First)
     GameSystem.GameBoyAdvance -> Faces(twoKeys, left = shoulderL, right = shoulderR)
     GameSystem.Genesis -> Faces(listOf(Pad.Y to "A", Pad.B to "B", Pad.A to "C", Pad.L to "X", Pad.X to "Y", Pad.R to "Z"), select = "MODE")
     GameSystem.Sg1000 -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null, start = "PAUSE")
@@ -168,13 +192,20 @@ fun touchLayout(system: GameSystem, size: IntSize, left: Float, right: Float, to
         val y = if (faces.extra.isEmpty()) shoulder else minOf(shoulder, over - 27 * dp)
         keys += TouchKey(button, label, size.width - right - 62 * dp, y.coerceAtLeast(least), 19 * dp, true)
     }
+    faces.left2?.let { (button, label) -> keys += TouchKey(button, label, left + 150 * dp, shoulder.coerceAtLeast(least), 19 * dp, true) }
+    faces.right2?.let { (button, label) -> keys += TouchKey(button, label, size.width - right - 150 * dp, shoulder.coerceAtLeast(least), 19 * dp, true) }
     val low = if (sideways) (middle + 122 * dp).coerceAtMost(bottom - 20 * dp) else bottom - 34 * dp
     val both = faces.select != null && faces.start != null
     val selectX = if (sideways) padX else size.width / 2f - (if (both) 50 * dp else 0f)
     val startX = if (sideways) keysX else size.width / 2f + (if (both) 50 * dp else 0f)
     faces.select?.let { keys += TouchKey(Pad.SELECT, it, selectX, low, 13 * dp, true) }
     faces.start?.let { keys += TouchKey(Pad.START, it, startX, low, 13 * dp, true) }
-    return TouchLayout(keys, padX, middle, 74 * dp)
+    if (faces.stick == Stick.None) return TouchLayout(keys, padX, middle, 74 * dp)
+    // The one used less sits beside the other, lower and nearer the middle, where the thumb can still reach it.
+    val beside = if (sideways) padX + 132 * dp else (padX + 122 * dp).coerceAtMost(size.width / 2f - 8 * dp)
+    val lower = (middle + 70 * dp).coerceAtMost(bottom - 52 * dp)
+    return if (faces.stick == Stick.First) TouchLayout(keys, beside, lower, 46 * dp, TouchStick(padX, middle, 66 * dp))
+    else TouchLayout(keys, padX, middle, 74 * dp, TouchStick(beside, lower, 46 * dp))
 }
 
 /**
@@ -185,6 +216,7 @@ fun touchLayout(system: GameSystem, size: IntSize, left: Float, right: Float, to
 @Composable
 fun TouchPad(layout: TouchLayout?) {
     var held by remember { mutableIntStateOf(0) }
+    var lean by remember { mutableStateOf(Offset.Zero) }
     val view = LocalView.current
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -193,12 +225,22 @@ fun TouchPad(layout: TouchLayout?) {
     Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = Prefs.padOpacity }.pointerInput(layout) {
         // The finger on the picture, if any: it keeps touching it wherever it slides.
         var pen: PointerId? = null
+        var thumb: PointerId? = null
         try {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
                     var now = 0
                     for (change in event.changes) {
+                        val stick = layout?.stick
+                        if (stick != null && thumb == null && change.pressed && !change.previousPressed && stick.holds(change.position)) thumb = change.id
+                        if (stick != null && change.id == thumb) {
+                            lean = if (change.pressed) stick.lean(change.position) else Offset.Zero
+                            if (!change.pressed) thumb = null
+                            Pads.touch(held, lean.x, lean.y)
+                            change.consume()
+                            continue
+                        }
                         val buttons = if (change.pressed && change.id != pen) layout?.at(change.position) ?: 0 else 0
                         now = now or buttons
                         if (change.pressed && !change.previousPressed && buttons == 0 && pen == null) pen = change.id
@@ -212,12 +254,13 @@ fun TouchPad(layout: TouchLayout?) {
                         // A touch for each new press, none for letting go.
                         if (Prefs.vibration && now and held.inv() != 0) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         held = now
-                        Pads.touch(now)
+                        Pads.touch(now, lean.x, lean.y)
                     }
                 }
             }
         } finally {
             held = 0
+            lean = Offset.Zero
             Pads.touch(0)
             Pads.point(null)
         }
@@ -238,6 +281,14 @@ fun TouchPad(layout: TouchLayout?) {
             val points = key.r * (if (key.pill) (if (key.label.length > 6) 0.72f else if (key.label.length > 1) 0.85f else 1f) else (1.5f / key.label.length).coerceIn(0.42f, 0.75f)) / density.density / density.fontScale
             val text = measurer.measure(key.label, TextStyle(Color.White, points.sp, FontWeight(800), fontFamily = Rounded))
             drawText(text, topLeft = Offset(key.x - text.size.width / 2f, key.y - text.size.height / 2f))
+        }
+        layout.stick?.let { stick ->
+            val middle = Offset(stick.x, stick.y)
+            drawCircle(Color.Black.copy(alpha = 0.28f), stick.r, middle)
+            drawCircle(edge, stick.r, middle, style = line)
+            val cap = middle + lean * (stick.r * 0.5f)
+            if (lean == Offset.Zero) drawCircle(face, stick.r * 0.56f, cap) else drawCircle(p.brand, stick.r * 0.56f, cap, alpha = 0.85f)
+            drawCircle(if (lean == Offset.Zero) edge else Color.White, stick.r * 0.56f, cap, style = line)
         }
         // The d-pad: one rounded cross, each arm lighting on its own.
         val r = layout.padR

@@ -164,7 +164,7 @@ object Library {
     // ---- Adding games ---------------------------------------------------------------------------------------------
 
     private class Found(val uri: Uri, val name: String, val size: Long)
-    private class Tally { var later = 0; var unreadable = 0 }
+    private class Tally { var later = 0; var unreadable = 0; var unclear = 0; var zipped = 0 }
 
     fun addFolder(tree: Uri) {
         KestrelApp.scope.launch {
@@ -266,6 +266,9 @@ object Library {
             else -> "Added ${added.size} games."
         })
         if (!quiet && tally.later > 0) lines += "${tally.later} ${if (tally.later == 1) "file is" else "files are"} for consoles this version doesn't play yet."
+        if (!quiet && tally.unclear > 0) lines += "${tally.unclear} ${if (tally.unclear == 1) "disc doesn't" else "discs don't"} say which console " +
+            "${if (tally.unclear == 1) "it is" else "they are"} for: keep them in a folder named for it, such as PlayStation or Saturn."
+        if (!quiet && tally.zipped > 0) lines += "${tally.zipped} ${if (tally.zipped == 1) "disc is" else "discs are"} in a zip: take ${if (tally.zipped == 1) "it" else "them"} out to play."
         if (!quiet && tally.unreadable > 0) lines += "${tally.unreadable} couldn't be read."
         App.notice = lines.joinToString(" ")
     }
@@ -286,8 +289,17 @@ object Library {
                 val system = consoleOf(short, folder) { open(found.uri, name) } ?: return@mapNotNull null
                 make(found, name, short, system, size)
             }
-            if (games.isEmpty() && inside.any { it.first.substringAfterLast('.', "").lowercase() in GameSystem.comingLater }) tally.later++
+            if (games.isEmpty() && inside.any { it.first.substringAfterLast('.', "").lowercase() in Discs.extensions }) tally.zipped++
+            else if (games.isEmpty() && inside.any { it.first.substringAfterLast('.', "").lowercase() in GameSystem.comingLater }) tally.later++
             return games
+        }
+        // A Dreamcast disc's tracks can be .iso files; the .gdi beside them is the game.
+        if (extension == "iso" && Regex("""track\s*\d+\.iso""", RegexOption.IGNORE_CASE).matches(found.name)) return emptyList()
+        if (extension in Discs.extensions) return when (val kind = Discs.identify(found.uri, found.name, folder)) {
+            is Discs.Plays -> listOf(make(found, null, found.name, kind.system, found.size))
+            Discs.Later -> { tally.later++; emptyList() }
+            Discs.Unclear -> { tally.unclear++; emptyList() }
+            Discs.NotAGame -> emptyList()
         }
         val system = consoleOf(found.name, folder) { open(found.uri, null) }
         if (system == null) {

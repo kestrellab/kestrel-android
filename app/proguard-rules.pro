@@ -1,1 +1,2 @@
 -keep class com.samgoldsteinm.kestrellab.emulation.Native { *; }
+-keep class com.samgoldsteinm.kestrellab.emulation.GameFiles { *; }

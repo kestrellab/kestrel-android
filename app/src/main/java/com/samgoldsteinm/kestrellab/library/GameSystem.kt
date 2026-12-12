@@ -57,12 +57,21 @@ enum class GameSystem(
     Supervision("supervision", "Supervision", "SV", "potator", setOf("sv"), 0.78f, arc(3.583f), "Watara_-_Supervision", 1992),
     Jaguar("jaguar", "Jaguar", "JAG", "virtualjaguar", setOf("j64", "jag", "abs", "cof"), 0.71f, arc(3.375f), "Atari_-_Jaguar", 1993),
     MegaDuck("megaDuck", "Mega Duck", "DUCK", "sameduck", setOf("duck"), 0.78f, arc(3.665f), "", 1993),
+    Ps1("ps1", "PlayStation", "PS1", "pcsx_rearmed", emptySet(), 1f, arc(5f), "Sony_-_PlayStation", 1994,
+        // The player's own system file when there is one, otherwise the emulator's own stand-in.
+        mapOf("pcsx_rearmed_bios" to "auto")),
+    Saturn("saturn", "Sega Saturn", "SAT", "mednafen_saturn", emptySet(), 0.71f, arc(5.5f), "Sega_-_Saturn", 1994),
     VirtualBoy("virtualBoy", "Virtual Boy", "VB", "mednafen_vb", setOf("vb", "vboy"), 0.71f, arc(3.75f), "Nintendo_-_Virtual_Boy", 1995,
         // One picture, in the console's red on black, rather than one for each eye.
         mapOf("vb_3dmode" to "anaglyph", "vb_anaglyph_preset" to "disabled", "vb_color_mode" to "black & red", "vb_vr" to "disabled",
             "vb_right_analog_to_digital" to "enabled")),
+    N64("n64", "Nintendo 64", "N64", "mupen64plus_next", setOf("n64", "z64", "v64"), 1.4f, arc(6f), "Nintendo_-_Nintendo_64", 1996,
+        mapOf("mupen64plus-cpucore" to "dynamic_recompiler", "mupen64plus-rsp-plugin" to "hle", "mupen64plus-rdp-plugin" to "gliden64",
+            "mupen64plus-ThreadedRenderer" to "False", "mupen64plus-43screensize" to "640x480", "mupen64plus-alt-map" to "True")),
     GameBoyColor("gbc", "Game Boy Color", "GBC", "mgba", setOf("gbc"), 1f, arc(4f), "Nintendo_-_Game_Boy_Color", 1998),
     NeoGeoPocket("ngp", "Neo Geo Pocket", "NGP", "mednafen_ngp", setOf("ngp", "ngc", "ngpc", "npc"), 0.78f, arc(4.333f), "SNK_-_Neo_Geo_Pocket_Color", 1998),
+    Dreamcast("dreamcast", "Dreamcast", "DC", "flycast", emptySet(), 1f, arc(6.5f), "Sega_-_Dreamcast", 1998,
+        mapOf("reicast_internal_resolution" to "1280x960", "reicast_device_port1_slot1" to "VMU", "reicast_per_content_vmus" to "All VMUs")),
     Vmu("vmu", "VMU", "VMU", "vemulator", setOf("vms", "dci"), 0.78f, arc(16.2f), "", 1998, states = false),
     WonderSwan("wonderSwan", "WonderSwan", "WS", "mednafen_wswan", setOf("ws", "wsc", "pc2"), 0.78f, arc(4.667f), "Bandai_-_WonderSwan_Color", 1999),
     GameBoyAdvance("gba", "Game Boy Advance", "GBA", "mgba", setOf("gba"), 1f, arc(7f), "Nintendo_-_Game_Boy_Advance", 2001),
@@ -94,6 +103,12 @@ enum class GameSystem(
     /** Emulators that write files of their own under fixed names: each game gets a folder, so two never share one. */
     val ownFolder: Boolean get() = core !in setOf("mesen", "mesens", "mgba", "clownmdemu")
 
+    /** Has a stick of its own: a controller's stick is then the stick, not another way to press the d-pad. */
+    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast
+
+    /** The controller the console is told it has, in libretro's numbers: for PlayStation, the one with sticks. */
+    val controller: Int? get() = if (this == Ps1) (2 shl 8) or 5 else null
+
     /** The console's own colours, behind games that have no cover. */
     val gradient: Brush
         get() = Brush.linearGradient(listOf(hsb(hue, 0.62f, 1f), hsb(hue + 0.07f, 0.86f, 0.50f)))
@@ -124,8 +139,7 @@ enum class GameSystem(
         }
 
         /** Games of consoles that are coming later: counted when a folder is added, so nothing goes missing silently. */
-        val comingLater = setOf("cue", "chd", "iso", "n64", "z64", "v64", "cso", "pbp", "3ds", "cci", "cia", "gdi",
-            "cdi", "rvz", "wbfs", "gcm", "gcz", "ciso", "wad", "xci", "nsp", "wua", "wux", "vpk", "32x", "fds", "d64", "adf", "tap", "tzx")
+        val comingLater = setOf("cso", "3ds", "cci", "cia", "rvz", "wbfs", "gcm", "gcz", "ciso", "wad", "xci", "nsp", "wua", "wux", "vpk", "32x", "fds", "d64", "adf", "tap", "tzx")
 
         private fun hsb(h: Float, s: Float, v: Float) = Color.hsv(((h % 1f) + 1f) % 1f * 360f, s, v)
     }

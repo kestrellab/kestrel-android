@@ -24,6 +24,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #include "libretro.h"
 
@@ -168,6 +169,7 @@ struct Frame {
     std::vector<uint8_t> pixels;
     unsigned width = 0, height = 0;
     bool wide = false; // 4 bytes a pixel (XRGB8888), else 2 (RGB565)
+    bool drawn3d = false; // the core drew it itself, and it is in Picture's target, not in `pixels`
 };
 
 class Picture {
@@ -176,25 +178,84 @@ public:
         detach();
         window = next;
         if (!window) return;
-        if (display == EGL_NO_DISPLAY) {
-            display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-            eglInitialize(display, nullptr, nullptr);
-            const EGLint want[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-                                   EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE};
-            EGLint count = 0;
-            eglChooseConfig(display, want, &config, 1, &count);
-            const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-            context = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
-        }
+        prepare();
         surface = eglCreateWindowSurface(display, config, window, nullptr);
         if (!eglMakeCurrent(display, surface, surface, context)) {
             LOG("eglMakeCurrent failed %x", eglGetError());
+            rest();
             return;
         }
         // The game's own clock sets the pace; the compositor shows the newest frame at each refresh, without tearing.
         eglSwapInterval(display, 0);
         if (!program) build();
         fresh = true;
+        rest();
+    }
+
+    // For cores that draw with the graphics chip: a context of their own, so nothing they set reaches our drawing, and
+    // a picture to draw into that ours can read. It stays current on the game's thread between our own drawing.
+    bool offer(int major, int minor) {
+        prepare();
+        for (const auto &v : {std::pair<int, int>{3, 2}, {3, 1}, {3, 0}}) {
+            if (v < std::pair<int, int>{major, minor}) break;
+            const EGLint version[] = {EGL_CONTEXT_MAJOR_VERSION, v.first, EGL_CONTEXT_MINOR_VERSION, v.second, EGL_NONE};
+            coreContext = eglCreateContext(display, config, context, version);
+            if (coreContext != EGL_NO_CONTEXT) break;
+        }
+        if (coreContext == EGL_NO_CONTEXT) return false;
+        const EGLint tiny[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+        corner = eglCreatePbufferSurface(display, config, tiny);
+        return eglMakeCurrent(display, corner, corner, coreContext);
+    }
+
+    void makeTarget(unsigned width, unsigned height) {
+        if (target && width <= targetWidth && height <= targetHeight) return;
+        GLint most = 4096;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &most);
+        targetWidth = std::clamp(width, 16u, unsigned(most));
+        targetHeight = std::clamp(height, 16u, unsigned(most));
+        if (!target) {
+            glGenFramebuffers(1, &target);
+            glGenTextures(1, &targetColour);
+            glGenRenderbuffers(1, &targetDepth);
+        }
+        glBindTexture(GL_TEXTURE_2D, targetColour);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, targetWidth, targetHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        for (const GLenum side : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T}) glTexParameteri(GL_TEXTURE_2D, side, GL_CLAMP_TO_EDGE);
+        for (const GLenum size : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(GL_TEXTURE_2D, size, GL_LINEAR);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindRenderbuffer(GL_RENDERBUFFER, targetDepth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, targetWidth, targetHeight);
+        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, target);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, targetColour, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, targetDepth);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) LOG("the 3D picture is incomplete");
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    }
+
+    // What the core drew, as pixels in the order a software core gives them: for save pictures.
+    Frame read(const Frame &from) {
+        Frame out;
+        out.width = std::min(from.width, targetWidth);
+        out.height = std::min(from.height, targetHeight);
+        out.wide = true;
+        const size_t row = size_t(out.width) * 4;
+        std::vector<uint8_t> raw(row * out.height);
+        GLint was = 0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &was);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, target);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glReadPixels(0, 0, out.width, out.height, GL_RGBA, GL_UNSIGNED_BYTE, raw.data());
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(was));
+        out.pixels.resize(raw.size());
+        for (unsigned y = 0; y < out.height; y++) {
+            const uint8_t *a = raw.data() + row * (upward ? out.height - 1 - y : y);
+            uint8_t *b = out.pixels.data() + row * y;
+            for (unsigned x = 0; x < out.width; x++, a += 4, b += 4) { b[0] = a[2]; b[1] = a[1]; b[2] = a[0]; b[3] = 255; }
+        }
+        return out;
     }
 
     void detach() {
@@ -202,6 +263,7 @@ public:
             eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
             eglDestroySurface(display, surface);
             surface = EGL_NO_SURFACE;
+            rest();
         }
         if (window) {
             ANativeWindow_release(window);
@@ -211,6 +273,16 @@ public:
 
     void close() {
         detach();
+        if (coreContext != EGL_NO_CONTEXT) {
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            eglDestroyContext(display, coreContext);
+            coreContext = EGL_NO_CONTEXT;
+        }
+        if (corner != EGL_NO_SURFACE) {
+            eglDestroySurface(display, corner);
+            corner = EGL_NO_SURFACE;
+        }
+        target = targetColour = targetDepth = targetWidth = targetHeight = 0;
         if (context != EGL_NO_CONTEXT) {
             eglDestroyContext(display, context);
             context = EGL_NO_CONTEXT;
@@ -229,13 +301,17 @@ public:
 
     void draw(const Frame &frame, double aspect, bool changed) {
         if (surface == EGL_NO_SURFACE) return;
+        if (coreContext != EGL_NO_CONTEXT) {
+            glFlush();
+            eglMakeCurrent(display, surface, surface, context);
+        }
         const int sw = ANativeWindow_getWidth(window), sh = ANativeWindow_getHeight(window);
         glViewport(0, 0, sw, sh);
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
         if (frame.width && frame.height) {
-            glBindTexture(GL_TEXTURE_2D, texture);
-            if (changed || fresh) {
+            glBindTexture(GL_TEXTURE_2D, frame.drawn3d ? targetColour : texture);
+            if (!frame.drawn3d && (changed || fresh)) {
                 glPixelStorei(GL_UNPACK_ALIGNMENT, frame.wide ? 4 : 2);
                 const GLenum inner = frame.wide ? GL_RGBA8 : GL_RGB565, format = frame.wide ? GL_RGBA : GL_RGB;
                 const GLenum type = frame.wide ? GL_UNSIGNED_BYTE : GL_UNSIGNED_SHORT_5_6_5;
@@ -266,19 +342,40 @@ public:
             const float across = float(turn & 1 ? ph : pw), down = float(turn & 1 ? pw : ph);
             glUniform2f(scaleSlot, std::max(1.0f, across / float(frame.width)), std::max(1.0f, down / float(frame.height)));
             glUniform1i(turnSlot, turn);
-            glUniform1i(swapSlot, frame.wide);
-            glUniform1i(smoothSlot, smooth);
+            glUniform1i(swapSlot, frame.wide && !frame.drawn3d);
+            glUniform1i(smoothSlot, smooth || frame.drawn3d);
+            glUniform1i(flipSlot, frame.drawn3d && upward);
+            glUniform2f(partSlot, frame.drawn3d ? float(frame.width) / float(targetWidth) : 1.0f,
+                        frame.drawn3d ? float(frame.height) / float(targetHeight) : 1.0f);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         }
         eglSwapBuffers(display, surface);
+        rest();
     }
 
     int left = 0, top = 0, right = 0, bottom = 0;
     bool smooth = false;
+    GLuint target = 0;              // where a core that uses the graphics chip draws
+    bool upward = false;            // and whether its first row is the lowest one
     int turn = 0;                   // quarter turns, counter-clockwise: WonderSwan and Lynx games played on their side
     std::atomic<int> placed[4]{};   // where the picture was last drawn: left, top, width, height
 
 private:
+    void prepare() {
+        if (display != EGL_NO_DISPLAY) return;
+        display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        eglInitialize(display, nullptr, nullptr);
+        const EGLint want[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
+                               EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE};
+        EGLint count = 0;
+        eglChooseConfig(display, want, &config, 1, &count);
+        const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+        context = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
+    }
+
+    // Back to the core's own context, when it has one.
+    void rest() { if (coreContext != EGL_NO_CONTEXT) eglMakeCurrent(display, corner, corner, coreContext); }
+
     static GLuint shader(GLenum kind, const char *source) {
         const GLuint id = glCreateShader(kind);
         glShaderSource(id, 1, &source, nullptr);
@@ -314,6 +411,8 @@ uniform vec2 size;
 uniform vec2 scale;
 uniform bool swapped;
 uniform bool smoothed;
+uniform bool flipped;
+uniform vec2 part; // how much of the texture the picture fills
 in vec2 at;
 out vec4 colour;
 void main() {
@@ -325,6 +424,9 @@ void main() {
         vec2 range = 0.5 - 0.5 / scale;
         uv = (base + (d - clamp(d, -range, range)) * scale + 0.5) / size;
     }
+    if (flipped) uv.y = 1.0 - uv.y;
+    vec2 edge = 0.5 * part / size;
+    uv = clamp(uv * part, edge, part - edge);
     vec3 c = texture(picture, uv).rgb;
     colour = vec4(swapped ? c.bgr : c, 1.0);
 })"));
@@ -334,6 +436,8 @@ void main() {
         swapSlot = glGetUniformLocation(program, "swapped");
         smoothSlot = glGetUniformLocation(program, "smoothed");
         turnSlot = glGetUniformLocation(program, "turn");
+        flipSlot = glGetUniformLocation(program, "flipped");
+        partSlot = glGetUniformLocation(program, "part");
         glGenTextures(1, &texture);
         glBindTexture(GL_TEXTURE_2D, texture);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -348,7 +452,11 @@ void main() {
     EGLContext context = EGL_NO_CONTEXT;
     EGLSurface surface = EGL_NO_SURFACE;
     GLuint program = 0, texture = 0;
-    GLint sizeSlot = -1, scaleSlot = -1, swapSlot = -1, smoothSlot = -1, turnSlot = -1;
+    GLint sizeSlot = -1, scaleSlot = -1, swapSlot = -1, smoothSlot = -1, turnSlot = -1, flipSlot = -1, partSlot = -1;
+    EGLContext coreContext = EGL_NO_CONTEXT;
+    EGLSurface corner = EGL_NO_SURFACE;
+    GLuint targetColour = 0, targetDepth = 0;
+    unsigned targetWidth = 0, targetHeight = 0;
     unsigned texWidth = 0, texHeight = 0;
     bool texWide = false, fresh = true;
 };
@@ -572,7 +680,9 @@ private:
         core.set_input_state(input);
         describe();
         retro_game_info game{};
-        if (info.need_fullpath && !inMemory) {
+        if (request.path.rfind("/kestrel-game/", 0) == 0) {
+            // A disc: the emulator opens it, and the files beside it, through kestrel_open.
+        } else if (info.need_fullpath && !inMemory) {
             // This emulator opens the file itself: it gets a copy, gone again when the game is closed.
             request.path = request.content + "/" + name + "." + extension;
             if (!writeWhole(request.path, request.data.data(), request.data.size())) return "There isn't enough free space to open this game.";
@@ -585,10 +695,16 @@ private:
         game.path = request.path.c_str();
         if (!core.load_game(&game)) return "This game could not be started. The file may be damaged or incomplete.";
         loaded = true;
-        for (unsigned port = 0; port < 2; port++) core.set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
+        const auto chosen = request.options.find("kestrel_device");
+        const unsigned device = chosen == request.options.end() ? RETRO_DEVICE_JOYPAD : unsigned(std::stoul(chosen->second));
+        for (unsigned port = 0; port < 2; port++) core.set_controller_port_device(port, device);
         retro_system_av_info av{};
         core.get_system_av_info(&av);
         apply(av);
+        if (uses3d) {
+            graphics.context_reset();
+            drawing = true;
+        }
         void *memory = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
         const size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
         if (memory && size) {
@@ -620,6 +736,7 @@ private:
     }
 
     void apply(const retro_system_av_info &av) {
+        if (uses3d) picture.makeTarget(av.geometry.max_width, av.geometry.max_height);
         geometry(av.geometry);
         fps = av.timing.fps > 1 ? av.timing.fps : 60;
         picture.rate(fps);
@@ -687,6 +804,7 @@ private:
 
     void unload() {
         sound.close();
+        if (drawing && graphics.context_destroy) graphics.context_destroy();
         if (loaded) core.unload_game();
         if (initialised) core.deinit();
         if (!copied.empty()) remove(copied.c_str());
@@ -705,6 +823,8 @@ private:
         Frame &f = h.frame;
         f.width = width;
         f.height = height;
+        f.drawn3d = data == RETRO_HW_FRAME_BUFFER_VALID;
+        if (f.drawn3d) return;
         f.wide = h.format == RETRO_PIXEL_FORMAT_XRGB8888;
         const size_t row = size_t(width) * (f.wide ? 4 : 2);
         f.pixels.resize(row * height);
@@ -799,6 +919,20 @@ private:
                     if (("|" + std::string(item->extensions) + "|").find(mine) != std::string::npos) h.inMemory = !item->need_fullpath;
                 return true;
             }
+            case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *static_cast<unsigned *>(data) = RETRO_HW_CONTEXT_OPENGLES3; return true;
+            case RETRO_ENVIRONMENT_SET_HW_RENDER: {
+                auto *wanted = static_cast<retro_hw_render_callback *>(data);
+                int major = 3, minor = 0;
+                if (wanted->context_type == RETRO_HW_CONTEXT_OPENGLES_VERSION) { major = int(wanted->version_major); minor = int(wanted->version_minor); }
+                else if (wanted->context_type != RETRO_HW_CONTEXT_OPENGLES3 && wanted->context_type != RETRO_HW_CONTEXT_OPENGLES2) return false;
+                if (!h.uses3d && !h.picture.offer(major, minor)) return false;
+                wanted->get_current_framebuffer = [] { return uintptr_t(current->picture.target); };
+                wanted->get_proc_address = [](const char *name) { return reinterpret_cast<retro_proc_address_t>(eglGetProcAddress(name)); };
+                h.graphics = *wanted;
+                h.picture.upward = wanted->bottom_left_origin;
+                h.uses3d = true;
+                return true;
+            }
             case RETRO_ENVIRONMENT_SET_ROTATION: h.picture.turn = int(*static_cast<const unsigned *>(data) & 3); return true;
             case RETRO_ENVIRONMENT_GET_GAME_INFO_EXT:
                 if (data) *static_cast<const retro_game_info_ext **>(data) = &h.extended;
@@ -822,6 +956,8 @@ private:
     retro_game_info_ext extended{};
     retro_pixel_format format = RETRO_PIXEL_FORMAT_0RGB1555;
     std::vector<uint8_t> battery;
+    retro_hw_render_callback graphics{};
+    bool uses3d = false, drawing = false;
     bool inMemory = false, initialised = false, loaded = false, drawn = false, flushed = true;
     double shown = 0;
 
@@ -860,6 +996,37 @@ std::string text(JNIEnv *env, jstring value) {
 }
 
 } // namespace
+
+JavaVM *machine = nullptr;
+jclass native = nullptr;
+jmethodID openFile = nullptr;
+
+extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
+    JNIEnv *env = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
+    machine = vm;
+    jclass found = env->FindClass("com/samgoldsteinm/kestrellab/emulation/GameFiles");
+    if (!found) return JNI_ERR;
+    native = static_cast<jclass>(env->NewGlobalRef(found));
+    openFile = env->GetStaticMethodID(native, "open", "(Ljava/lang/String;)I");
+    return openFile ? JNI_VERSION_1_6 : JNI_ERR;
+}
+
+// cores/files.c asks for one of the game's files by name, from whichever thread the emulator reads on. -1: not there.
+extern "C" JNIEXPORT int kestrel_open(const char *name) {
+    JNIEnv *env = nullptr;
+    const bool known = machine->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK;
+    if (!known && machine->AttachCurrentThread(&env, nullptr) != JNI_OK) return -1;
+    jstring text = env->NewStringUTF(name);
+    jint file = text ? env->CallStaticIntMethod(native, openFile, text) : -1;
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        file = -1;
+    }
+    if (text) env->DeleteLocalRef(text);
+    if (!known) machine->DetachCurrentThread();
+    return file;
+}
 
 // Kotlin's emulation/Native.kt. Session keeps start and stop from overlapping each other.
 #define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_com_samgoldsteinm_kestrellab_emulation_Native_##name
@@ -957,7 +1124,7 @@ JNI(jintArray, picture)(JNIEnv *env, jobject) {
     std::vector<jint> out;
     auto host = game();
     if (host) host->call([&out, &host] {
-        const Frame &f = host->frame;
+        const Frame f = host->frame.drawn3d ? host->picture.read(host->frame) : host->frame;
         if (!f.width) return;
         const size_t count = size_t(f.width) * f.height;
         const int turn = host->picture.turn;

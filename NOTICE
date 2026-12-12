@@ -43,6 +43,10 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
   JAXE (CHIP-8): https://github.com/kurtjd/jaxe, MIT
   MicroW8 (MicroW8): https://github.com/libretro/uw8-libretro, Unlicense
   GameTank (GameTank): https://github.com/SundownerSport/gametank-libretro, MIT
+  PCSX-ReARMed (PlayStation): https://github.com/libretro/pcsx_rearmed, GPL-2.0-or-later
+  mupen64plus-next with GLideN64 (Nintendo 64): https://github.com/libretro/mupen64plus-libretro-nx, GPL-2.0-or-later
+  Beetle Saturn, from Mednafen (Sega Saturn): https://github.com/libretro/beetle-saturn-libretro, GPL-2.0-or-later
+  Flycast (Dreamcast): https://github.com/flyinghead/flycast, GPL-2.0-or-later
 
 The libretro API header is by the RetroArch team, under the MIT licence.
 Nunito is by the Nunito Project Authors, under the SIL Open Font License 1.1.

@@ -76,6 +76,13 @@ stubs="$root/build/stubs"
 mkdir -p "$stubs"
 for lib in pthread rt; do "$tools/llvm-ar" rcs "$stubs/lib$lib.a"; done
 link="-static-libstdc++ -L$stubs -Wl,-z,max-page-size=16384"
+# Emulators that open discs themselves get cores/files.c, which lets them read the player's folder without a copy.
+files=
+case "$core" in pcsx_rearmed|mednafen_saturn|flycast)
+  "$tools/aarch64-linux-android$api-clang" -O2 -fPIC -c "$root/cores/files.c" -o "$root/build/files.o"
+  files="$root/build/files.o"
+  for call in fopen fopen64 open open64 __open_2 stat stat64 lstat access; do files="$files -Wl,--wrap=$call"; done ;;
+esac
 
 if [[ ! -d "$src/.git" ]]; then
   git init -q "$src"
@@ -102,7 +109,7 @@ built=
 case "$build" in
   ndk)
     "$ANDROID_NDK_HOME/ndk-build" -C "$src/$dir/jni" -j"$jobs" APP_ABI=arm64-v8a APP_PLATFORM=android-$api \
-      APP_STL=c++_static NDK_DEBUG=0 NDK_OUT="$work/obj" NDK_LIBS_OUT="$work/libs" ${args[@]+"${args[@]}"}
+      APP_STL=c++_static APP_LDFLAGS="$files" NDK_DEBUG=0 NDK_OUT="$work/obj" NDK_LIBS_OUT="$work/libs" ${args[@]+"${args[@]}"}
     built=$(find "$work/libs" -name '*.so' ! -name 'libc++*' | head -1) ;;
   make)
     [[ -n $makefile ]] && args=(-f "$makefile" ${args[@]+"${args[@]}"})
@@ -116,7 +123,7 @@ case "$build" in
     cmake -S "$src/$dir" -B "$work" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
       -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
       -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$api -DANDROID_STL=c++_static \
-      -DCMAKE_SHARED_LINKER_FLAGS="$link" -DCMAKE_MODULE_LINKER_FLAGS="$link" ${args[@]+"${args[@]}"}
+      -DCMAKE_SHARED_LINKER_FLAGS="$link $files" -DCMAKE_MODULE_LINKER_FLAGS="$link $files" ${args[@]+"${args[@]}"}
     cmake --build "$work" --target "${target:-${core}_libretro}" -j "$jobs"
     built=$(find "$work" "$src" -name '*libretro*.so' | head -1) ;;
 esac
