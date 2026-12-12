@@ -171,21 +171,9 @@ if [[ $core == armsx2 ]]; then
   dep https://github.com/the-tcpdump-group/libpcap libpcap-1.10.5 libpcap . -DDISABLE_DBUS=ON -DDISABLE_RDMA=ON \
     -DDISABLE_DAG=ON -DDISABLE_SEPTEL=ON -DDISABLE_SNF=ON -DDISABLE_TC=ON -DDISABLE_NETMAP=ON -DDISABLE_DPDK=ON \
     -DDISABLE_BLUETOOTH=ON -DDISABLE_LINUX_USBMON=ON -DBUILD_WITH_LIBNL=OFF -DENABLE_REMOTE=OFF
-  # Its shaders and game list are compiled in from its source. So is patches.zip (the widescreen and no-interlacing
-  # patches its options offer), which its CMake would otherwise download ready-made: here it is zipped flat, as PCSX2
-  # reads it, from PCSX2's own patch collection at a fixed revision.
-  patches="$root/build/src-pcsx2_patches"
-  if [[ ! -d "$patches/.git" ]]; then git init -q "$patches"; git -C "$patches" remote add origin https://github.com/PCSX2/pcsx2_patches.git; fi
-  git -C "$patches" fetch -q --depth=1 origin 835dc05900b9d2360eaccda5f7d75e94ed1241a3
-  git -C "$patches" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
-  python3 -c 'import os, sys, zipfile
-folder = sys.argv[2]
-names = sorted(n for n in os.listdir(folder) if n.endswith(".pnach"))
-assert names, "no patches"
-with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
-    for name in names: out.writestr(zipfile.ZipInfo(name), open(os.path.join(folder, name), "rb").read(), zipfile.ZIP_DEFLATED)
-print(len(names), "patches")' "$work/patches.zip" "$patches/patches"
-  args+=(-DARMSX2_PATCHES_ZIP="$work/patches.zip" -DARMSX2_PATCHES_ZIP_URL=none)
+  # Its shaders and game list are compiled in from its source. Not PCSX2's patch collection (patches.zip, for the
+  # widescreen and no-interlacing options): it states no licence, so it isn't shipped, and its CMake isn't let fetch it.
+  args+=(-DARMSX2_EMBED_PATCHES=OFF)
 fi
 
 built=
