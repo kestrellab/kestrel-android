@@ -175,10 +175,16 @@ object TestPhone {
         check(put("$here/catalog.json", list.toString().toByteArray()) == 200)
     }
 
+    /** Another device, with an older version: its list has no small files and says nothing of them. */
+    private const val OLDER = "2A1B3C4D-5E6F-4A7B-8C9D-0E1F2A3B4C5D"
+    private const val OLDER_LIST = "Devices/Older iPhone [$OLDER]/catalog.json"
+    fun olderJoins() = check(put(OLDER_LIST, JSONObject(mapOf("format" to 2, "generation" to 1, "writer" to OLDER, "games" to JSONObject(), "saves" to JSONObject())).toString().toByteArray()) == 200)
+    fun olderLeaves() = check(send("DELETE", "/file?name=" + encode(OLDER_LIST)).first == 200)
+
     /** One of the other device's small files, if the list says it goes with it. */
     private fun small(name: String): JSONObject? {
         val number = lists().firstOrNull()?.optJSONObject("onRequest")?.optInt(name, 0)?.takeIf { it > 0 } ?: return null
-        val path = names().firstOrNull { it.startsWith("Devices/") && it.endsWith("/$name.json") && ID !in it } ?: return null
+        val path = names().firstOrNull { it.startsWith("Devices/") && it.endsWith("/$name.json") && ID !in it && OLDER !in it } ?: return null
         return JSONObject(get(path).decodeToString()).takeIf { it.getInt("format") == 1 && it.getInt("generation") >= number }
     }
     fun asked(game: Has, file: String, data: ByteArray) = away {
@@ -197,7 +203,7 @@ object TestPhone {
         lists().firstNotNullOfOrNull { it.getJSONObject("saves").optJSONObject(key) }?.getJSONObject("battery")?.let { fetch(it.getJSONObject("files").getJSONObject("sav")) }
     }
 
-    private fun lists() = names().filter { it.startsWith("Devices/") && it.endsWith("/catalog.json") && ID !in it }.map { JSONObject(get(it).decodeToString()) }
+    private fun lists() = names().filter { it.startsWith("Devices/") && it.endsWith("/catalog.json") && ID !in it && OLDER !in it }.map { JSONObject(get(it).decodeToString()) }
     private fun fetch(blob: JSONObject) = names().first { "[${blob.getString("hash")}]" in it }.let(::get)
 
     private fun <T> away(work: () -> T): T = java.util.concurrent.FutureTask(work).also { Thread(it).start() }.get()

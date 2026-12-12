@@ -279,7 +279,7 @@ object SelfTest {
         Share.sync(); delay(5000)
         check("and isn't added again", Library.games.none { it.title == "Sent Comet" })
 
-        // An older phone can't ask: what waited is sent, and its saves move to the list.
+        // An older device joins, and can't ask: what waited is sent, and its saves move to the list.
         val other = free.first { it.system == GameSystem.GameGear }
         val otherThere = TestPhone.Has(other.title, other.system.id, other.fileName, Library.read(other))
         phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(otherThere to first), turn = 2) }
@@ -287,10 +287,13 @@ object SelfTest {
         saveOf(other).writeBytes(second)
         Share.sync()
         check("and goes back alone", wait(20) { TestPhone.heldSave(otherThere.key)?.contentEquals(second) == true && !TestPhone.stored(otherThere.program) }, Share.problem)
+        phone { TestPhone.olderJoins() }
+        check("with an older device everything is sent", wait(30) { TestPhone.lists(otherThere.key) && TestPhone.stored(otherThere.program) }, Share.problem)
+        check("its saves too", TestPhone.listedSave(otherThere.key)?.contentEquals(second) == true && TestPhone.heldSave(otherThere.key) == null && Share.older == listOf("Older iPhone"), Share.older)
+        phone { TestPhone.olderLeaves() }
+        // The phone itself is an older one again.
         val plain = TestPhone.Has("Plain Comet", "gb", "Plain Comet.gb", comet.program.copyOf(40_000))
-        phone { TestPhone.offer(listOf(plain), emptyMap(), sent = true, saves = mapOf(otherThere to first), turn = 2, older = true) }
-        check("with an older phone everything is sent", wait(30) { TestPhone.lists(otherThere.key) && TestPhone.stored(otherThere.program) }, Share.problem)
-        check("its saves too", TestPhone.listedSave(otherThere.key)?.contentEquals(second) == true && TestPhone.heldSave(otherThere.key) == null && Share.older == listOf("Test iPhone"), Share.older)
+        phone { TestPhone.offer(listOf(plain), emptyMap(), sent = true, older = true) }
         check("and what it sends is added by itself", wait(20) { Library.games.any { it.title == "Plain Comet" } }, Share.problem)
         App.open(Page.Wifi); shot("30-wifi-automatic"); App.back()
         check("a transfer's speed is known once it is over", wait(30) { !Share.moving && Share.lastMoved != null }, Share.lastMoved?.let { "${it.bytes} bytes in ${it.seconds} s, waiting ${it.waiting}, ${it.wifi}" })
