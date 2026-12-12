@@ -70,8 +70,8 @@ seconds for `welcome`. After `candidates` arrive, each side tries to connect for
 - `sha256`: lower-case hex, for files up to 64 MB; otherwise null.
 - `contentKey`: `crc:<CRC-32, 8 hex digits>:<size>` up to 512 MB; larger, `ends:<SHA-256 of the first MB and the last MB
   together>:<size>`.
-- Both are of the file itself, as it is stored. A game inside a zip has to be hashed the way the iPhone does it; check
-  that before offering zipped games.
+- The iPhone takes both from the game file itself. For a zipped game, use the CRC and size of the game inside the zip, so
+  that `contentKey` still matches a friend's unzipped copy.
 
 ## Connecting
 
@@ -99,7 +99,7 @@ with another token, and anything from a slot that can't be talking to this devic
 - Ping every 500 ms. Round trip: 80% of the old value, 20% of the new.
 - Nothing heard for 10 seconds: that player is gone.
 - Reliable: acknowledge every one, deliver in order, keep early ones (up to 4,096 ahead). At most 128 unanswered at once.
-  Resend after twice the round trip, between 80 and 1,000 ms (400 ms before it is known).
+  Resend after twice the round trip, between 80 and 1,000 ms (200 ms before it is known).
 
 ### Inputs (kind 3)
 
