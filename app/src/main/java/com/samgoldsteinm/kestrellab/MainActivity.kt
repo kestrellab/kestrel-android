@@ -68,6 +68,8 @@ import com.samgoldsteinm.kestrellab.ui.SettingsScreen
 import com.samgoldsteinm.kestrellab.ui.SystemFilesScreen
 import com.samgoldsteinm.kestrellab.ui.SwitchRow
 import com.samgoldsteinm.kestrellab.ui.Txt
+import com.samgoldsteinm.kestrellab.ui.CoversScreen
+import com.samgoldsteinm.kestrellab.ui.OnlineScreen
 import com.samgoldsteinm.kestrellab.ui.WifiGetScreen
 import com.samgoldsteinm.kestrellab.ui.WifiSendScreen
 import com.samgoldsteinm.kestrellab.ui.WifiScreen
@@ -170,6 +172,8 @@ private fun Root() {
                         Page.HomeDesign -> HomeDesign()
                         Page.Icons -> IconsScreen()
                         Page.Licences -> Licences()
+                        is Page.Covers -> CoversScreen(page.id)
+                        is Page.Online -> OnlineScreen(page.id)
                         is Page.GameSettings -> GameSettingsScreen(page.id)
                         is Page.Mapping -> MappingScreen(page.system?.let(GameSystem::of), page.mapping)
                         Page.SystemFiles -> SystemFilesScreen()

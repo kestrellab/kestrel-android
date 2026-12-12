@@ -35,6 +35,10 @@ import com.samgoldsteinm.kestrellab.emulation.TouchPicture
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
+import com.samgoldsteinm.kestrellab.netplay.NetPad
+import com.samgoldsteinm.kestrellab.netplay.NetplayGame
+import com.samgoldsteinm.kestrellab.netplay.NetplayPhase
+import com.samgoldsteinm.kestrellab.netplay.NetplaySession
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.SystemFiles
 import com.samgoldsteinm.kestrellab.ui.DeckStyle
@@ -181,6 +185,8 @@ object SelfTest {
             game?.let { together(it) }
         }
         options(Library.games.first { it.fileName == "selftest.nes" })
+        rooms(Library.games.first { it.fileName == "selftest.nes" })
+        covers(Library.games.first { it.fileName == "selftest.nes" })
         val zipped = Library.games.first { it.entry != null }
         Session.play(zipped)
         check("a zipped game starts", wait(20) { Session.stage == Session.Stage.Playing }, Session.problem)
@@ -572,6 +578,96 @@ object SelfTest {
         val alone = Native.frames()
         check("$name plays on alone", wait(5) { Native.frames() > alone + 10 })
         leave()
+    }
+
+    /** A friend without a game: it takes the app's state, or gives one it was given, and presses A when told to. */
+    private class Friend(private val session: NetplaySession, private var kept: ByteArray?) : NetplayGame {
+        @Volatile var frames = 0
+        @Volatile var pressing = false
+        @Volatile var seen = 0
+        @Volatile private var going = true
+        val state get() = kept
+        private val runner = kotlin.concurrent.thread(name = "friend") {
+            while (going) {
+                val go = session.before(this)
+                if (go == 0) { Thread.sleep(2); continue }
+                session.pads().forEachIndexed { port, pad -> if (pad != null && pad.buttons != 0) seen = seen or (1 shl port) }
+                session.after()
+                frames++
+                Thread.sleep(15)
+            }
+        }
+        fun stop() { going = false; session.leave(); runner.join(2000) }
+        override fun state() = kept
+        override fun load(state: ByteArray): Boolean { kept = state; return true }
+        override fun runQuietly() {}
+        override fun pad() = NetPad(if (pressing) Pad.A else 0, 0, 0, 0, 0)
+    }
+
+    /** Both ends of a room, through the real lobby: the app hosts and a friend joins, then the other way round. */
+    private suspend fun rooms(game: Game) {
+        App.open(Page.Online(game.id)); shot("19-online")
+        OnlinePlay.host(game)
+        if (!wait(30) { OnlinePlay.status?.phase == NetplayPhase.WAITING && Session.stage == Session.Stage.Playing }) {
+            check("a room opens", false, OnlinePlay.problem ?: OnlinePlay.status?.phase)
+            OnlinePlay.leave(); if (App.playing != null) leave(); App.back()
+            return
+        }
+        check("a room opens", OnlinePlay.status?.code?.length == 6)
+        val alone = Native.frames()
+        check("the host plays while waiting", wait(5) { Native.frames() > alone + 10 })
+        shot("19-online-waiting")
+        Session.pause(); shot("19-online-menu"); Session.resume()
+        val hosted = OnlinePlay.status!!.game!!
+        val first = NetplaySession.join(OnlinePlay.status!!.code!!, "A friend")
+        check("a friend finds the room and its game", wait(20) { first.status.value.phase == NetplayPhase.FOUND } && first.status.value.game?.sameGame(hosted) == true, first.status.value.phase)
+        first.accept()
+        val friend = Friend(first, null)
+        check("they play together", wait(40) { OnlinePlay.status?.phase == NetplayPhase.PLAYING && friend.frames > 60 }, "${OnlinePlay.status?.phase}, ${friend.frames} frames, ${first.status.value.problem}")
+        shot("19-online-playing")
+        Pads.touch(Pad.RIGHT); delay(600); Pads.touch(0)
+        check("the friend gets the host's buttons", friend.seen and 1 != 0, friend.seen)
+        val together = friend.frames
+        delay(3000)
+        say("online, %.1f frames a second, %s ms, %d frames of delay".format((friend.frames - together) / 3.0, OnlinePlay.status?.roundTrip, OnlinePlay.status?.delay ?: -1))
+        val state = friend.state
+        friend.stop()
+        check("the host plays on when the friend leaves", wait(20) { OnlinePlay.status?.phase == NetplayPhase.WAITING }, OnlinePlay.status?.phase)
+        leave()
+        check("leaving the game closes the room", OnlinePlay.status == null)
+
+        // The friend hosts the same game from the state it has.
+        if (state == null) return App.back()
+        val second = NetplaySession.host(hosted, "A friend")
+        second.attach(hosted.options, 60.0)
+        val host = Friend(second, state)
+        check("the friend's room opens", wait(20) { second.status.value.phase == NetplayPhase.WAITING }, second.status.value.phase)
+        OnlinePlay.join(second.status.value.code ?: "")
+        check("the app joins and finds the game by itself", wait(40) { OnlinePlay.status?.phase == NetplayPhase.PLAYING && App.playing?.id == game.id },
+            "${OnlinePlay.status?.phase}, ${OnlinePlay.busy}, ${OnlinePlay.problem}")
+        delay(1500)
+        val before = middle()
+        host.pressing = true; delay(900); host.pressing = false
+        check("the host's A button reaches the app's game", red(middle()), "#%06X, then #%06X".format(before, middle()))
+        host.stop()
+        check("the game goes on alone when the host leaves", wait(20) { Session.online == null && App.playing != null }, App.notice)
+        val after = Native.frames()
+        check("and still runs", wait(5) { Native.frames() > after + 10 })
+        leave()
+        App.back()
+    }
+
+    /** The page of covers: that it says it is looking, and what it finds. */
+    private suspend fun covers(game: Game) {
+        val online = Prefs.onlineCovers
+        App.open(Page.Covers(game.id))
+        say("SHOT 20-covers-looking")
+        delay(5700)
+        shot("20-covers")
+        App.back()
+        val found = runCatching { Art.search(GameSystem.Nes, "Micro Mages") }.getOrNull()
+        say("covers for Micro Mages: ${found?.covers?.size}, no answer from ${found?.silent}")
+        Prefs.onlineCovers = online
     }
 
     private suspend fun leave() {

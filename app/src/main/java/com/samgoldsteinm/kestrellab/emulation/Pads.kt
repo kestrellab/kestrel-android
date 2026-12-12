@@ -42,6 +42,9 @@ object Pads {
     }
 
     private val held = linkedMapOf<Int, Held>()
+    /** Player 1 as last sent to the game: buttons and the four axes. A room reads it on the game's thread. */
+    @Volatile var first = IntArray(5)
+        private set
     private var touch = 0
     /** Touch buttons that a tap keeps pressed, and the ones kept pressed now. */
     private var hold = 0
@@ -182,6 +185,7 @@ object Pads {
     private fun send(pad: Held?) {
         val port = pad?.port ?: 0
         val buttons = meaning((pad?.keys ?: 0) or (pad?.sticks ?: 0)) or if (port == 0) (touch and hold.inv()) or latched else 0
+        if (port == 0) first = intArrayOf(buttons, pad?.axes?.get(0) ?: 0, pad?.axes?.get(1) ?: 0, pad?.axes?.get(2) ?: 0, pad?.axes?.get(3) ?: 0)
         Native.input(port, buttons, pad?.axes?.get(0) ?: 0, pad?.axes?.get(1) ?: 0, pad?.axes?.get(2) ?: 0, pad?.axes?.get(3) ?: 0)
     }
 
@@ -191,6 +195,7 @@ object Pads {
         latched = 0
         held.values.forEach { it.keys = 0; it.sticks = 0; it.axes.fill(0) }
         point(null)
+        first = IntArray(5)
         for (port in 0..3) Native.input(port, 0, 0, 0, 0, 0)
     }
 }

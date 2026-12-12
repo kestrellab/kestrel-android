@@ -45,7 +45,9 @@ and how far the work is. It is kept up to date with each build.
 | RetroAchievements | To do: rcheevos at the iPhone's revision |
 | Picture in Picture, playing on a TV | Android's own picture-in-picture and second display: to do |
 | Game translation | To do: needs an on-device text reader with a free licence |
-| Online play by room code | Being built, ahead of the big consoles: `docs/netplay.md` on `iphone/netplay-doc` is the design |
+| Online play by room code | Written: `netplay/` (the iPhone session's), `emulation/OnlinePlay.kt`, `ui/Online.kt`; docs/netplay.md is the design. Not yet tried between real devices |
+| Covers from SteamGridDB, and a search by name | Written: after the box art collection. Needs the STEAMGRIDDB_KEY secret |
+| Game manuals, with a search online | To do, as on the iPhone: the player's own PDF, CBZ or pictures, and ScreenScraper, which needs a developer login and the player's own |
 | DS and Wii online through community servers | To do |
 | Sync over Wi-Fi with an iPhone | Written: docs/sync-on-request.md |
 | Google Drive sync | To do, after the bigger consoles. The iPhone's way: the player signs in, and the library is in Drive's private app folder (`drive.appdata`), so it needs an Android client ID in the same Google project |

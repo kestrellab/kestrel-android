@@ -71,6 +71,10 @@ sealed interface Page {
     /** The consoles, one console's mappings, or one mapping. */
     data class Mapping(val system: String? = null, val mapping: String? = null) : Page
     data object Icons : Page
+    /** Covers to choose from for a game. */
+    data class Covers(val id: String) : Page
+    /** Playing with friends; from a game's page, with that game. */
+    data class Online(val id: String? = null) : Page
     data object Licences : Page
     data object SystemFiles : Page
     data object Wifi : Page
@@ -94,6 +98,8 @@ object Prefs {
 
     private fun flag(key: String, default: Boolean) =
         Setting({ store.getBoolean(key, default) }, { store.edit { putBoolean(key, it) } })
+
+    private fun text(key: String) = Setting({ store.getString(key, null).orEmpty() }, { store.edit { putString(key, it) } })
 
     private fun number(key: String, default: Float) =
         Setting({ store.getFloat(key, default) }, { store.edit { putFloat(key, it) } })
@@ -130,6 +136,7 @@ object Prefs {
     var padOpacity by number("touch.opacity", 0.75f)
     var padSize by number("touch.size", 1f)
     var vibration by flag("touch.vibration", true)
+    var playerName by text("online.name")
     var resumeGames by flag("play.resume", true)
     var volume by number("sound.volume", 1f)
     var settingsPart by choice("settings.part", SettingsPart.Display)

@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.BuildConfig
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.Prefs
@@ -28,6 +29,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -35,6 +37,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -227,8 +232,6 @@ object Art {
     }
 
     private fun wideArt(title: String): ByteArray? {
-        fun ask(path: String) = get("https://www.steamgriddb.com/api/v2/$path", BuildConfig.STEAMGRIDDB_KEY)
-            ?.let { Json.parseToJsonElement(String(it)).jsonObject["data"]?.jsonArray?.map { item -> item.jsonObject } }.orEmpty()
         val wanted = key(title)
         if (wanted.isEmpty()) return null
         val game = ask("search/autocomplete/" + URLEncoder.encode(title, "UTF-8").replace("+", "%20"))
@@ -338,15 +341,112 @@ object Art {
         }
     }
 
-    /** Puts the picture that was found for a game back, or looks for one. */
+    /** Finds a game's cover by itself again. The one it has stays until there is another. */
     fun lookAgain(game: Game) {
-        file(game.id).delete()
-        File(folder, "${game.id}.none").delete()
-        asked.remove(game.id)
-        heroFile(game.id).delete()
-        File(folder, "${game.id}.nohero").delete()
-        heroAsked.remove(game.id)
-        changed(game.id)
+        if (searching(game.id)) return
+        KestrelApp.scope.launch {
+            working[game.id] = true
+            try {
+                val data = withContext(Dispatchers.IO) { find(game) }
+                if (data != null && put(game.id, data)) {
+                    heroFile(game.id).delete()
+                    File(folder, "${game.id}.nohero").delete()
+                    heroAsked.remove(game.id)
+                    changed(game.id)
+                    App.notice = "Found a cover."
+                } else App.notice = "No cover was found under this game's name."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (error: Exception) {
+                Log.w("kestrel-art", "no cover for now", error)
+                App.notice = "Covers can't be looked up right now. Check the connection and try again."
+            } finally {
+                working.remove(game.id)
+            }
+        }
+    }
+
+    /** Games whose cover is being looked for now. */
+    private val working = mutableStateMapOf<String, Boolean>()
+    fun searching(id: String) = id in working
+
+    private suspend fun put(id: String, data: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        val part = File(folder, "$id.part")
+        part.writeBytes(data)
+        valid(part) && part.renameTo(file(id))
+    }
+
+    // ---- Covers to choose from -----------------------------------------------------------------------------------
+
+    /** Whether SteamGridDB can be asked too: this build has its login. */
+    val catalog: Boolean get() = BuildConfig.STEAMGRIDDB_KEY.isNotEmpty()
+
+    class Choice(val name: String, val from: String, val preview: () -> ByteArray?, val whole: () -> ByteArray?)
+    /** What was found, and which places couldn't be asked. */
+    class Choices(val covers: List<Choice>, val silent: List<String>)
+
+    suspend fun search(system: GameSystem, name: String): Choices = withContext(Dispatchers.IO) {
+        val wanted = key(name)
+        val silent = mutableListOf<String>()
+        suspend fun asking(place: String, ask: suspend () -> List<Choice>): List<Choice> = try {
+            ask()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (error: Exception) {
+            Log.w("kestrel-art", "$place didn't answer", error)
+            silent += place
+            emptyList()
+        }
+        if (wanted.length < 2) return@withContext Choices(emptyList(), silent)
+        val boxes = if (system.coverCollection.isEmpty()) emptyList() else asking("The box art collection") {
+            fun distance(key: String) = when { key == wanted -> 0; key.startsWith(wanted) -> 1; wanted.length >= 4 && wanted in key -> 2; key.length >= 4 && wanted.startsWith(key) -> 3; else -> 9 }
+            listing(system).map { it.first to distance(it.second) }.filter { it.second < 9 }.sortedWith(compareBy({ it.second }, { it.first.length })).take(18)
+                .map { (box, _) -> Choice(box, "Box art", { picture(system, box) }, { picture(system, box) }) }
+        }
+        val more = if (!catalog) emptyList() else asking("SteamGridDB") {
+            val found = ask("search/autocomplete/" + path(name))
+            val game = found.firstOrNull { key(it.word("name").orEmpty()) == wanted } ?: found.firstOrNull()
+            game?.let { grids(it.word("id")!!) }.orEmpty().take(18).map { grid ->
+                Choice(game?.word("name").orEmpty(), "SteamGridDB", { (grid.word("thumb") ?: grid.word("url"))?.let { get(it) } }, { grid.word("url")?.let { get(it) } })
+            }
+        }
+        Choices(boxes + more, silent)
+    }
+
+    suspend fun preview(choice: Choice): ImageBitmap? = fetching.withPermit {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                choice.preview()?.let { data ->
+                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data))) { decoder, info, _ ->
+                        val scale = min(1f, 400f / max(info.size.width, info.size.height))
+                        decoder.setTargetSize(max(1, (info.size.width * scale).toInt()), max(1, (info.size.height * scale).toInt()))
+                    }.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+    }
+
+    suspend fun use(game: Game, choice: Choice): Boolean {
+        val ok = runCatching { withContext(Dispatchers.IO) { choice.whole() }?.let { put(game.id, it) } }.getOrNull() == true
+        if (ok) changed(game.id)
+        return ok
+    }
+
+    private fun path(name: String) = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+    private fun JsonObject.word(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+    private fun ask(path: String): List<JsonObject> = get("https://www.steamgriddb.com/api/v2/$path", BuildConfig.STEAMGRIDDB_KEY)
+        ?.let { Json.parseToJsonElement(String(it)).jsonObject["data"]?.jsonArray?.map { item -> item.jsonObject } }.orEmpty()
+
+    /** Upright covers, or any shape when there are none. */
+    private fun grids(id: String): List<JsonObject> = ask("grids/game/$id?dimensions=600x900&types=static&nsfw=false&humor=false")
+        .ifEmpty { ask("grids/game/$id?types=static&nsfw=false&humor=false") }
+
+    /** SteamGridDB's favourite, for a game it knows by exactly this name. */
+    private fun catalogCover(title: String): ByteArray? {
+        val wanted = key(title)
+        if (!catalog || wanted.isEmpty()) return null
+        val game = ask("search/autocomplete/" + path(title)).firstOrNull { key(it.word("name").orEmpty()) == wanted } ?: return null
+        return grids(game.word("id") ?: return null).firstOrNull()?.word("url")?.let { get(it) }
     }
 
     private fun valid(file: File) = runCatching {
@@ -361,10 +461,12 @@ object Art {
         KestrelApp.scope.launch {
             val found = fetching.withPermit {
                 withContext(Dispatchers.IO) {
-                    val none = File(folder, "${game.id}.none")
+                    // Another mark once there is a second place to ask, so games without one are looked up there too.
+                    val none = File(folder, game.id + if (catalog) ".none2" else ".none")
                     // Not found last time: ask again after a week, not at every start.
                     if (none.exists() && System.currentTimeMillis() - none.lastModified() < 7 * DAY) return@withContext false
                     try {
+                        withContext(Dispatchers.Main) { working[game.id] = true }
                         val data = find(game)
                         if (data == null) {
                             none.writeText("")
@@ -379,6 +481,8 @@ object Art {
                         // No connection: try again at the next start.
                         Log.w("kestrel-art", "no cover for now", error)
                         false
+                    } finally {
+                        withContext(Dispatchers.Main + NonCancellable) { working.remove(game.id) }
                     }
                 }
             }
@@ -389,7 +493,19 @@ object Art {
     private const val DAY = 86_400_000L
     private const val RAW = "https://raw.githubusercontent.com/libretro-thumbnails"
 
+    /** The community's box art first, then SteamGridDB. An exception when nothing was found and a place couldn't be asked. */
     private suspend fun find(game: Game): ByteArray? {
+        val box = try {
+            Result.success(boxArt(game))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+        return box.getOrNull() ?: catalogCover(game.title) ?: box.getOrThrow()
+    }
+
+    private suspend fun boxArt(game: Game): ByteArray? {
         if (game.system.coverCollection.isEmpty()) return null
         val direct = game.originalName.map { if (it in "&*/:`<>?\\|\"") '_' else it }.joinToString("")
         picture(game.system, direct)?.let { return it }

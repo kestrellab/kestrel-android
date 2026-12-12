@@ -45,7 +45,7 @@ run() { # <what> <seconds>
     free -m; sudo dmesg 2>/dev/null | grep -iE "killed|segfault|trap" | tail -5
 }
 
-run all 1500
+run all 1900
 # The same library on an upright phone.
 device shell wm size 1080x2340; device shell wm density 420; sleep 4
 run phone 150

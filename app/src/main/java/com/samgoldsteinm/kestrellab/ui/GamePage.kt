@@ -44,6 +44,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +68,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.Page
+import com.samgoldsteinm.kestrellab.emulation.OnlinePlay
 import com.samgoldsteinm.kestrellab.emulation.SaveState
 import com.samgoldsteinm.kestrellab.emulation.SaveStates
 import com.samgoldsteinm.kestrellab.emulation.Session
@@ -103,7 +106,7 @@ fun GamePage(id: String) {
         val context = LocalContext.current
 
         @Composable
-        fun art(width: Dp, modifier: Modifier = Modifier) {
+        fun art(width: Dp, modifier: Modifier = Modifier) = Box {
             val shape = RoundedCornerShape(16.dp)
             GameArt(game, modifier.width(width).aspectRatio(aspect).glow(p.violet.copy(alpha = 0.45f), 16.dp, 30.dp, 12.dp)
                 .glow(Color.Black.copy(alpha = 0.55f), 16.dp, 20.dp, 12.dp)
@@ -111,6 +114,11 @@ fun GamePage(id: String) {
                     drawContent()
                     drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = 0.18f), 0.45f to Color.Transparent))
                 }.border(1.dp, edge(0.5f, 0.1f), shape), 900, star = false)
+            if (Art.searching(game.id)) Row(Modifier.padding(10.dp).glass(15.dp, 0.6f, lifted = false).padding(horizontal = 12.dp, vertical = 8.dp),
+                Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(14.dp), color = p.v, strokeWidth = 2.dp)
+                Txt("Looking for its cover…", 12f, lines = 1)
+            }
         }
 
         @Composable
@@ -147,7 +155,7 @@ fun GamePage(id: String) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassTile(Icons.Outlined.Image, "Choose a cover", Modifier.weight(1f), action = cover)
-                    GlassTile(Icons.Outlined.ImageSearch, "Find its cover", Modifier.weight(1f), "Looks online again") { Art.lookAgain(game) }
+                    GlassTile(Icons.Outlined.ImageSearch, "Find covers", Modifier.weight(1f), "Search online and pick one") { App.open(Page.Covers(game.id)) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassTile(if (game.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", Modifier.weight(1f),
@@ -155,6 +163,7 @@ fun GamePage(id: String) {
                     GlassTile(Icons.Outlined.DeleteOutline, "Remove", Modifier.weight(1f), if (game.isCopy) "Its saves stay" else "The file stays", p.rose) { removing = true }
                 }
                 GlassTile(Icons.Outlined.Tune, "Game settings", Modifier.fillMaxWidth(), "Picture, sound, language and buttons, for this game") { App.open(Page.GameSettings(game.id)) }
+                if (game.system in OnlinePlay.systems) GlassTile(Icons.Outlined.Groups, "Play online", Modifier.fillMaxWidth(), "With friends, by room code") { App.open(Page.Online(game.id)) }
                 if (Share.on) (game.id in Share.sending).let { sent ->
                     GlassTile(Icons.Outlined.PhoneIphone, "Send to iPhone", Modifier.fillMaxWidth(),
                         if (sent) "Shared: it arrives the next time the iPhone syncs" else "Off", if (sent) p.v else Color.White) { Share.send(listOf(game), !sent) }

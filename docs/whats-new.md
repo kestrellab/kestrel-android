@@ -1,15 +1,4 @@
-- Cinema on a tablet: larger game boxes, title and buttons.
-- Cinema's background: covers are enlarged with care and sharpened instead of only stretched.
-- A soft glow around the console tiles and the bar at the top, and around every side of the game tiles.
-- Play time adds up across your devices when you share with an iPhone.
-- A note when a VPN is on, because it can slow sharing down a lot.
-- Clearer names for the files waiting to be added or sent.
-- Screen effects: an LCD grid, a CRT and scanlines, with one default for handhelds and one for TV consoles.
-- Each game has its own settings, on its page and in the pause menu: shape, effect, run-ahead, sound delay, language, held buttons, controller buttons.
-- Run-ahead, to hide a game's own lag on the lighter consoles, and a choice of sound delay.
-- Give a controller's buttons other jobs, for a console or one game.
-- Controllers rumble with games that rumble, with a strength to choose.
-- The picture can fill the space above or behind the touch buttons.
-- Show the time and the frame rate while playing.
-- Rows of games melt away softly under the top of the screen when you scroll, as on the iPhone, instead of being cut off.
-- Games respond to your touch: they dip under your finger, then spring up larger with their glow when chosen.
+- Find covers: search online under any name, see what there is and pick one. It shows when it is looking.
+- A game keeps the cover it has until another is found.
+- SteamGridDB is asked for a cover when the box art collection has none.
+- Play online with friends by room code, on Android, iPhone or Windows: 15 consoles, up to four players. New, and still being tried out.

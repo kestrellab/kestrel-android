@@ -163,6 +163,8 @@ fun Player(game: Game) {
             }
             Readout(at)
         }
+        if (Session.online != null && Session.stage == Session.Stage.Playing && !Session.paused)
+            RoomBadge(Modifier.align(Alignment.TopCenter).offset(y = with(density) { top.toDp() } + 10.dp))
         AnimatedVisibility(Session.stage == Session.Stage.Loading, enter = fadeIn(tween(0)), exit = fadeOut(tween(220))) { Loading(game) }
         if (Session.stage == Session.Stage.Failed) Failed(game)
         AnimatedVisibility(Session.paused && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
@@ -284,23 +286,28 @@ private fun PauseCard(game: Game) {
             when (panel) {
                 Panel.Actions -> {
                     Txt("Game controls", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f))
+                    val room = Session.online != null
+                    if (room) RoomPanel()
                     val newest = saves.firstOrNull { !it.automatic }
                     ActionRow {
                         Action(Icons.Rounded.Download, "Save state", Modifier.weight(1f), enabled = game.system.states) { Session.save() }
-                        Action(Icons.Rounded.Upload, "Load state", Modifier.weight(1f), enabled = newest != null) { newest?.let(Session::load) }
-                        Action(Icons.Rounded.History, "Saves", Modifier.weight(1f), enabled = saves.isNotEmpty()) { panel = Panel.Saves }
+                        Action(Icons.Rounded.Upload, "Load state", Modifier.weight(1f), enabled = newest != null && !room) { newest?.let(Session::load) }
+                        Action(Icons.Rounded.History, "Saves", Modifier.weight(1f), enabled = saves.isNotEmpty() && !room) { panel = Panel.Saves }
                     }
                     ActionRow {
                         val speeds = listOf(1f, 2f, 3f, 4f)
-                        Action(Icons.Rounded.FastForward, "Speed", Modifier.weight(1f), value = "${Session.speed.toInt()}×", lit = Session.speed != 1f) {
+                        Action(Icons.Rounded.FastForward, "Speed", Modifier.weight(1f), value = "${Session.speed.toInt()}×", lit = Session.speed != 1f, enabled = !room) {
                             Session.changeSpeed(speeds[(speeds.indexOf(Session.speed) + 1) % speeds.size])
                         }
                         Action(Icons.Rounded.Tune, "Game settings", Modifier.weight(1f)) { panel = Panel.Settings }
-                        Action(Icons.Rounded.Refresh, "Restart", Modifier.weight(1f)) { Session.restart() }
+                        Action(Icons.Rounded.Refresh, "Restart", Modifier.weight(1f), enabled = !room) { Session.restart() }
                     }
                     if (!game.system.states) Txt("This console's emulator can't keep save states. Saves made inside a game still work.", 12f, weight = 500,
                         colour = Wafer.copy(alpha = 0.6f))
-                    ActionRow { Action(Icons.Rounded.Close, "Exit game", Modifier.weight(1f), destructive = true) { Session.leave() } }
+                    ActionRow {
+                        if (room) Action(Icons.Rounded.Close, "Leave the room", Modifier.weight(1f)) { Session.endOnline() }
+                        Action(Icons.Rounded.Close, "Exit game", Modifier.weight(1f), destructive = true) { Session.leave() }
+                    }
                 }
                 Panel.Saves -> SavesPanel(saves) { panel = Panel.Actions }
                 Panel.Settings -> SettingsPanel(game) { panel = Panel.Actions }

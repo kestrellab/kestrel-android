@@ -33,7 +33,8 @@ object Session {
      * they are. Everything but `room` is called on the main thread.
      */
     class Online(val room: Room, val host: Boolean, val options: Map<String, String>, val started: (options: Map<String, String>, rate: Float) -> Unit,
-                 val failed: (String) -> Unit, val left: () -> Unit)
+                 val failed: (String) -> Unit, val left: () -> Unit,
+                 /** No friend is there yet: the room can wait while the player sends its code from another app. */ val waits: () -> Boolean = { false })
 
     /** The room this game is played in. */
     var online by mutableStateOf<Online?>(null)
@@ -62,6 +63,7 @@ object Session {
     private var watch: Job? = null
     private var since = 0L
     private var foreground = true
+    private var away = false // out of sight, with the room still open
 
     /** Straight into the game: where it was left, or the given state, or from the start. */
     fun play(game: Game, from: SaveState? = null, fresh: Boolean = false, online: Online? = null) {
@@ -222,6 +224,7 @@ object Session {
         val game = App.playing ?: return
         val running = stage == Stage.Playing
         val keep = running && !guest
+        away = false
         online?.left?.invoke()
         online = null
         if (running) halt()
@@ -245,6 +248,13 @@ object Session {
         foreground = false
         val game = App.playing ?: return
         if (stage != Stage.Playing) return
+        if (online?.waits?.invoke() == true) {
+            if (away) return
+            away = true
+            halt()
+            KestrelApp.scope.launch { lock.withLock { withContext(Dispatchers.IO) { SaveStates.write(game.id, automatic = true) } } }
+            return
+        }
         if (online != null) {
             endOnline()
             App.notice = "You left the room: Android ends connections of apps that are out of sight."
@@ -254,7 +264,12 @@ object Session {
         KestrelApp.scope.launch { lock.withLock { withContext(Dispatchers.IO) { SaveStates.write(game.id, automatic = true) } } }
     }
 
-    fun foreground() { foreground = true }
+    fun foreground() {
+        foreground = true
+        if (!away) return
+        away = false
+        if (App.playing != null && stage == Stage.Playing) if (online != null || !paused) go()
+    }
 
     private fun countTime() {
         val game = App.playing ?: return
