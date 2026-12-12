@@ -61,6 +61,10 @@ case "${1:-}" in
   flycast)    url=https://github.com/flyinghead/flycast;            rev=105342d53fc181493cd372c8f1ebf5c49621ed1a; build=cmake
               args=(-DLIBRETRO=ON -DUSE_OPENGL=ON -DUSE_GLES=ON -DUSE_VULKAN=OFF -DUSE_BREAKPAD=OFF -DUSE_HOST_LIBZIP=OFF
                     -DUSE_LUA=OFF -DUSE_OPENMP=OFF -DENABLE_CTEST=OFF) ;;
+  # With the FFmpeg it carries in its own source (LGPL, for the games' videos), never the prebuilt one.
+  ppsspp)     url=https://github.com/hrydgard/ppsspp;               rev=77106069bf68fd80d4a7a5a519ae9d06b5677c4b; build=cmake; license=LICENSE.TXT
+              args=(-DLIBRETRO=ON -DUSE_FFMPEG=ON -DUSE_SYSTEM_FFMPEG=OFF -DUSE_DISCORD=OFF -DUSE_MINIUPNPC=OFF
+                    -DUSE_SYSTEM_LIBPNG=OFF -DUSE_CCACHE=OFF) ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1
@@ -87,6 +91,10 @@ if [[ $core == flycast ]]; then
   git -C "$src" submodule update -q --init --recursive --depth 1 -- core/deps/libchdr core/deps/asio core/deps/libjuice \
     core/deps/tinygettext core/deps/xbyak core/deps/vixl core/deps/rcheevos 2>/dev/null \
     || git -C "$src" submodule update -q --init --recursive --depth 1
+elif [[ $core == ppsspp ]]; then # only what it builds from: its test suites stay behind
+  git -C "$src" submodule update -q --init --recursive --depth 1 -- libretro/libretro-common ext/armips ext/glslang \
+    ext/SPIRV-Cross ext/rapidjson ext/miniupnp ext/zstd ext/cpu_features ext/rcheevos ext/libchdr ext/lua ext/nanosvg \
+    ext/aemu_postoffice ext/libadrenotools ext/OpenXR-SDK
 elif [[ $core != mupen64plus_next ]]; then # its tree already holds what it builds, and one submodule has no address
   git -C "$src" submodule update -q --init --recursive --depth 1 2>/dev/null || git -C "$src" submodule update -q --init --recursive
 fi
@@ -128,6 +136,19 @@ for candidate in $license LICENSE LICENSE.md LICENSE.MD LICENSE.txt LICENCE.txt 
 done
 [[ -f "$out/${core}_libretro.LICENSE.txt" ]] || { echo "error: no licence found for $core" >&2; exit 1; }
 echo "$url/tree/$rev" > "$out/${core}_libretro.SOURCE.txt"
+if [[ $core == ppsspp ]]; then
+  # What it reads while running, all from its source: the host puts this in <system folder>/PPSSPP. The fonts are PPSSPP's
+  # own free ones, not Sony's, and the two lists name community servers (they are read here, never downloaded).
+  (cd "$src/assets" && python3 -c 'import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
+    for top in sys.argv[2:]:
+        files = [top] if os.path.isfile(top) else sorted(os.path.join(d, f) for d, _, fs in os.walk(top) for f in fs)
+        assert files, top + " is missing"
+        for name in files: out.writestr(zipfile.ZipInfo(name), open(name, "rb").read(), zipfile.ZIP_DEFLATED)
+' "$out/ppsspp_assets.zip" compat.ini flash0 ppge_atlas.meta ppge_atlas.zim font_atlas.meta font_atlas.zim \
+    asciifont_atlas.meta asciifont_atlas.zim langregion.ini lang/en_US.ini adhoc-servers.json infra-dns.json)
+  cat "$src/ext/ffmpeg/COPYING.LGPLv2.1" > "$out/ppsspp_ffmpeg.LICENSE.txt"
+fi
 
 # The library must be arm64, export the libretro calls, and need nothing but Android's own libraries.
 "$tools/llvm-readelf" -h "$library" | grep -q AArch64
