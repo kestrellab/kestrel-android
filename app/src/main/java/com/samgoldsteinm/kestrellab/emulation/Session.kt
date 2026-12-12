@@ -116,8 +116,8 @@ object Session {
                     val chosen = if (guest) online!!.options else game.system.options() + GameLanguage.options(game.system, GameSettings[game].language) +
                         Resolution.options(game.system, GameSettings[game].resolution) +
                         listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() }) +
-                        // The Wii's pointer: the right stick of a controller, or a finger on the picture.
-                        if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected) "1" else "2")
+                        // The Wii's pointer: the right stick of a controller, or a finger on the picture or an iPhone that is turned.
+                        if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected && !PhonePads.aims) "1" else "2")
                     val options = chosen.flatMap { listOf(it.key, it.value) }.toTypedArray()
                     Pads.stick = game.system.hasStick && wii != WiiController.Sideways
                     Native.start("lib${game.system.core}_libretro.so", data,

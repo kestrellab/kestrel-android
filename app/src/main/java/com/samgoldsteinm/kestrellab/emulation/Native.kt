@@ -30,6 +30,8 @@ object Native {
     external fun input(port: Int, buttons: Int, lx: Int, ly: Int, rx: Int, ry: Int)
     /** A finger on the picture, in screen pixels: the DS's lower screen. */
     external fun pointer(x: Float, y: Float, down: Boolean)
+    /** Where a phone points, from 0 to 1 across the picture and down it. */
+    external fun aim(x: Float, y: Float)
     external fun save(path: String): Boolean
     external fun load(path: String): Boolean
     external fun picture(): IntArray?

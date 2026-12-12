@@ -14,6 +14,7 @@ import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.MainActivity
 import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.sync.Share
 import java.io.DataInputStream
 import java.io.IOException
@@ -60,6 +61,8 @@ object PhonePads {
         private set
     /** The phones that are connected, by their number. */
     val names = mutableStateMapOf<Int, String>()
+    /** Player 1's phone says where it points, as Kestrel Lab on an iPhone does. A browser can't. */
+    val aims: Boolean get() = Pads.phone(0)?.let { server?.phones?.get(it)?.aims } == true
     var running by mutableStateOf(false)
         private set
 
@@ -216,6 +219,8 @@ object PhonePads {
 
     private class Phone(private val server: Server, private val socket: Socket, private val input: DataInputStream) {
         private var id = 0
+        @Volatile var aims = false
+            private set
         private val hands = Hands()
         private var told: Pair<Int, String?>? = null
         private var shaking = 0
@@ -231,6 +236,7 @@ object PhonePads {
             val name = hello.word("name").orEmpty().filterNot { it.isISOControl() }.trim().take(40).ifEmpty { "Phone" }
             val id = server.seat(this) ?: return send(buildJsonObject { put("t", "denied"); put("why", "full") })
             this.id = id
+            aims = hello.word("app") == "kestrel-ios"
             main { names[id] = name; Pads.phoneJoined(id); welcome(); App.notice = "$name connected as a controller" }
             try {
                 // Phones speak at least four times a second, so a quiet one is gone.
@@ -241,6 +247,11 @@ object PhonePads {
                         "pad" -> {
                             val pad = IntArray(AXES.size) { message.number(AXES[it]) }
                             main { hands.hold(id, pad); welcome() }
+                        }
+                        "aim" -> {
+                            val x = message.real("x") ?: continue
+                            val y = message.real("y") ?: continue
+                            main { if (App.playing?.system == GameSystem.Wii && Pads.player(id) == 1) Native.aim(x, y) }
                         }
                         "bye" -> return
                     }
@@ -301,6 +312,7 @@ object PhonePads {
         }
 
         private fun JsonObject.word(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        private fun JsonObject.real(key: String) = (this[key] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.toFloat()
         private fun JsonObject.number(key: String) = (this[key] as? JsonPrimitive)?.doubleOrNull?.toInt()?.coerceIn(-32768, 32767) ?: 0
     }
 

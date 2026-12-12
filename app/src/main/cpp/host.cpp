@@ -1791,6 +1791,14 @@ JNI(void, pointer)(JNIEnv *, jobject, jfloat x, jfloat y, jboolean down) {
     host->pointing = down;
 }
 
+// Where a phone points, from 0 to 1 across the picture and down it: the Wii's pointer, with nothing touched.
+JNI(void, aim)(JNIEnv *, jobject, jfloat x, jfloat y) {
+    auto host = game();
+    if (!host) return;
+    host->pointX = int16_t(std::clamp(x * 2 - 1, -1.0f, 1.0f) * 32767);
+    host->pointY = int16_t(std::clamp(y * 2 - 1, -1.0f, 1.0f) * 32767);
+}
+
 // The picture on screen: width, height, its shape (times 10000), then one ARGB value a pixel.
 JNI(jintArray, picture)(JNIEnv *env, jobject) {
     std::vector<jint> out;
