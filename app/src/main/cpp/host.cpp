@@ -840,6 +840,13 @@ public:
     Pad pads[4];
     std::atomic<int16_t> pointX{0}, pointY{0};
     std::atomic<bool> pointing{false};
+    // Where the emulator's pointer is centred on the picture, and how far half its range reaches. Dolphin's sits low:
+    // measured on the iPhone with the same dolphin_ir_pitch.
+    float centreX = 0.5f, centreY = 0.5f, reachX = 0.5f, reachY = 0.5f;
+    void point(float x, float y) { // from 0 to 1 across the picture and down it
+        pointX = int16_t(std::clamp((std::clamp(x, 0.0f, 1.0f) - centreX) / reachX, -1.0f, 1.0f) * 32767);
+        pointY = int16_t(std::clamp((std::clamp(y, 0.0f, 1.0f) - centreY) / reachY, -1.0f, 1.0f) * 32767);
+    }
     Sound sound;
     Picture picture;
     Frame frame;
@@ -1647,6 +1654,11 @@ JNI(jstring, start)(JNIEnv *env, jobject, jstring core, jbyteArray data, jstring
         request.options[text(env, key)] = text(env, value);
     }
     auto next = std::make_shared<Host>();
+    if (request.core.find("dolphin") != std::string::npos) {
+        next->centreY = 0.76f;
+        next->reachX = 0.66f;
+        next->reachY = 0.87f;
+    }
     const std::string problem = next->start(std::move(request));
     if (!problem.empty()) return env->NewStringUTF(problem.c_str());
     swap(next);
@@ -1785,8 +1797,7 @@ JNI(void, pointer)(JNIEnv *, jobject, jfloat x, jfloat y, jboolean down) {
     if (!host) return;
     const auto &p = host->picture.placed;
     if (down && p[2] > 0 && p[3] > 0) {
-        host->pointX = int16_t(std::clamp((x - p[0]) / p[2] * 2 - 1, -1.0f, 1.0f) * 32767);
-        host->pointY = int16_t(std::clamp((y - p[1]) / p[3] * 2 - 1, -1.0f, 1.0f) * 32767);
+        host->point((x - p[0]) / p[2], (y - p[1]) / p[3]);
     }
     host->pointing = down;
 }
@@ -1795,8 +1806,7 @@ JNI(void, pointer)(JNIEnv *, jobject, jfloat x, jfloat y, jboolean down) {
 JNI(void, aim)(JNIEnv *, jobject, jfloat x, jfloat y) {
     auto host = game();
     if (!host) return;
-    host->pointX = int16_t(std::clamp(x * 2 - 1, -1.0f, 1.0f) * 32767);
-    host->pointY = int16_t(std::clamp(y * 2 - 1, -1.0f, 1.0f) * 32767);
+    host->point(x, y);
 }
 
 // The picture on screen: width, height, its shape (times 10000), then one ARGB value a pixel.
