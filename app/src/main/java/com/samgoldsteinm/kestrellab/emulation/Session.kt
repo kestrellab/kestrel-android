@@ -99,7 +99,11 @@ object Session {
                         return@withContext "This game is too big to open."
                     }
                     val context = KestrelApp.context
-                    val system = EngineFiles.folder(game.system) ?: SystemFiles.folder
+                    val system = try {
+                        EngineFiles.folder(game.system) ?: SystemFiles.folder
+                    } catch (_: java.io.IOException) {
+                        return@withContext "There isn't enough free space to open this game."
+                    }
                     val saves = File(context.filesDir, "Saves").apply { mkdirs() }
                     val own = if (game.system.ownFolder) File(saves, game.id).apply { mkdirs() } else saves
                     // For the few emulators that only open files: a copy that lasts as long as the game is being played.
@@ -196,7 +200,7 @@ object Session {
             while (isActive) {
                 delay(1000)
                 // Should Android end the app without a word, at most half a minute is lost.
-                if (++unsaved >= 30 && online == null && game.system.states) {
+                if (++unsaved >= 30 && online == null && game.system.states && !game.system.bigStates) {
                     unsaved = 0
                     keepPlace(game)
                 }
@@ -209,6 +213,7 @@ object Session {
                     1 -> App.notice = "Run-ahead set to 1 frame: 2 frames slowed the game down."
                     2 -> App.notice = "Run-ahead is off for now: it slowed the game down."
                     3, 4 -> App.notice = "Run-ahead is off: this game can't use it."
+                    5 -> App.notice = "This game stopped. Its file may be damaged, or this emulator can't play it."
                 }
             }
         }

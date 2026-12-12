@@ -846,7 +846,7 @@ public:
     Core core{};
     std::atomic<float> speed{1.0f};
     std::atomic<uint8_t> rumble[4][2]{};  // each player's strong and weak motor, as the game last asked
-    std::atomic<int> aheadNews{0};        // what run-ahead has to tell the player: 1 stepped down, 2 too slow, 3 can't go back, 4 no states
+    std::atomic<int> aheadNews{0};        // what run-ahead has to tell the player: 1 stepped down, 2 too slow, 3 can't go back, 4 no states, 5 the emulator gave up on the game
     int ahead = 0, aheadSlow = 0, aheadMisses = 0;
     std::atomic<uint64_t> frames{0};
     std::string coreName;
@@ -1518,7 +1518,7 @@ private:
                 h.uses3d = true;
                 return true;
             }
-            case RETRO_ENVIRONMENT_SHUTDOWN: LOG("the emulator gave up on this game"); return true;
+            case RETRO_ENVIRONMENT_SHUTDOWN: LOG("the emulator gave up on this game"); h.aheadNews = 5; return true;
             case RETRO_ENVIRONMENT_SET_ROTATION: h.picture.turn = int(*static_cast<const unsigned *>(data) & 3); return true;
             case RETRO_ENVIRONMENT_GET_GAME_INFO_EXT:
                 if (data) *static_cast<const retro_game_info_ext **>(data) = &h.extended;
