@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +58,14 @@ fun amount(games: Int, files: Int) = listOfNotNull(
     if (files > 0) "$files system ${if (files == 1) "file" else "files"}" else null,
 ).joinToString(" · ")
 
+private fun sized(context: Context, what: String, size: Long) = "$what · ${Formatter.formatShortFileSize(context, size)}"
+
+/** The space a console's games and files would take here: what is on this device already takes none. */
+private fun toCome(context: Context, of: List<Offer>): String {
+    val missing = of.filter { !it.here }
+    return if (missing.isEmpty()) "All on this device" else Formatter.formatShortFileSize(context, missing.sumOf { it.size }) + if (missing.size < of.size) " to add" else ""
+}
+
 // Kept between visits, so coming back from a console finds the list where it was.
 private val getScroll = LazyListState()
 private val sendScroll = LazyListState()
@@ -95,8 +104,9 @@ fun WifiGetScreen(system: String?) {
         if (offers.isEmpty()) item { Quiet("Nothing yet. Sync on the iPhone, and what it has shows up here.") }
         if (system == null) {
             consoles(offers.groupBy { it.system }, { of -> of.count { it.key in Share.picked } }, "marked",
-                { of -> amount(of.count { it.game != null }, of.count { it.game == null }) }) { App.open(Page.WifiGet(it)) }
+                { of -> amount(of.count { it.game != null }, of.count { it.game == null }) + " · " + toCome(context, of) }) { App.open(Page.WifiGet(it)) }
         } else {
+            if (shown.isNotEmpty()) item(key = "total") { Total(amount(shown.count { it.game != null }, shown.count { it.game == null }) + " · " + toCome(context, shown)) }
             if (GameSystem.of(system) == null && shown.any { it.game != null })
                 item { Quiet("This version doesn't play these yet. What you add is kept on this device for a version that does.") }
             val (files, games) = shown.partition { it.game == null }
@@ -144,10 +154,11 @@ fun WifiSendScreen(system: String?) {
             val all: List<Any> = games + held
             consoles(all.groupBy { if (it is Game) it.system.id else (it as Held).system },
                 { of -> of.count { if (it is Game) it.id in Share.sending else (it as Held).id in Share.sendingFiles } }, "shared",
-                { of -> of.count { it is Held }.let { files -> amount(of.size - files, files) } }) { App.open(Page.WifiSend(it)) }
+                { of -> of.count { it is Held }.let { files -> sized(context, amount(of.size - files, files), of.sumOf { if (it is Game) it.size else (it as Held).size }) } }) { App.open(Page.WifiSend(it)) }
         } else {
             val files = held.filter { it.system == system }
             val mine = games.filter { it.system.id == system }
+            if (files.size + mine.size > 0) item(key = "total") { Total(sized(context, amount(mine.size, files.size), mine.sumOf { it.size } + files.sumOf { it.size })) }
             section("BIOS and firmware", files.size)
             items(files, key = { "file:" + it.id }) { file ->
                 SwitchRow(file.title, Formatter.formatShortFileSize(context, file.size), file.id in Share.sendingFiles) { Share.sendFiles(listOf(file.id), it) }
@@ -203,6 +214,10 @@ private fun LazyListScope.section(title: String, count: Int) {
         Txt(title.uppercase(), 12f, weight = 800, spacing = 1.2f, colour = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
     }
 }
+
+/** How much a whole console is, at the top of its page. */
+@Composable
+private fun Total(text: String) = Txt(text, 14f, weight = 700, modifier = Modifier.padding(vertical = 4.dp))
 
 @Composable
 private fun Mark(on: Boolean, faint: Boolean) {
