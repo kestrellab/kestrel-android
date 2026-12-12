@@ -57,10 +57,15 @@ class Offer(val key: String, val system: String, val title: String, val files: M
 data class Kept(val key: String, val system: String, val title: String, val launch: String, val folder: String, val files: Int)
 
 /** Part of a file, as the folder holds big ones. */
-class Piece(val file: File, private val from: Long, val size: Long) {
+class Piece(private val from: Long, val size: Long, private val source: () -> InputStream) {
     fun open(): InputStream {
-        val input = file.inputStream()
-        input.channel.position(from)
+        val input = source()
+        // A file jumps there; a game inside a zip is read past.
+        var left = from
+        while (left > 0) {
+            val skipped = input.skip(left)
+            if (skipped > 0) left -= skipped else if (input.read() >= 0) left-- else { input.close(); throw IOException("the file is shorter than it was") }
+        }
         return object : InputStream() {
             private var left = size
             override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 255 }
@@ -121,14 +126,15 @@ object Share {
         val automatic: Boolean = true,
         /** What has been here once (`Offer.mark`): one the player removed isn't added again by itself. */
         val met: Set<String> = emptySet(),
-        /** Files of the folder that are kept only as the library's copy: by name in the folder, where they are under `received`. */
+        /** Files the folder only has by name: this device's own copy, wherever that is, stands in for them. */
         val links: Map<String, Link> = emptyMap(),
         /** The last `saves.json` written here, in case it is lost from the folder. */
         val held: String? = null,
     )
 
     @Serializable
-    private data class Link(val path: String, val size: Long)
+    private data class Link(val size: Long, val hash: String, /** A file of the app's own, as it was then. */ val path: String? = null, val date: Long = 0,
+                            /** Or a game in the player's folders, by its id. */ val game: String? = null)
 
     private val json = Json { ignoreUnknownKeys = true }
     private val file get() = File(KestrelApp.context.noBackupFilesDir, "share.json")
@@ -189,6 +195,11 @@ object Share {
         KestrelApp.scope.launch {
             one.withLock {
                 withContext(Dispatchers.IO) {
+                    val gone = listOfNotNull(memory.kept.firstOrNull { it.key == key }?.let { Layout.inside(received, it.folder) }) +
+                        memory.files.filter { FILE + Consoles.group(it) == key }.mapNotNull { Layout.inside(SystemFiles.folder, it) }
+                    // Another device may still need them.
+                    memory.links.filter { (_, link) -> gone.any { link.path == it.path || link.path?.startsWith(it.path + "/") == true } }
+                        .forEach { (name, link) -> File(link.path!!).let { file -> giveBack(name, link, file) { file.inputStream() } } }
                     memory.kept.firstOrNull { it.key == key }?.let { Layout.inside(received, it.folder)?.deleteRecursively() }
                     memory.files.filter { FILE + Consoles.group(it) == key }.forEach { Layout.inside(SystemFiles.folder, it)?.delete() }
                     // The firmware's empty folders would pass for firmware.
@@ -348,64 +359,80 @@ object Share {
         }
     }
 
-    // ---- One copy of a received game, not two ----------------------------------------------------------------------
+    // ---- One copy of everything, not two ---------------------------------------------------------------------------
 
     private val part = Regex("""\.part-(\d+)$""")
     private fun whole(name: String) = name.replace(part, "")
     private fun parts(size: Long) = Blob("", size).parts
-    private fun Link.file() = File(received, path).takeIf { it.isFile && it.length() == size }
+    private fun link(file: File, blob: Blob) = Link(blob.size, blob.hash, file.path, file.lastModified())
+    /** Null once the copy has changed or gone: then the folder doesn't have it any more. */
+    private fun Link.source(): (() -> InputStream)? = if (path != null) File(path).takeIf { it.isFile && it.length() == size && it.lastModified() == date }?.let { file -> { file.inputStream() } }
+        else Library.games.firstOrNull { it.id == game && it.size == size && memory.prints[it.id]?.hash == hash }?.let { game -> { Library.stream(game) } }
 
-    /** The names in the folder that the library's copies stand in for. */
-    fun linked(): List<String> = memory.links.filter { it.value.file() != null }
+    /** The names in the folder that this device's own copies stand in for. */
+    fun linked(): List<String> = memory.links.filter { it.value.source() != null }
         .flatMap { (name, link) -> if (parts(link.size) == 1) listOf(name) else List(parts(link.size)) { "$name.part-$it" } }
 
     /** What is behind a name in the folder, wherever it is kept. */
     fun piece(name: String): Piece? {
-        File(root, name).takeIf { name.isNotEmpty() && it.isFile }?.let { return Piece(it, 0, it.length()) }
+        File(root, name).takeIf { name.isNotEmpty() && it.isFile }?.let { file -> return Piece(0, file.length()) { file.inputStream() } }
         val link = memory.links[whole(name)] ?: return null
-        val file = link.file() ?: return null
+        val source = link.source() ?: return null
         val index = part.find(name)?.groupValues?.get(1)?.toIntOrNull()
         if ((index == null) != (parts(link.size) == 1) || (index ?: 0) >= parts(link.size)) return null
         val from = (index ?: 0) * Blob.PART
-        return Piece(file, from, minOf(Blob.PART, link.size - from))
+        return Piece(from, minOf(Blob.PART, link.size - from), source)
     }
 
-    /** Only the name goes: the library's copy stays. */
+    /** Only the name goes: this device's copy stays. */
     fun unlink(name: String) { if (whole(name) in memory.links) remember { it.copy(links = it.links - whole(name)) } }
     fun relink(name: String, to: String) {
         val link = memory.links[whole(name)] ?: return
         remember { it.copy(links = it.links - whole(name) + (whole(to) to link)) }
     }
 
-    /** A received game was removed from the library. Another device may still need the file, so it goes back to the folder. */
-    fun removed(copy: File) {
+    /**
+     * A game leaves the library. Another device may still need the file, so what the folder had only by name is put there
+     * again: the app's own copy of a received game is moved, and a file of the player's is copied.
+     */
+    fun removed(game: Game) {
         KestrelApp.scope.launch {
             one.withLock {
                 withContext(Dispatchers.IO) {
-                    val entry = memory.links.entries.firstOrNull { (_, link) -> link.file() == copy }
-                    if (entry == null) { copy.delete(); return@withContext }
-                    val (name, link) = entry
-                    try {
-                        val target = File(root, name)
-                        target.parentFile?.mkdirs()
-                        val count = parts(link.size)
-                        // From the end, cutting off what has been copied: it never takes the space of two.
-                        for (index in count - 1 downTo 1) {
-                            val staged = File(root, ".upload-" + UUID.randomUUID())
-                            val from = index * Blob.PART
-                            Piece(copy, from, copy.length() - from).open().use { input -> staged.outputStream().use { input.copyTo(it, 1 shl 18) } }
-                            if (!staged.renameTo(File("$target.part-$index"))) throw IOException("can't write $name")
-                            java.io.RandomAccessFile(copy, "rw").use { it.setLength(from) }
+                    val copy = if (game.isCopy) File(android.net.Uri.parse(game.uri).path.orEmpty()) else null
+                    memory.links.entries.firstOrNull { (_, link) -> if (copy != null) link.path == copy.path else link.game == game.id }
+                        ?.let { (name, link) ->
+                            // Only this device had it: nobody is waiting for it.
+                            if (offers.none { offer -> offer.files.values.any { it.hash == link.hash } }) unlink(name)
+                            else giveBack(name, link, copy) { Library.stream(game) }
                         }
-                        if (!copy.renameTo(if (count == 1) target else File("$target.part-0"))) throw IOException("can't write $name")
-                    } catch (error: IOException) {
-                        Log.w(TAG, "giving back", error)
-                        copy.delete()
-                    }
-                    remember { it.copy(links = it.links - name) }
+                    copy?.delete()
                 }
             }
+            sync()
         }
+    }
+
+    private fun giveBack(name: String, link: Link, move: File?, open: () -> InputStream) {
+        try {
+            val target = File(root, name)
+            target.parentFile?.mkdirs()
+            val count = parts(link.size)
+            if (move == null && link.size > root.usableSpace - (200L shl 20)) throw IOException("no room for $name")
+            // From the end, cutting off what has been copied: a file that is moved never takes the space of two.
+            for (index in count - 1 downTo 0) {
+                val there = if (count == 1) target else File("$target.part-$index")
+                if (index == 0 && move != null && move.renameTo(there)) break
+                val staged = File(root, ".upload-" + UUID.randomUUID())
+                val from = index * Blob.PART
+                Piece(from, minOf(Blob.PART, link.size - from), open).open().use { input -> staged.outputStream().use { input.copyTo(it, 1 shl 18) } }
+                if (!staged.renameTo(there)) throw IOException("can't write $name")
+                if (move != null && index > 0) java.io.RandomAccessFile(move, "rw").use { it.setLength(from) }
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "giving back", error)
+        }
+        unlink(name)
     }
 
     // ---- One pass over the folder ---------------------------------------------------------------------------------
@@ -421,6 +448,8 @@ object Share {
     fun sync(choice: Pair<Conflict, Revision>? = null) {
         if (!on) return
         KestrelApp.scope.launch {
+            // Before the library is read, every game would look removed.
+            while (!Library.loaded) kotlinx.coroutines.delay(50)
             // Asked for while one is running: that one goes round again, once.
             if (choice == null && one.isLocked) { again = true; return@launch }
             one.withLock {
@@ -466,6 +495,12 @@ object Share {
         private fun note(path: String) {
             val whole = base(path)
             Layout.hashIn(whole.substringAfterLast('/'))?.let { byHash.getOrPut(it) { sortedSetOf() } += whole }
+        }
+
+        /** Has a file by name only: this device's own copy stands in for it. */
+        fun name(path: String, blob: Blob, link: Link) {
+            remember { it.copy(links = it.links + (path to link)) }
+            pieces(path, blob).forEach { files += it; note(it) }
         }
 
         private fun base(path: String) = path.replace(Regex("""\.part-\d+$"""), "")
@@ -630,13 +665,26 @@ object Share {
         know(offersBefore?.games.orEmpty().filterKeys { it in held })
         val games = Library.games
 
+        /** Where the folder holds a second copy of a file this device has, it goes. Read through first: it must be the same. */
+        fun once(blob: Blob, link: Link, read: () -> Blob) {
+            val there = folder.find(blob) ?: return
+            val second = there.filter { File(root, it).isFile }
+            if (second.isEmpty() || runCatching(read).getOrNull() != blob) return
+            folder.name(whole(there.first()), blob, link)
+            second.forEach { File(root, it).delete() }
+        }
+
         /** Puts a game's file in the folder, unless it has come from another device in the meantime. */
         fun lay(game: Game, entry: SharedGame, blob: Blob): Boolean {
             if (folder.find(blob) == null) folder.look()
             if (folder.find(blob) != null) return true
+            val path = Layout.game(entry, entry.files.keys.first(), blob.hash)
+            // Sent from where it is. A big game inside a zip is the exception: each piece would unpack everything before it.
+            if (game.isCopy) File(android.net.Uri.parse(game.uri).path.orEmpty()).let { if (it.isFile) { folder.name(path, blob, link(it, blob)); return true } }
+            else if (game.size == blob.size && (game.entry == null || blob.parts == 1)) { folder.name(path, blob, Link(blob.size, blob.hash, game = game.id)); return true }
             say("Getting ${game.title} ready to send")
             try {
-                folder.put(Layout.game(entry, entry.files.keys.first(), blob.hash), blob) { Library.stream(game) }
+                folder.put(path, blob) { Library.stream(game) }
                 return true
             } catch (error: SyncProblem) {
                 // The file may have changed since it was checked: it is looked at afresh next time.
@@ -659,6 +707,11 @@ object Share {
             sent += key
             offered.sends += key
             library.putIfAbsent(key, entry)
+        }
+        // A file that stood in for one in the folder has changed or gone: the list can't promise it any more.
+        for ((key, game) in own.games.toMap()) if (game.files.values.any { folder.find(it) == null }) {
+            own.games -= key
+            own.saves.remove(key)?.let { held[key] = it }
         }
         // And the ones no longer chosen, unless another device has them too.
         if (settled) {
@@ -687,7 +740,7 @@ object Share {
             val local = File(SystemFiles.folder, path)
             try {
                 val blob = systemPrint(local)
-                if (folder.find(blob) == null) folder.put(Layout.system(path, blob.hash), blob) { local.inputStream() }
+                if (folder.find(blob) == null) folder.name(Layout.system(path, blob.hash), blob, link(local, blob))
                 own.system[path] = blob
                 offered.sendsSystem[path] = blob.hash
             } catch (error: SyncProblem) {
@@ -706,15 +759,16 @@ object Share {
             val key = keyOf(game.system.id, blob.hash)
             if (key !in library) continue
             here.putIfAbsent(key, game)
-            // A received game is kept once: the folder's copy goes, and the library's stands in for it.
-            if (!game.isCopy) continue
-            val copy = File(android.net.Uri.parse(game.uri).path.orEmpty())
-            if (!copy.isFile || copy.length() != blob.size || !copy.path.startsWith(received.path + "/")) continue
-            val own = folder.find(blob)?.filter { File(root, it).isFile }.orEmpty()
-            if (own.isEmpty()) continue
-            remember { it.copy(links = it.links + (whole(own.first()) to Link(copy.relativeTo(received).path, blob.size))) }
-            own.forEach { File(root, it).delete() }
+            // One copy: the folder's goes, and this one stands in for it.
+            val copy = if (game.isCopy) File(android.net.Uri.parse(game.uri).path.orEmpty()) else null
+            if (copy != null) { if (copy.isFile) once(blob, link(copy, blob)) { fingerprint(copy.inputStream()) } }
+            else if (game.size == blob.size && (game.entry == null || blob.parts == 1)) once(blob, Link(blob.size, blob.hash, game = game.id)) { fingerprint(Library.stream(game)) }
         }
+        for (game in memory.kept) library[game.key]?.files?.forEach { (path, blob) ->
+            Layout.inside(received, "${game.folder}/$path")?.takeIf { it.isFile }?.let { file -> once(blob, link(file, blob)) { fingerprint(file.inputStream()) } }
+        }
+        for ((path, blob) in (others.map { it.catalog } + own).flatMap { it.system.entries })
+            place(path)?.takeIf { it.isFile && it.length() == blob.size }?.let { file -> once(blob, link(file, blob)) { systemPrint(file) } }
         val known = here.keys.filter { theirs(it) && it !in memory.met }
         if (known.isNotEmpty()) remember { it.copy(met = it.met + known) }
 
@@ -901,7 +955,7 @@ object Share {
         // And its system files, the same way.
         val used = named + (others.map { it.catalog } + own).flatMap { it.system.values + it.games.values.flatMap { game -> game.files.values } }.map { it.hash }
         systemBefore.values.filter { it.hash !in used }
-            .forEach { blob -> folder.files.filter { it.startsWith("BIOS/") && blob.hash in it }.forEach { File(root, it).delete() } }
+            .forEach { blob -> folder.files.filter { it.startsWith("BIOS/") && blob.hash in it }.forEach { if (!File(root, it).delete()) unlink(it) } }
 
         offers = choose
         picked = picked.intersect(choose.filter { !it.here && it.key !in memory.wants }.map { it.key }.toSet())

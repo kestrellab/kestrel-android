@@ -82,7 +82,7 @@ fun WifiScreen() {
                 LinkRow("Choose games and system files", if (count + files == 0) "None yet" else amount(count, files)) { App.open(Page.WifiSend()) }
             }
             val space by produceState(0L, Share.status, Share.offers) { value = withContext(Dispatchers.IO) { Share.space() } }
-            Card("Space", "Shared games are kept here for the other device to fetch, beside the ones in your library.") {
+            Card("Space", "What your iPhone sent that isn't in your library, and saves on their way. Nothing in your library is kept twice, apart from big games inside a zip that you send.") {
                 LinkRow("Delete the shared copies", Formatter.formatShortFileSize(context, space)) { emptying = true }
             }
         }

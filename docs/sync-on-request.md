@@ -81,6 +81,13 @@ Today a device uploads everything it syncs before the others can see any of it. 
     - From a device without this, each app decides for itself: Android adds the games it can play, with a switch for it;
       Windows leaves them to choose from.
 
+11. (The owner's rule, 2026-12-12: "every device should only keep the one copy they receive".) A device keeps one copy of each
+    game and system file. One that hosts the folder for others serves what it has itself from that copy, under the name the
+    folder gives it, and keeps no second one there. It never deletes the only copy, reads a file through before it lets the
+    other one go, and puts a file back in the folder when the player removes it here and another device may still need it. A
+    folder in a cloud service keeps its own copy: that is how files get from one device to the other.
+    Android copies in one case still: a game inside a zip and over 32 MB, as every piece would unpack all that comes before it.
+
 ## Where each app stands
 
 - A device that is paired and has no catalog yet: Android uploads what was chosen until its first list arrives. The iPhone

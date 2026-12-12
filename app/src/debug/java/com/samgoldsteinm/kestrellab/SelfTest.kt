@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.samgoldsteinm.kestrellab.ui.SettingsPart
 import com.samgoldsteinm.kestrellab.sync.Share
+import com.samgoldsteinm.kestrellab.sync.fingerprint
 import android.app.Activity
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -215,6 +216,9 @@ object SelfTest {
 
     /** A phone that says what it has and waits to be asked. */
     private suspend fun onRequest() {
+        /** Whether the shared folder holds a copy of its own. */
+        fun second(data: ByteArray) = File(KestrelApp.context.getExternalFilesDir(null), "Wi-Fi Sync/Kestrel Lab Sync").walkTopDown()
+            .any { fingerprint(data.inputStream()).hash in it.name }
         suspend fun phone(work: () -> Unit) = withContext(Dispatchers.IO) { work() }
         fun saveOf(game: Game) = File(KestrelApp.context.filesDir, "Saves/${game.id}.sav")
         val comet = TestPhone.Has("Asked Comet", "gb", "Asked Comet.gb", KestrelApp.context.assets.open("selftest/selftest.gb").use { it.readBytes() } + ByteArray(1024) { 9 })
@@ -233,9 +237,13 @@ object SelfTest {
         Share.send(listOf(mine), true)
         check("a game chosen here is sent", wait(20) { TestPhone.lists(mineThere.key) && TestPhone.stored(mineThere.program) }, Share.problem)
         check("as one that was chosen", TestPhone.sends(mineThere.key))
+        check("from the player's own file, with no second copy", TestPhone.fetches(mineThere.program) && !second(mineThere.program))
+        val o2 = File(SystemFiles.folder, "o2rom.bin").readBytes()
+        check("a system file too", TestPhone.systemFile("o2rom.bin")?.contentEquals(o2) == true && !second(o2))
 
         phone { TestPhone.offer(listOf(comet), rom, sent = true) }
         check("what was asked for is added by itself", wait(30) { Library.games.any { it.title == "Asked Comet" } && File(SystemFiles.folder, "asked.bin").exists() }, App.notice)
+        check("with one copy of each", wait(20) { !second(comet.program) && !second(rom.getValue("asked.bin")) } && TestPhone.fetches(comet.program) && TestPhone.fetches(rom.getValue("asked.bin")))
         check("and no longer asked for", wait(20) { Share.wants.isEmpty() && TestPhone.asksNothing() })
 
         // A game both have, and nobody asked for: only its saves travel.

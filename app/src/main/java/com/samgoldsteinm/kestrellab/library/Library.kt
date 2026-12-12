@@ -130,9 +130,9 @@ object Library {
     /** Takes a game off the list. Its file, its saves and its save states are left alone. */
     fun remove(id: String) {
         // A game received from another device is the app's own copy, which nothing else would ever use or delete.
-        val copy = game(id)?.takeIf { it.isCopy }?.let { Uri.parse(it.uri).path }
+        val game = game(id)
         change(data.copy(games = data.games.filter { it.id != id }, removed = data.removed + id))
-        copy?.let { Share.removed(File(it)) }
+        game?.let(Share::removed)
     }
 
     /** A game another device sent, kept in the app's own folder. */
