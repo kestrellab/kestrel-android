@@ -159,9 +159,10 @@ if [[ $core == armsx2 ]]; then
   dep https://github.com/webmproject/libwebp v1.6.0 libwebp . -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF \
     -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF \
     -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
-  # Picture and sound go out through libretro, so SDL has neither: on Android they would link OpenSL ES and GLES 1.
+  # Picture and sound go out through libretro: SDL has no audio (on Android it links OpenSL ES) and no OpenGL ES (it
+  # links GLES 1). Its video part stays, as SDL's Android glue needs it.
   dep https://github.com/libsdl-org/SDL release-3.2.26 sdl3 . -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_AUDIO=OFF \
-    -DSDL_VIDEO=OFF -DSDL_EXAMPLES=OFF
+    -DSDL_OPENGLES=OFF -DSDL_EXAMPLES=OFF
   dep https://github.com/freetype/freetype VER-2-14-1 freetype . -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON \
     -DFT_DISABLE_PNG=ON -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON
   dep https://github.com/sammycage/plutovg v1.3.2 plutovg . -DPLUTOVG_BUILD_EXAMPLES=OFF
