@@ -501,7 +501,11 @@ object SelfTest {
 
     /** Run-ahead may only be offered where going back a moment and playing on gives exactly the same game. */
     private suspend fun exact(game: Game) {
-        if (game.system in RunAhead.unsure) return say("${game.system.label} goes back exactly: ${withContext(Dispatchers.Default) { Native.exact(10) }}")
+        if (game.system in RunAhead.unsure) {
+            val same = withContext(Dispatchers.Default) { Native.exact(10) }
+            say("${game.system.label} goes back exactly: $same")
+            return
+        }
         if (game.system !in RunAhead.systems) return
         val same = withContext(Dispatchers.Default) { Native.exact(10) }
         check("${game.system.label} goes back exactly, for run-ahead", same == 1, same)
