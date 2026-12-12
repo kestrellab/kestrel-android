@@ -94,7 +94,7 @@ fun RoomBadge(modifier: Modifier) {
     if (status.phase == NetplayPhase.PLAYING && !fresh) return
     Column(modifier.glass(14.dp, 0.5f, lifted = false).padding(horizontal = 12.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Txt(line, 13f, lines = 1)
-        if (fresh) status.notice?.let { Txt(it, 12f, weight = 500, colour = Color.White.copy(alpha = 0.8f), lines = 2) }
+        if (fresh) status.notice?.takeIf { it !in line }?.let { Txt(it, 12f, weight = 500, colour = Color.White.copy(alpha = 0.8f), lines = 2) }
     }
 }
 

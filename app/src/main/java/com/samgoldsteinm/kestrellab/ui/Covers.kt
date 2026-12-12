@@ -108,7 +108,7 @@ fun CoversScreen(id: String) {
             }
         }
         Card("Other ways") {
-            LinkRow(if (Art.searching(id)) "Looking for its cover…" else "Choose the cover by itself", "The best match for the game's own name") { Art.lookAgain(game) }
+            LinkRow(if (Art.searching(id)) "Looking for its cover…" else "Choose one for me", "The best match for the game's own name") { Art.lookAgain(game) }
             LinkRow("A picture from this device") { own() }
         }
     }
