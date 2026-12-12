@@ -3,6 +3,7 @@
 - Book stacks: "Up next" sits lower, and the words no longer run into the covers.
 - Spines: the other games stay where they are while one closes and the next opens.
 - Covers keep their own colours: in Spines the words stand beside the cover, and Spotlight darkens only under them.
+- Spotlight and Spines: the card in the middle is a little narrower, so covers fill more of it.
 - Find covers: search online under any name, see what there is and pick one. It shows when it is looking.
 - A game keeps the cover it has until another is found.
 - SteamGridDB is asked for a cover when the box art collection has none.

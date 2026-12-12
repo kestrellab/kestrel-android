@@ -192,8 +192,10 @@ private fun SpotlightRow(games: List<Game>, position: () -> Float, current: Int,
         val h = space.maxHeight.toFloat()
         val gap = 26.dp.toPx()
         val tall = h - 16.dp.toPx()
-        val cw = min((w * 0.5f).coerceIn(min(340.dp.toPx(), w), 620.dp.toPx() * scale), tall * WIDE)
-        val ch = cw / WIDE
+        // As tall as wide art would be, but narrower, so a cover fills more of it. A phone's keeps the width its words need.
+        val full = min((w * 0.5f).coerceIn(min(340.dp.toPx(), w), 620.dp.toPx() * scale), tall * WIDE)
+        val ch = full / WIDE
+        val cw = max(ch * 1.85f, min(full, 400.dp.toPx()))
         val placed = cards.map { it.measure(Constraints.fixed(cw.roundToInt(), ch.roundToInt())) }
         layout(space.maxWidth, space.maxHeight) {
             val at = position()
@@ -358,12 +360,12 @@ fun shelf(count: Int, at: Float, spine: Float, gap: Float, open: Float, room: Fl
 }
 
 /** The open book's size, and its cover's: the cover stands whole at the left, the words beside it. */
-private class OpenBook(val size: IntSize, shape: Float?, gap: Float) {
+private class OpenBook(val size: IntSize, shape: Float?, gap: Float, buttons: Float) {
     /** Nothing for a game without a cover, whose pattern fills the book. */
     val cover = if (shape == null) 0f else min(size.width.toFloat(), size.height * shape)
     /** What the closed book shows the middle of. */
     val middle = if (shape == null) size.width / 2f else cover / 2
-    val words = (size.width - cover - gap).coerceIn(size.width * 0.5f, size.width * 0.66f)
+    val words = (size.width - cover - gap).coerceIn(min(buttons, size.width * 0.6f), size.width * 0.66f)
 }
 
 /** A picture always as large as the open book, seen through a book as wide as it is now: opening it uncovers more. */
@@ -395,7 +397,8 @@ private fun Spines(games: List<Game>, position: () -> Float, current: Int, scale
             key(game.id) {
                 val shape = Art.cover(game, 900)?.let { it.width.toFloat() / it.height }
                 val space = with(LocalDensity.current) { 18.dp.toPx() }
-                val book = { OpenBook(opened, shape, space) }
+                val buttons = with(LocalDensity.current) { 220.dp.toPx() }
+                val book = { OpenBook(opened, shape, space, buttons) }
                 Box(Modifier.glow(Color.Black.copy(alpha = 0.5f), 16.dp, 12.dp, 8.dp).clip(RoundedCornerShape(16.dp))) {
                     DeckArt(game, 16.dp, Modifier.fillMaxSize().card(index, current, game, open, select),
                         inside = Modifier.uncovered(book), left = true) { (1 - openness(index)) * 0.35f }
@@ -422,7 +425,7 @@ private fun Spines(games: List<Game>, position: () -> Float, current: Int, scale
         val at = position()
         val spine = 44 * dp
         val gap = 8 * dp
-        val wide = min(space.maxWidth * 0.56f, 520 * dp)
+        val wide = min(space.maxWidth * 0.54f, 470 * dp)
         val h = space.maxHeight - 10 * density
         val side = 20 * density
         IntSize(wide.roundToInt(), h.roundToInt()).let { if (opened != it) opened = it }
