@@ -118,6 +118,8 @@ class SessionTest {
     private fun host(lobby: TestLobby, name: String = "Host", attach: Boolean = true) = NetplaySession.host(game, name, lobby.address).also {
         closing += it::leave
         if (attach) it.attach(options, 240.0)
+        // Whoever is first in a room is its host.
+        if (attach) wait("the room is open") { it.status.value.phase == NetplayPhase.WAITING }
     }
 
     private fun join(lobby: TestLobby, name: String) = NetplaySession.join(" abc234 ", name, lobby.address).also { closing += it::leave }
