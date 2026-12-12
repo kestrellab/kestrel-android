@@ -84,7 +84,16 @@ object Discs {
         }
     }
 
-    private fun forFolder(folder: String): Kind? {
+    /** Which console a disc is for as far as its ending and its folder say, for one that would have to be downloaded to look inside. */
+    fun byName(extension: String, folder: String): Kind = when (extension) {
+        "cdi" -> Plays(GameSystem.Dreamcast)
+        "wbfs", "wad" -> Plays(GameSystem.Wii)
+        "cso", "pbp" -> forFolder(folder) ?: Plays(GameSystem.Psp)
+        "dol" -> forFolder(folder) ?: Plays(GameSystem.GameCube)
+        else -> forFolder(folder) ?: Unclear
+    }
+
+    fun forFolder(folder: String): Kind? {
         val plain = folder.lowercase().filter { it.isLetterOrDigit() }
         return when {
             listOf("playstation2", "ps2", "segacd", "megacd", "wiiu", "3do", "pcengine", "turbografx").any { it in plain } -> Later

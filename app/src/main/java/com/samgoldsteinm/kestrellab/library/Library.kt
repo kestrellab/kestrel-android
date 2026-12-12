@@ -19,7 +19,9 @@ import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -74,6 +76,10 @@ data class LibraryData(
     val folders: List<String> = emptyList(),
     /** Games the player took out, so a later look through the folder doesn't bring them back. */
     val removed: Set<String> = emptySet(),
+    /** What cloud folders are called: their addresses are only codes. */
+    val folderNames: Map<String, String> = emptyMap(),
+    /** Cloud files already downloaded to see what they are, so it isn't done again each time the app opens. */
+    val opened: Set<String> = emptySet(),
 )
 
 enum class LibrarySort(val label: String) {
@@ -167,7 +173,7 @@ object Library {
         }
     }
 
-    fun folderName(folder: String): String = runCatching {
+    fun folderName(folder: String): String = if (isCloud(Uri.parse(folder))) data.folderNames[folder] ?: "Cloud folder" else runCatching {
         DocumentsContract.getTreeDocumentId(Uri.parse(folder)).substringAfter(':').ifEmpty { "Internal storage" }
     }.getOrDefault(folder)
 
@@ -199,8 +205,35 @@ object Library {
 
     // ---- Adding games ---------------------------------------------------------------------------------------------
 
-    private class Found(val uri: Uri, val name: String, val size: Long)
-    private class Tally { var later = 0; var unreadable = 0; var unclear = 0; var zipped = 0 }
+    /** `folders` are the ones it is in, from the one the player chose. A `cloud` file would have to be downloaded to look inside. */
+    private class Found(val uri: Uri, val name: String, val size: Long, val folders: List<String> = emptyList(), val cloud: Boolean = false)
+
+    private class Tally {
+        var later = 0; var unreadable = 0; var unclear = 0; var zipped = 0
+        /** In the cloud, and too big to download only to see what it is. */
+        var big = 0
+        /** In the cloud, where a disc's other files can't be found by name. */
+        var parts = 0
+        /** Cloud files that were downloaded to look inside. */
+        val opened = mutableSetOf<String>()
+
+        fun add(other: Tally) {
+            later += other.later; unreadable += other.unreadable; unclear += other.unclear; zipped += other.zipped
+            big += other.big; parts += other.parts; opened += other.opened
+        }
+    }
+
+    /** Whether files here come over the internet. Android's own providers, and this app's, are on the device. */
+    private fun isCloud(uri: Uri): Boolean {
+        val from = uri.authority.orEmpty()
+        return from !in setOf("com.android.externalstorage.documents", "com.android.providers.downloads.documents", "com.android.providers.media.documents") &&
+            from != KestrelApp.context.packageName + ".test"
+    }
+
+    private fun nameOf(tree: Uri): String? = runCatching {
+        KestrelApp.context.contentResolver.query(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)),
+            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()?.takeIf { it.isNotBlank() }
 
     fun addFolder(tree: Uri) {
         KestrelApp.scope.launch {
@@ -249,9 +282,11 @@ object Library {
             if (!quiet) progress = "Looking for games"
             withContext(Dispatchers.IO) { trees.flatMap { tree -> runCatching { walk(tree) }.getOrDefault(emptyList()) } }
         }
+        val names = withContext(Dispatchers.IO) { trees.filter(::isCloud).mapNotNull { tree -> nameOf(tree)?.let { tree.toString() to it } } }.toMap()
+        if (names.any { data.folderNames[it.key] != it.value }) change(data.copy(folderNames = data.folderNames + names))
         val (manuals, rest) = found.partition { Manuals.isManual(it.name) }
         Manuals.found(trees.map { it.toString() }, manuals.map { Manual(it.uri.toString(), it.name, it.size) })
-        take(rest, Tally(), quiet, restoring)
+        take(rest, Tally(), quiet, restoring, trees.map { it.toString() })
     }
 
     /** Every file under a folder, with its name and size, without opening any. */
@@ -260,17 +295,19 @@ object Library {
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE)
         val files = mutableListOf<Found>()
-        val waiting = ArrayDeque(listOf(DocumentsContract.getTreeDocumentId(tree)))
+        val cloud = isCloud(tree)
+        val top = DocumentsContract.getTreeDocumentId(tree)
+        val waiting = ArrayDeque(listOf(top to listOfNotNull(if (cloud) nameOf(tree) else top.substringAfterLast('/').substringAfterLast(':'))))
         while (waiting.isNotEmpty()) {
-            val folder = waiting.removeFirst()
+            val (folder, path) = waiting.removeFirst()
             runCatching {
                 resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder), columns, null, null, null)?.use {
                     while (it.moveToNext()) {
                         val id = it.getString(0)
                         val name = it.getString(1) ?: continue
                         if (name.startsWith(".")) continue
-                        if (it.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) waiting.add(id)
-                        else files += Found(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, if (it.isNull(3)) 0 else it.getLong(3))
+                        if (it.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) waiting.add(id to path + name)
+                        else files += Found(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, if (it.isNull(3)) 0 else it.getLong(3), path, cloud)
                     }
                 }
             }
@@ -278,27 +315,66 @@ object Library {
         return files
     }
 
-    /** Adds the games among these files. One at a time is recognised, so a big folder shows how far it has got. */
-    private suspend fun take(files: List<Found>, tally: Tally, quiet: Boolean, restoring: Boolean) {
-        val known = data.games.mapTo(mutableSetOf()) { it.id }
+    /**
+     * Adds the games among these files, a few files at a time, showing the games as they are found. Files already known
+     * aren't opened again. `trees` are the folders being looked through: one the player removes meanwhile adds nothing more.
+     */
+    private suspend fun take(files: List<Found>, tally: Tally, quiet: Boolean, restoring: Boolean, trees: List<String> = emptyList()) {
+        val here = data.games.mapTo(mutableSetOf()) { it.uri }
         val skip = if (restoring) emptySet() else data.removed
-        val added = withContext(Dispatchers.IO) {
-            val fresh = mutableListOf<Game>()
-            files.forEachIndexed { index, found ->
-                if (!quiet && index % 25 == 0) {
-                    val text = "Looking through ${files.size} files: ${fresh.size} new games"
-                    withContext(Dispatchers.Main) { progress = text }
-                }
-                runCatching { recognise(found, tally) }.onFailure { tally.unreadable++ }.getOrDefault(emptyList())
-                    .filterTo(fresh) { it.id !in known && it.id !in skip && known.add(it.id) }
+        val opened = if (restoring) emptySet() else data.opened
+        // Opening a file on the device is quick, so a zip there is looked at again: it may have a new game in it.
+        val rest = files.filter { found ->
+            val uri = found.uri.toString()
+            !(uri in here && (found.cloud || !found.name.endsWith(".zip", true))) && !(found.cloud && markOf(found) in opened) && idOf("$uri|") !in skip
+        }
+        val added = mutableListOf<Game>()
+        val ready = mutableListOf<Game>()
+        val turn = Mutex()
+        val next = AtomicInteger()
+        var done = 0
+        var told = 0L
+
+        // On the main thread, like every other change to the library.
+        suspend fun keep() = withContext(Dispatchers.Main) {
+            val batch = turn.withLock { ready.toList().also { ready.clear() } }
+            val known = data.games.mapTo(mutableSetOf()) { it.id }
+            val fresh = batch.filter { game -> (trees.isEmpty() || data.folders.any { game.uri.startsWith(it) }) && game.id !in skip && known.add(game.id) }
+            if (fresh.isNotEmpty()) {
+                added += fresh
+                val ids = fresh.mapTo(mutableSetOf()) { it.id }
+                change(data.copy(games = data.games + fresh, removed = data.removed - ids))
             }
-            fresh
         }
-        if (added.isNotEmpty()) {
-            val ids = added.mapTo(mutableSetOf()) { it.id }
-            change(data.copy(games = data.games + added, removed = data.removed - ids))
-            Manuals.gamesAdded(added)
+
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                repeat(minOf(4, rest.size)) {
+                    launch {
+                        while (true) {
+                            val found = rest.getOrNull(next.getAndIncrement()) ?: break
+                            if (trees.isNotEmpty() && trees.none { it in data.folders }) break
+                            val own = Tally()
+                            val games = runCatching { recognise(found, own) }.onFailure { own.unreadable++ }.getOrDefault(emptyList())
+                            val due = turn.withLock {
+                                tally.add(own)
+                                ready += games
+                                done++
+                                val now = System.currentTimeMillis()
+                                (now - told > 1000).also { if (it) told = now }
+                            }
+                            if (due) {
+                                keep()
+                                if (!quiet) withContext(Dispatchers.Main) { progress = "Looked at $done of ${rest.size} files: ${added.size} new ${if (added.size == 1) "game" else "games"}" }
+                            }
+                        }
+                    }
+                }
+            }
         }
+        keep()
+        if (tally.opened.isNotEmpty()) change(data.copy(opened = data.opened + tally.opened))
+        if (added.isNotEmpty()) Manuals.gamesAdded(added)
         progress = null
         if (quiet && added.isEmpty()) return
         val lines = mutableListOf(when (added.size) {
@@ -310,9 +386,17 @@ object Library {
         if (!quiet && tally.unclear > 0) lines += "${tally.unclear} ${if (tally.unclear == 1) "disc doesn't" else "discs don't"} say which console " +
             "${if (tally.unclear == 1) "it is" else "they are"} for: keep them in a folder named for it, such as PlayStation or Saturn."
         if (!quiet && tally.zipped > 0) lines += "${tally.zipped} ${if (tally.zipped == 1) "disc is" else "discs are"} in a zip: take ${if (tally.zipped == 1) "it" else "them"} out to play."
+        if (!quiet && tally.parts > 0) lines += "${tally.parts} ${if (tally.parts == 1) "disc is" else "discs are"} made of several files, which only work from a folder on this device."
+        if (!quiet && tally.big > 0) lines += "${tally.big} big ${if (tally.big == 1) "zip is" else "zips are"} in the cloud: copy ${if (tally.big == 1) "it" else "them"} to this device to add ${if (tally.big == 1) "it" else "them"}."
         if (!quiet && tally.unreadable > 0) lines += "${tally.unreadable} couldn't be read."
         App.notice = lines.joinToString(" ")
     }
+
+    private const val CLOUD_ZIP = 64L shl 20
+    private const val CLOUD_CARTRIDGE = 16L shl 20
+
+    /** A file as it is now: moved, renamed or changed, it is looked at again. */
+    private fun markOf(found: Found) = idOf("${found.uri}|${found.size}|${found.name}|${found.folders}")
 
     private fun recognise(found: Found, tally: Tally): List<Game> {
         val extension = found.name.substringAfterLast('.', "").lowercase()
@@ -322,9 +406,13 @@ object Library {
             return emptyList()
         }
         // The folder it is in, from the path Android gives a document.
-        val folder = found.uri.lastPathSegment.orEmpty().substringBeforeLast('/', "").substringAfterLast('/').substringAfterLast(':')
+        // In the cloud that says nothing, and the folders' names have to do more: the nearest one that names a console.
+        val folder = if (found.cloud) found.folders.lastOrNull { GameSystem.forFolder(it) != null || Discs.forFolder(it) != null }.orEmpty()
+            else found.uri.lastPathSegment.orEmpty().substringBeforeLast('/', "").substringAfterLast('/').substringAfterLast(':')
         if (extension == "zip") {
+            if (found.cloud && found.size > CLOUD_ZIP) { tally.big++; return emptyList() }
             val inside = zipEntries(found.uri)
+            if (found.cloud) tally.opened += markOf(found)
             val games = inside.mapNotNull { (name, size) ->
                 val short = name.substringAfterLast('/')
                 val system = consoleOf(short, folder) { open(found.uri, name) } ?: return@mapNotNull null
@@ -336,13 +424,17 @@ object Library {
         }
         // A Dreamcast disc's tracks can be .iso files; the .gdi beside them is the game.
         if (extension == "iso" && Regex("""track\s*\d+\.iso""", RegexOption.IGNORE_CASE).matches(found.name)) return emptyList()
-        if (extension in Discs.extensions) return when (val kind = Discs.identify(found.uri, found.name, folder)) {
+        if (found.cloud && (extension == "cue" || extension == "gdi")) { tally.parts++; return emptyList() }
+        if (extension in Discs.extensions) return when (val kind = if (found.cloud) Discs.byName(extension, folder) else Discs.identify(found.uri, found.name, folder)) {
             is Discs.Plays -> listOf(make(found, null, found.name, kind.system, found.size))
             Discs.Later -> { tally.later++; emptyList() }
             Discs.Unclear -> { tally.unclear++; emptyList() }
             Discs.NotAGame -> emptyList()
         }
+        // Far bigger than any Genesis cartridge, so a disc's track.
+        if (found.cloud && (extension == "bin" || extension == "md") && found.size > CLOUD_CARTRIDGE) return emptyList()
         val system = consoleOf(found.name, folder) { open(found.uri, null) }
+        if (found.cloud && (extension == "bin" || extension == "md")) tally.opened += markOf(found)
         if (system == null) {
             if (extension in GameSystem.comingLater) tally.later++
             return emptyList()

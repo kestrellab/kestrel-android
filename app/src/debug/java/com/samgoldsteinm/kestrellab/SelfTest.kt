@@ -166,6 +166,12 @@ object SelfTest {
         val untried = setOf(GameSystem.NeoGeo, GameSystem.GameAndWatch)
         check("every console is recognised", Library.systems.toSet() == GameSystem.entries.toSet() - untried, GameSystem.entries.toSet() - untried - Library.systems.toSet())
         check("a text file and a disc track are not taken for games", Library.games.none { it.title == "notes" || it.title == "track" })
+        TestFolder.opened.clear()
+        Library.rescan()
+        delay(500)
+        wait(60) { Library.progress == null }
+        check("games already here aren't opened again", TestFolder.opened.none { name -> Library.games.any { it.entry == null && it.fileName == name } }, TestFolder.opened.toList())
+        cloud()
         Library.games.take(9).forEach { Library.markPlayed(it.id); delay(5) }
         val known = Library.games.first { it.title == "Micro Mages" }
         // Covers are looked up as they come into view: the last game played is the first on the screen.
@@ -787,6 +793,29 @@ object SelfTest {
         Prefs.onlineCovers = online
     }
 
+    /** The same folder as if it were in the cloud, where a file is only opened when its name doesn't say enough. */
+    private suspend fun cloud() {
+        val before = Library.games.size
+        val tree = DocumentsContract.buildTreeDocumentUri("${KestrelApp.context.packageName}.testcloud", "root")
+        fun theirs() = Library.games.count { it.uri.startsWith(tree.toString()) }
+        TestFolder.opened.clear()
+        Library.addFolder(tree)
+        delay(1500)
+        wait(60) { Library.progress == null }
+        check("a cloud folder's games are found", theirs() > 20, theirs())
+        check("only files whose names don't say enough are downloaded",
+            TestFolder.opened.all { it.substringAfterLast('.') in setOf("zip", "md", "bin") || SystemFiles.named(it) != null }, TestFolder.opened.toList())
+        check("a cloud folder has its name", Library.folderName(tree.toString()) == "selftest", Library.folderName(tree.toString()))
+        TestFolder.opened.clear()
+        Library.rescan()
+        delay(1500)
+        wait(60) { Library.progress == null }
+        val again = TestFolder.opened.toList()
+        check("nothing in it is downloaded twice", again.count { it.endsWith(".zip") } <= 1 && "notes.md" !in again.drop(again.indexOf("notes.md") + 1), again)
+        Library.removeFolder(tree.toString())
+        check("taking the cloud folder out leaves the rest", Library.games.size == before, "${Library.games.size} of $before")
+    }
+
     /** Back to before a button turned the screen red. */
     private suspend fun rewind(game: Game) {
         Session.play(game, fresh = true)
@@ -961,8 +990,12 @@ object SelfTest {
     }
 }
 
-class TestFolder : DocumentsProvider() {
+class TestCloud : TestFolder()
+
+open class TestFolder : DocumentsProvider() {
     companion object {
+        /** The names of the files opened, to see that none is without need. */
+        val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
         private val root get() = File(KestrelApp.context.filesDir, "selftest")
         private val names = listOf("Amber Circuit", "Bright Harbor", "Copper Wings", "Distant Orchard", "Ember Trail", "Falling Lanterns",
             "Glass Canyon", "Hollow Tide", "Iron Meadow", "Juniper Gate", "Kite Season", "Lantern Keep", "Moss & Stone", "Night Ferry",
@@ -1022,6 +1055,8 @@ class TestFolder : DocumentsProvider() {
         }
 
     override fun isChildDocument(parent: String, id: String) = parent == "root" || id.startsWith("$parent/")
-    override fun openDocument(id: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(file(id), ParcelFileDescriptor.MODE_READ_ONLY)
+    override fun openDocument(id: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
+        opened += id.substringAfterLast('/')
+        return ParcelFileDescriptor.open(file(id), ParcelFileDescriptor.MODE_READ_ONLY)
+    }
 }
