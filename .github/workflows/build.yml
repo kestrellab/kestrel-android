@@ -138,3 +138,44 @@ jobs:
         with:
           name: shots
           path: shots/
+
+  # Every build that passes its tests can be downloaded without signing in. The file has the same name each time, so
+  # releases/latest/download/KestrelLab.apk is always the newest one.
+  release:
+    name: release
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: KestrelLab
+          path: out
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "out/KestrelLab-$BUILD.apk"
+          # A slower, older build never takes the place of a newer one.
+          last=$(gh release list --limit 30 --json tagName --jq '[.[].tagName | capture("build(?<n>[0-9]+)$").n | tonumber] | max // 0')
+          if [ "$BUILD" -le "$last" ]; then echo "Build $last is out already"; exit 0; fi
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          mv "out/KestrelLab-$BUILD.apk" out/KestrelLab.apk
+          {
+            echo "Kestrel Lab $version, build $BUILD, for 64-bit ARM phones and tablets with Android 10 or newer."
+            echo
+            echo "Download **KestrelLab.apk** below and open it. If Android asks, allow your browser to install apps. It updates the version you have and keeps your games and saves."
+            echo
+            echo "No games, BIOS, firmware or keys are included: add your own."
+            echo
+            echo "## What's new"
+            echo
+            cat docs/whats-new.md
+          } > notes.md
+          gh release create "v$version-build$BUILD" out/KestrelLab.apk --title "Kestrel Lab $version (build $BUILD)" \
+            --notes-file notes.md --target "$GITHUB_SHA" --latest

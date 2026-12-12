@@ -1,0 +1,6 @@
+- Cinema on a tablet: larger game boxes, title and buttons.
+- Cinema's background: covers are enlarged with care and sharpened instead of only stretched.
+- A soft glow around the console tiles and the bar at the top, and around every side of the game tiles.
+- Play time adds up across your devices when you share with an iPhone.
+- A note when a VPN is on, because it can slow sharing down a lot.
+- Clearer names for the files waiting to be added or sent.
