@@ -124,7 +124,7 @@ fun GamePage(id: String) {
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Fact(Icons.Outlined.Schedule, game.lastPlayedAt?.let { "Played ${ago(it).lowercase()}" } ?: "Not played yet")
-                if (game.playSeconds >= 60) Fact(Icons.Outlined.HourglassEmpty, (game.playSeconds / 60).let { if (it >= 60) "${it / 60}h ${it % 60}m played" else "${it}m played" })
+                if (game.totalSeconds >= 60) Fact(Icons.Outlined.HourglassEmpty, (game.totalSeconds / 60).let { if (it >= 60) "${it / 60}h ${it % 60}m played" else "${it}m played" })
                 Fact(Icons.Outlined.Save, when (saves.size) { 0 -> "No saves"; 1 -> "1 save"; else -> "${saves.size} saves" })
                 Fact(Icons.Outlined.Storage, Formatter.formatShortFileSize(context, game.size))
                 if (game.addedAt > 0) Fact(Icons.Outlined.CalendarToday, "Added " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(game.addedAt))

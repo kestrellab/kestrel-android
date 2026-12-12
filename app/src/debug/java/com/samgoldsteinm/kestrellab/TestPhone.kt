@@ -181,6 +181,15 @@ object TestPhone {
     fun olderJoins() = check(put(OLDER_LIST, JSONObject(mapOf("format" to 2, "generation" to 1, "writer" to OLDER, "games" to JSONObject(), "saves" to JSONObject())).toString().toByteArray()) == 200)
     fun olderLeaves() = check(send("DELETE", "/file?name=" + encode(OLDER_LIST)).first == 200)
 
+    /** What the phone has counted for a game, and what this device says it has. */
+    private const val PLAYS = "7C1D2E3F-4A5B-4C6D-8E7F-9A0B1C2D3E4F"
+    fun plays(key: String, seconds: Int) = check(put("Devices/Test iPhone [$ID]/play-$PLAYS.json", JSONObject(mapOf("format" to 1, "device" to PLAYS,
+        "games" to JSONObject(mapOf(key to JSONObject(mapOf("lastPlayed" to 787_000_000.25, "seconds" to seconds)))))).toString().toByteArray()) == 200)
+    fun playsBadly() = check(put("Devices/Test iPhone [$ID]/play-$OLDER.json", "{\"format\":1".toByteArray()) == 200)
+    fun played(key: String): Double? = away {
+        names().filter { "/play-" in it && ID !in it }.map { JSONObject(get(it).decodeToString()) }.singleOrNull()?.getJSONObject("games")?.optJSONObject(key)?.getDouble("seconds")
+    }
+
     /** One of the other device's small files, if the list says it goes with it. */
     private fun small(name: String): JSONObject? {
         val number = lists().firstOrNull()?.optJSONObject("onRequest")?.optInt(name, 0)?.takeIf { it > 0 } ?: return null

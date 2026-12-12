@@ -178,7 +178,7 @@ fun facts(game: Game): String {
     val parts = mutableListOf(game.lastPlayedAt?.let {
         ago(it).replaceFirstChar(Char::uppercase)
     } ?: "Not played yet")
-    val hours = game.playSeconds / 3600
+    val hours = game.totalSeconds / 3600
     if (hours >= 1) parts += "$hours h"
     return parts.joinToString("  ·  ")
 }

@@ -52,11 +52,15 @@ data class Game(
     val size: Long = 0,
     val addedAt: Long = 0,
     val lastPlayedAt: Long? = null,
+    /** Counted on this device. */
     val playSeconds: Long = 0,
+    /** Counted on the player's other devices, as they last said. */
+    val otherSeconds: Long = 0,
     val favorite: Boolean = false,
 ) {
     /** The name the collections know it by: the file's, without its ending. */
     val originalName: String get() = fileName.substringBeforeLast('.')
+    val totalSeconds: Long get() = playSeconds + otherSeconds
     /** Received from another device: the app's own copy, not the player's file. */
     val isCopy: Boolean get() = uri.startsWith("file:")
     val extension: String get() = fileName.substringAfterLast('.', "").lowercase()
@@ -127,6 +131,15 @@ object Library {
     fun markPlayed(id: String) = update(id) { it.copy(lastPlayedAt = System.currentTimeMillis()) }
     fun addPlayTime(id: String, seconds: Long) = update(id) { it.copy(playSeconds = it.playSeconds + seconds) }
 
+    /** What every device's play time comes to, by game. A device's own count never goes down. */
+    fun played(all: Map<String, Triple<Long, Long, Long?>>) {
+        val next = data.games.map { game ->
+            val (own, others, last) = all[game.id] ?: return@map game
+            game.copy(playSeconds = maxOf(game.playSeconds, own), otherSeconds = others, lastPlayedAt = listOfNotNull(game.lastPlayedAt, last).maxOrNull())
+        }
+        if (next != data.games) change(data.copy(games = next))
+    }
+
     /** Takes a game off the list. Its file, its saves and its save states are left alone. */
     fun remove(id: String) {
         // A game received from another device is the app's own copy, which nothing else would ever use or delete.
@@ -175,7 +188,7 @@ object Library {
             LibrarySort.Title -> byTitle
             LibrarySort.Recent -> compareByDescending<Game> { it.lastPlayedAt ?: 0L }.then(byTitle)
             LibrarySort.Added -> compareByDescending<Game> { it.addedAt }.then(byTitle)
-            LibrarySort.Played -> compareByDescending<Game> { it.playSeconds }.then(byTitle)
+            LibrarySort.Played -> compareByDescending<Game> { it.totalSeconds }.then(byTitle)
             LibrarySort.Console -> compareBy<Game> { it.system.ordinal }.then(byTitle)
         })
     }

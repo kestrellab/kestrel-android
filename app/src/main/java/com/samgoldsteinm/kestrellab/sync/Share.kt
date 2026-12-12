@@ -112,6 +112,8 @@ object Share {
     private data class Memory(
         val on: Boolean = false,
         val id: String = UUID.randomUUID().toString().uppercase(),
+        /** What its play time goes by. Kept when everything else is forgotten, or the same time would count twice. */
+        val play: String = UUID.randomUUID().toString().uppercase(),
         val phones: List<Phone> = emptyList(),
         val sending: Set<String> = emptySet(),
         /** System files chosen to be sent. */
@@ -345,7 +347,7 @@ object Share {
         KestrelApp.scope.launch {
             one.withLock {
                 withContext(Dispatchers.IO) { root.deleteRecursively(); root.mkdirs() }
-                remember { Memory(on = it.on, prints = it.prints, files = it.files, kept = it.kept, automatic = it.automatic, met = it.met) }
+                remember { Memory(on = it.on, play = it.play, prints = it.prints, files = it.files, kept = it.kept, automatic = it.automatic, met = it.met) }
                 offers = emptyList()
                 picked = emptySet()
                 conflicts = emptyList()
@@ -653,6 +655,7 @@ object Share {
         val lists = others.associate { it.catalog.writer to it.catalog.generation }
         if (lists != memory.lists) remember { it.copy(lists = lists) }
         val before = own.json()
+        val plays = folder.files.filter(PlayTimes::isOne).sorted().mapNotNull { path -> runCatching { PlayTimes.read(path, File(root, path).readText()) }.getOrNull() }
 
         // What wasn't chosen to be sent waits here until another device asks for it, unless one of the devices can't ask. A phone that is paired
         // and hasn't synced yet may be one of those.
@@ -976,6 +979,35 @@ object Share {
         val used = named + (others.map { it.catalog } + own).flatMap { it.system.values + it.games.values.flatMap { game -> game.files.values } }.map { it.hash }
         systemBefore.values.filter { it.hash !in used }
             .forEach { blob -> folder.files.filter { it.startsWith("BIOS/") && blob.hash in it }.forEach { if (!File(root, it).delete()) unlink(it) } }
+
+        // Play time. Games that aren't here any more keep theirs, for when they come back.
+        runCatching {
+            val mine = plays.filter { it.device == memory.play }
+            val counted = mutableMapOf<String, Played>()
+            fun add(key: String, seconds: Double, last: Double?) {
+                val so = counted[key]
+                val latest = listOfNotNull(so?.last, last).maxOrNull()
+                if (seconds > 0 || latest != null) counted[key] = Played(maxOf(so?.seconds ?: 0.0, seconds), latest)
+            }
+            mine.forEach { file -> file.games.forEach { (key, played) -> add(key, played.seconds, played.last) } }
+            val now = here.mapNotNull { (key, game) -> Library.game(game.id)?.let { key to it } }
+            for ((key, game) in now) add(key, game.playSeconds.toDouble(), game.lastPlayedAt?.let(Revision::dateOf))
+            val file = PlayTimes(memory.play, counted)
+            if (counted.isNotEmpty() && (moved || mine.singleOrNull()?.games != file.games)) {
+                // The id has to outlast the app before anything goes by it.
+                remember { it }
+                write(file.name, file.json())
+            }
+            val rest = plays.filter { it.device != memory.play }.distinctBy { it.device }
+            if (rest.isNotEmpty()) {
+                val all = now.associate { (key, game) ->
+                    val there = rest.mapNotNull { it.games[key] }
+                    game.id to Triple(counted[key]?.seconds?.toLong() ?: 0L, there.sumOf { it.seconds }.toLong(),
+                        (there.mapNotNull { it.last } + listOfNotNull(counted[key]?.last)).maxOrNull()?.let(PlayTimes::time))
+                }
+                withContext(Dispatchers.Main) { Library.played(all) }
+            }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.w(TAG, "play time", it) }
 
         offers = choose
         picked = picked.intersect(choose.filter { !it.here && it.key !in memory.wants }.map { it.key }.toSet())

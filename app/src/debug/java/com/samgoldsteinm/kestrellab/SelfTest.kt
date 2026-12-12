@@ -250,8 +250,13 @@ object SelfTest {
         val both = free.first { it.system == GameSystem.MasterSystem }
         val shared = TestPhone.Has(both.title, both.system.id, both.fileName, Library.read(both))
         val first = ByteArray(8192) { (it * 13).toByte() }
+        Library.addPlayTime(both.id, 90)
+        val own = Library.game(both.id)!!.playSeconds
+        phone { TestPhone.plays(shared.key, 7200); TestPhone.playsBadly() }
         phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(shared to first), turn = 1) }
         check("a save comes without its game being sent", wait(20) { saveOf(both).exists() && saveOf(both).readBytes().contentEquals(first) } && !TestPhone.stored(shared.program), Share.problem)
+        check("play time adds up", wait(20) { Library.game(both.id)?.let { it.playSeconds == own && it.otherSeconds == 7200L && it.lastPlayedAt != null } == true }, Library.game(both.id)?.totalSeconds)
+        check("and only this device's own is told", wait(20) { TestPhone.played(shared.key) == own.toDouble() }, TestPhone.played(shared.key))
         val second = ByteArray(8192) { (it * 17).toByte() }
         saveOf(both).writeBytes(second)
         Share.sync()

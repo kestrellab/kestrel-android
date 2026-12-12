@@ -92,7 +92,7 @@ Today a device uploads everything it syncs before the others can see any of it. 
 
 - Windows: rules 0 to 11 from build 376, by its chat's account. Not run against a real iPhone or Android.
 - iPhone: rules 0 to 9 from build 318, by its chat's account. Not run on a device. `sends` (rule 10) is not there yet.
-- Android: rules 0 to 11 are written on `more-consoles`; rules 0 to 9 passed the self-test in build 20.
+- Android: rules 0 to 11 from build 31. Tested against a stand-in iPhone, not a real one.
 - A device that is paired and has no catalog yet: Android uploads what was chosen until its first list arrives. The iPhone
   does that only while no other device has a catalog; otherwise it holds files back, and uploads them on the next sync if
   that list comes without the field. Both fit rule 1.
