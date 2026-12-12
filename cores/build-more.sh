@@ -87,7 +87,7 @@ if [[ $core == flycast ]]; then
   git -C "$src" submodule update -q --init --recursive --depth 1 -- core/deps/libchdr core/deps/asio core/deps/libjuice \
     core/deps/tinygettext core/deps/xbyak core/deps/vixl core/deps/rcheevos 2>/dev/null \
     || git -C "$src" submodule update -q --init --recursive --depth 1
-else
+elif [[ $core != mupen64plus_next ]]; then # its tree already holds what it builds, and one submodule has no address
   git -C "$src" submodule update -q --init --recursive --depth 1 2>/dev/null || git -C "$src" submodule update -q --init --recursive
 fi
 for patch in "$root"/cores/patches/"$core"-*.patch; do
@@ -118,7 +118,7 @@ case "$build" in
       -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$api -DANDROID_STL=c++_static \
       -DCMAKE_SHARED_LINKER_FLAGS="$link" -DCMAKE_MODULE_LINKER_FLAGS="$link" ${args[@]+"${args[@]}"}
     cmake --build "$work" --target "${target:-${core}_libretro}" -j "$jobs"
-    built=$(find "$work" "$src/build" -name '*libretro*.so' 2>/dev/null | head -1) ;;
+    built=$(find "$work" "$src" -name '*libretro*.so' | head -1) ;;
 esac
 [[ -n "$built" ]] || { echo "error: no library was built for $core" >&2; exit 1; }
 library="$out/lib${core}_libretro.so"

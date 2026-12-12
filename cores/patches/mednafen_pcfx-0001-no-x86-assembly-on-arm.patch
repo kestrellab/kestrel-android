@@ -1,0 +1,15 @@
+diff --git a/Makefile.common b/Makefile.common
+index 3374560..59028c3 100644
+--- a/Makefile.common
++++ b/Makefile.common
+@@ -52,8 +52,10 @@ ifeq ($(NEED_DEINTERLACER), 1)
+ endif
+ 
+ ifeq ($(IS_X86), 1)
++ifeq ($(filter arm64 aarch64,$(ARCH)),)
+ FLAGS += -DARCH_X86
+ endif
++endif
+ 
+ ifeq ($(NEED_BPP), 8)
+ FLAGS += -DWANT_8BPP
