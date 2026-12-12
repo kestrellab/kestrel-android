@@ -164,13 +164,25 @@ object SelfTest {
             shot("02-home-${deck.name}")
         }
         // The row as a wheel: a gentle swipe, then a fast one, then back.
-        for (deck in listOf(DeckStyle.Spotlight, DeckStyle.Stacks, DeckStyle.Spines)) {
+        for (deck in DeckStyle.entries) {
             Prefs.deck = deck; delay(2500)
+            fun at() = com.samgoldsteinm.kestrellab.ui.HomeState.open?.position?.value ?: -1f
+            val start = at()
             flick(-0.15f, 14); shot("02-wheel-${deck.name}-gentle")
+            val gentle = at()
+            check("${deck.label}: a gentle swipe moves one game", gentle == start + 1, "$start to $gentle")
             flick(-0.5f, 8); shot("02-wheel-${deck.name}-fast")
-            flick(0.6f, 8); shot("02-wheel-${deck.name}-back")
+            val fast = at()
+            check("${deck.label}: a fast swipe runs past several", fast >= gentle + 2, "$gentle to $fast")
+            flick(0.6f, 6); shot("02-wheel-${deck.name}-back")
+            check("${deck.label}: and back", at() <= fast - 2, "$fast to ${at()}")
+            flick(0.6f, 6); delay(3000); flick(0.6f, 6); delay(3000)
+            check("${deck.label}: the row stops at its first game", at() == 0f, at())
         }
-        Prefs.deck = DeckStyle.Spotlight
+        Prefs.deck = DeckStyle.Spotlight; delay(2500)
+        touch(0.5f, 0.34f); delay(1500)
+        check("a press on the card in the middle opens its game", App.pages.lastOrNull() is Page.GameDetails, App.pages.lastOrNull())
+        if (App.pages.isNotEmpty()) App.back()
         for (tiles in TileStyle.entries) {
             Prefs.tiles = tiles
             Prefs.palette = Palette.entries[tiles.ordinal + 1]

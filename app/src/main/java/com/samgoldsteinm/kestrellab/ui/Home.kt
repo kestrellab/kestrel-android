@@ -169,6 +169,11 @@ class HomeState {
     var row = emptyList<String>()
     val shelf = LazyGridState()
 
+    companion object {
+        /** The one on screen, for the self-test. */
+        var open: HomeState? = null
+    }
+
     fun choose(next: GameSystem?) {
         system = next
         picked = null

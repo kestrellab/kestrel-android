@@ -109,6 +109,9 @@ fun Modifier.swipeGames(position: Animatable<Float, AnimationVector1D>, count: I
             down.consume() // it stops the wheel, and presses nothing
             scope.launch { position.stop() }
         }
+        // The same touch on its way back up: the card under the finger has taken it by now, for a press. Waiting for a
+        // swipe any earlier, that would look like somebody else's.
+        awaitPointerEvent()
         val first = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
         if (first == null) {
             if (caught) {

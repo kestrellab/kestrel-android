@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Root() {
-    val home = remember { HomeState() }
+    val home = remember { HomeState().also { HomeState.open = it } }
     val grid = remember { GridState() }
     val view = LocalView.current
     val awake = Share.awake
