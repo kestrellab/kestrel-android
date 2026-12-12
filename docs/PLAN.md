@@ -28,7 +28,6 @@ and how far the work is. It is kept up to date with each build.
 | Box art by name | libretro-thumbnails, written. SteamGridDB and ScreenScraper need logins, kept in GitHub secrets: to do |
 | Collections, genres, release years | To do |
 | Adding games | Android's folder picker. Games stay where they are and are read in place. Zip: written. 7z: to do |
-| Google Drive games | Android's own file picker already shows Drive; direct streaming is not planned |
 | Manuals, what's new, tips, welcome pages, help and feedback, 9 languages | To do |
 
 ### Playing
@@ -51,7 +50,6 @@ and how far the work is. It is kept up to date with each build.
 | Sync over Wi-Fi with an iPhone | Written: docs/sync-on-request.md |
 | Google Drive sync | To do, after online play. The iPhone's way: the player signs in, and the library is in Drive's private app folder (`drive.appdata`), so it needs an Android client ID in the same Google project |
 | Adding games from Google Drive | To do with it, as on the iPhone and Windows: read only, and only the games the player picks |
-| OneDrive sync | To do with it. No Kestrel app signs in to OneDrive yet. Its app folder (`Apps/Kestrel Lab`) asks for the least and is an ordinary folder that Windows mirrors. Needs a Microsoft app registration |
 
 ### Consoles, in the order they will be added
 
