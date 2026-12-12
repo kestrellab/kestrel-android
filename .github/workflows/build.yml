@@ -126,6 +126,8 @@ jobs:
       # swangle draws in software through ANGLE; with swiftshader the emulator itself dies on the home screen.
       - name: Let the emulator use the processor directly
         run: |
+          # The machines differ, and the speeds measured below with them.
+          lscpu | grep -E 'Model name|MHz|^CPU\(s\)'
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
