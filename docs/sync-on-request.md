@@ -1,7 +1,7 @@
 # Choosing what to sync, and sending only that
 
 The plan for the iPhone, Windows and Android apps, on top of the sync folder's format 2 (`docs/sync-format.md` in the
-Windows app). Agreed by all three on 2026-12-12; built so far: the Android screens.
+Windows app). Agreed by all three on 2026-12-12; built so far: all of it on Android.
 
 ## What the player sees (the same in all three)
 
@@ -82,4 +82,4 @@ Today a device uploads everything it syncs before the others can see any of it. 
 - A journal can hold another device's version, with a joined clock. Only versions written by this device may be listed again
   in `saves.json`: the iPhone refuses a list with anyone else's. Keep a copy of the last published `saves.json` as well.
 - On every sync, check that the files of this device's own published saves are still in the folder and send them again if not:
-  an older iPhone can't see `saves.json` and may clean one up. Android doesn't do this yet.
+  an older iPhone can't see `saves.json` and may clean one up.

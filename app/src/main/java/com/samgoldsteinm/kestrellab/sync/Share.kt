@@ -39,7 +39,9 @@ data class Phone(val id: String, val name: String, val key: String)
 class Conflict(val game: String, val title: String, val versions: List<Revision>)
 
 /** A game another device has put in the folder, or one of the player's system files from it. */
-class Offer(val key: String, val system: String, val title: String, val files: Map<String, Blob>, val game: SharedGame?, val here: Boolean) {
+class Offer(val key: String, val system: String, val title: String, val files: Map<String, Blob>, val game: SharedGame?, val here: Boolean,
+            /** The device that has it, and whether its files are in the folder already or have to be asked for. */
+            val from: String, val ready: Boolean) {
     val size = files.values.sumOf { it.size }
     val console = GameSystem.of(system)
     /** One file, for a console this version plays. Any other game is kept until a version can. */
@@ -62,6 +64,13 @@ class Held(val id: String, val paths: List<String>, val size: Long) {
  * game both devices have. Save states stay where they are: they belong to one build of one emulator.
  */
 object Share {
+    /** Another device's list, with the small files beside it. Without them it is from a version that sends everything at once. */
+    private class Device(val name: String, val catalog: Catalog, val offers: Catalog?, val held: Catalog?, val wants: Wants?, val settled: Boolean) {
+        val knows = catalog.request != null
+        val games: Map<String, SharedGame> = offers?.games.orEmpty() + catalog.games
+        val system: Map<String, Blob> = offers?.system.orEmpty() + catalog.system
+    }
+
     @Serializable
     private data class Print(val size: Long, val hash: String)
 
@@ -82,6 +91,10 @@ object Share {
         val seen: Map<String, JsonObject> = emptyMap(),
         /** How far each device's list had got: one that goes missing or goes back isn't to be trusted. */
         val lists: Map<String, Long> = emptyMap(),
+        /** What was asked of the other devices and hasn't come yet. */
+        val wants: Set<String> = emptySet(),
+        /** The last `saves.json` written here, in case it is lost from the folder. */
+        val held: String? = null,
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -105,11 +118,22 @@ object Share {
     /** What the player has marked to bring here. It stays marked from one console's page to the next. */
     var picked by mutableStateOf<Set<String>>(emptySet())
         private set
+    /** Asked of the other device: it comes by itself once that one has sent it. */
+    val wants get() = memory.wants
+    /** Devices whose version sends everything at once. While there is one, nothing can wait to be asked for. */
+    var older by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    fun unwant(key: String) {
+        remember { it.copy(wants = it.wants - key) }
+        sync()
+    }
+
     /** What this device has room for. */
     fun room(): Long = storage.usableSpace
 
     fun pick(offers: Collection<Offer>, on: Boolean) {
-        val keys = offers.filter { !it.here }.map { it.key }.toSet()
+        val keys = offers.filter { !it.here && it.key !in wants }.map { it.key }.toSet()
         picked = if (on) picked + keys else picked - keys
     }
 
@@ -236,6 +260,7 @@ object Share {
         remember { memory -> memory.copy(phones = memory.phones.filter { it.id != phone.id } + phone) }
         code = null
         App.notice = "${phone.name} is paired."
+        sync()
     }
 
     /** The phone can't connect any more. Games and saves already here stay. */
@@ -318,16 +343,22 @@ object Share {
                     picked = null
                 } while (again)
                 say(null)
+                // What was asked for and has been sent.
+                offers.filter { it.key in memory.wants && it.ready && !it.here }.let { if (it.isNotEmpty() && problem == null) receive(it) }
             }
         }
     }
 
     private class Folder(val root: File) {
-        val files = root.walkTopDown().onEnter { it == root || !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }
-            .map { it.relativeTo(root).path }.toMutableSet()
-
+        val files = mutableSetOf<String>()
         private val byHash = HashMap<String, MutableSet<String>>()
-        init { files.forEach(::note) }
+        init { look() }
+
+        /** Takes in what has arrived since the last look. */
+        fun look() {
+            root.walkTopDown().onEnter { it == root || !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }
+                .map { it.relativeTo(root).path }.forEach { if (files.add(it)) note(it) }
+        }
 
         private fun note(path: String) {
             val whole = base(path)
@@ -418,15 +449,17 @@ object Share {
         val name = deviceName
         root.mkdirs()
         val folder = Folder(root)
-        val others = mutableListOf<Catalog>()
+        fun beside(list: String, file: String) = File(root, list.removeSuffix("catalog.json") + file).takeIf { it.isFile }?.readText()
+        val found = mutableListOf<Pair<String, Catalog>>()
         var own = Catalog(me)
+        var ownList: String? = null
         var note: String? = null
         folder.files.filter { it.startsWith("Devices/") && it.endsWith("/catalog.json") }.sorted().forEach { path ->
             val id = path.substringAfterLast(" [", "").substringBefore(']')
             try {
                 val catalog = Catalog.read(File(root, path).readText())
                 if (catalog.writer != id) throw SyncProblem("A list from one of your devices is damaged. Sync again from that device.")
-                if (id == me) { if (catalog.generation >= own.generation) own = catalog } else others += catalog
+                if (id == me) { if (catalog.generation >= own.generation) { own = catalog; ownList = path } } else found += path to catalog
             } catch (problem: SyncProblem) {
                 throw problem
             } catch (error: Exception) {
@@ -437,15 +470,75 @@ object Share {
         }
         for (phone in phones) {
             val last = memory.lists[phone.id] ?: continue
-            val now = others.filter { it.writer == phone.id }.maxOfOrNull { it.generation }
+            val now = found.filter { it.second.writer == phone.id }.maxOfOrNull { it.second.generation }
             if (now == null || now < last) throw SyncProblem("The latest list from ${phone.name} isn't here. Sync again from it, or forget it here and pair it again.")
         }
-        val lists = others.groupBy { it.writer }.mapValues { (_, all) -> all.maxOf { it.generation } }
+        // A device that was renamed can have left its old list behind.
+        val others = found.groupBy { it.second.writer }.values.map { all -> all.maxBy { it.second.generation } }.map { (path, catalog) ->
+            val title = phones.firstOrNull { it.id == catalog.writer }?.name ?: path.substringAfter("Devices/").substringBeforeLast(" [")
+            fun small(file: String) = runCatching { beside(path, file)?.let { Catalog.read(it, 1) } }.onFailure { Log.w(TAG, "$path $file", it) }
+                .getOrNull()?.takeIf { it.writer == catalog.writer }
+            // A file that is missing, or older than the list says, is still on its way. Offers show as last seen until then.
+            val numbers = catalog.request
+            val offers = if (numbers?.offers == null) null else small(Layout.OFFERS)
+            val held = if (numbers?.saves == null) null else small(Layout.SAVES)?.takeIf { it.generation >= numbers.saves }
+            val wants = if (numbers?.wants == null) null else runCatching { beside(path, Layout.WANTS)?.let { Wants.read(it) } }.getOrNull()
+                ?.takeIf { it.writer == catalog.writer && it.generation >= numbers.wants }
+            // Comparing saves without all of them could bring an old one back.
+            if (numbers?.saves != null && held == null) throw SyncProblem("The latest saves from $title haven't arrived yet. Sync again from it.")
+            Device(title, catalog, offers, held, wants, numbers?.offers == null || (offers?.generation ?: -1L) >= numbers.offers)
+        }
+        val lists = others.associate { it.catalog.writer to it.catalog.generation }
         if (lists != memory.lists) remember { it.copy(lists = lists) }
         val before = own.json()
+
+        // Files wait here until another device asks for them, unless one of the devices can't ask. A phone that is paired
+        // and hasn't synced yet may be one of those.
+        older = others.filter { !it.knows }.map { it.name }
+        val waits = others.all { it.knows } && phones.all { phone -> others.any { it.catalog.writer == phone.id } }
+        val askedGames = others.flatMap { it.wants?.games.orEmpty() }.toSet()
+        val askedFiles = others.flatMap { it.wants?.system.orEmpty().toList() }.toSet()
+        // With a list still on its way, something can look as if nobody had it any more.
+        val settled = others.all { it.settled }
+        fun listed(key: String) = others.any { key in it.catalog.games }
+        fun theirs(key: String) = others.any { key in it.games }
+
+        // This device's own small files, as they were.
+        fun mine(file: String) = ownList?.let { path -> runCatching { beside(path, file)?.let { Catalog.read(it, 1) } }.getOrNull() }
+        val offersBefore = mine(Layout.OFFERS)
+        val wantsBefore = ownList?.let { path -> runCatching { beside(path, Layout.WANTS)?.let { Wants.read(it) } }.getOrNull() }
+        val savesThere = mine(Layout.SAVES)
+        val savesBefore = listOfNotNull(savesThere, memory.held?.let { text -> runCatching { Catalog.read(text, 1) }.getOrNull() })
+            .filter { it.writer == me }.maxByOrNull { it.generation }
+        val heldBefore: Map<String, Map<String, Revision>> = savesBefore?.saves.orEmpty().mapValues { it.value.toMap() }
+        // Saves of games that are only offered: they can't be in the list, which names only games whose files are in the folder.
+        val held = sortedMapOf<String, MutableMap<String, Revision>>()
+        heldBefore.forEach { (key, slots) -> held[key] = slots.toSortedMap() }
+        val offered = Catalog(me)
+
         val library = sortedMapOf<String, SharedGame>()
-        (others + own).forEach { catalog -> catalog.games.forEach { (key, game) -> library.putIfAbsent(key, game) } }
+        fun know(all: Map<String, SharedGame>) = all.forEach { (key, game) -> library.putIfAbsent(key, game) }
+        others.forEach { know(it.catalog.games) }
+        know(own.games)
+        others.forEach { know(it.games) }
+        know(offersBefore?.games.orEmpty().filterKeys { it in held })
         val games = Library.games
+
+        /** Puts a game's file in the folder, unless it has come from another device in the meantime. */
+        fun lay(game: Game, entry: SharedGame, blob: Blob): Boolean {
+            if (folder.find(blob) == null) folder.look()
+            if (folder.find(blob) != null) return true
+            say("Getting ${game.title} ready to send")
+            try {
+                folder.put(Layout.game(entry, entry.files.keys.first(), blob.hash), blob) { Library.stream(game) }
+                return true
+            } catch (error: SyncProblem) {
+                // The file may have changed since it was checked: it is looked at afresh next time.
+                remember { it.copy(prints = it.prints - game.id) }
+                note = error.message
+                return false
+            }
+        }
 
         // The games chosen to be sent.
         val sent = mutableSetOf<String>()
@@ -455,41 +548,49 @@ object Share {
             val file = game.fileName.map { if (it in "/\\" || it.isISOControl()) ' ' else it }.joinToString("").trimStart('.', ' ').takeIf { it.isNotEmpty() && it.toByteArray().size <= 255 } ?: "game.${game.extension}"
             val entry = library[key] ?: SharedGame(game.title.ifBlank { "Untitled" }, game.system.id, file, mapOf(file to blob), null)
             if (entry.files.size != 1) continue
-            if (folder.find(blob) == null) {
-                say("Getting ${game.title} ready to send")
-                try {
-                    folder.put(Layout.game(entry, entry.files.keys.first(), blob.hash), blob) { Library.stream(game) }
-                } catch (error: SyncProblem) {
-                    // The file may have changed since it was checked: it is looked at afresh next time.
-                    remember { it.copy(prints = it.prints - game.id) }
-                    note = error.message
-                    continue
-                }
+            if (waits && key !in askedGames && key !in own.games) {
+                if (!listed(key)) offered.games[key] = entry
+            } else {
+                if (!lay(game, entry, blob)) continue
+                if (!listed(key)) own.games[key] = entry
             }
             sent += key
-            if (key !in library) { own.games[key] = entry; library[key] = entry }
+            library.putIfAbsent(key, entry)
         }
         // And the ones no longer chosen, unless another device has them too.
-        for ((key, game) in own.games.toMap()) if (key !in sent && others.none { key in it.games }) {
-            own.games -= key
-            own.saves -= key
-            library -= key
-            game.files.values.forEach { blob -> folder.find(blob)?.forEach { it.delete() } }
+        if (settled) {
+            for ((key, game) in own.games.toMap()) if (key !in sent && !theirs(key)) {
+                own.games -= key
+                own.saves -= key
+                library -= key
+                game.files.values.forEach { blob -> folder.find(blob)?.forEach { it.delete() } }
+            }
+            held.keys.filter { it !in sent && it !in own.games && !theirs(it) }.forEach { held -= it }
         }
+        /** Once a game's files are in the folder, its saves belong in the list, as they are. */
+        fun settle(key: String) {
+            own.games.getOrPut(key) { library.getValue(key) }
+            val slots = held.remove(key) ?: return
+            val old = own.saves[key]?.get(BATTERY)
+            if (old == null || slots[BATTERY]?.includes(old) == true) own.saves[key] = slots
+        }
+        fun inFolder(key: String) = key in own.games || (listed(key) && library.getValue(key).files.values.all { folder.find(it) != null })
+        held.keys.filter { inFolder(it) }.forEach { settle(it) }
 
         // The player's own system files, the ones chosen to be sent.
-        val listed = own.system.toMap()
+        val systemBefore = own.system.toMap()
         own.system.clear()
-        if (memory.sendingFiles.isNotEmpty()) for (path in held().filter { it.id in memory.sendingFiles }.flatMap { it.paths }) {
+        if (memory.sendingFiles.isNotEmpty()) for (path in Share.held().filter { it.id in memory.sendingFiles }.flatMap { it.paths }) {
             val local = File(SystemFiles.folder, path)
             try {
                 val blob = systemPrint(local)
+                if (waits && (path to blob.hash) !in askedFiles && systemBefore[path] != blob) { offered.system[path] = blob; continue }
                 if (folder.find(blob) == null) folder.put(Layout.system(path, blob.hash), blob) { local.inputStream() }
                 own.system[path] = blob
             } catch (error: SyncProblem) {
                 note = error.message
                 systemPrints.remove(local.path)
-                listed[path]?.let { own.system[path] = it }
+                systemBefore[path]?.let { own.system[path] = it }
             }
         }
 
@@ -504,15 +605,17 @@ object Share {
         }
 
         fun heads(key: String): List<Revision> {
-            val all = (others + own).mapNotNull { it.saves[key]?.get(BATTERY) }
+            val all = (others.flatMap { listOf(it.catalog.saves[key], it.held?.saves?.get(key)) } + listOf(own.saves[key], held[key]))
+                .mapNotNull { it?.get(BATTERY) }.distinctBy { it.id }
             return all.filter { one -> all.none { it.id != one.id && it.includes(one) && !one.includes(it) } }.sortedBy { it.id }
         }
+        fun published(key: String) = (own.saves[key] ?: held[key])?.get(BATTERY)
         fun joined(versions: List<Revision>) = versions.flatMap { it.clock.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.max() }
         fun record(key: String, files: Map<String, Blob>, date: Double, parents: List<Revision>) {
             val clock = joined(parents).toMutableMap()
-            clock[me] = maxOf(clock[me] ?: 0, own.saves[key]?.get(BATTERY)?.clock?.get(me) ?: 0) + 1
-            own.games[key] = library.getValue(key)
-            own.saves.getOrPut(key) { sortedMapOf() }[BATTERY] = Revision(UUID.randomUUID().toString().uppercase(), me, name, clock, date, files)
+            clock[me] = maxOf(clock[me] ?: 0, published(key)?.clock?.get(me) ?: 0) + 1
+            if (inFolder(key)) settle(key)
+            (if (key in own.games) own.saves else held).getOrPut(key) { sortedMapOf() }[BATTERY] = Revision(UUID.randomUUID().toString().uppercase(), me, name, clock, date, files)
         }
 
         // What changed here since the last time. A save that is missing here is never taken for one the player deleted.
@@ -524,14 +627,17 @@ object Share {
                 val files = mapOf("sav" to fingerprint(data.inputStream()))
                 val blob = files.getValue("sav")
                 val basis = memory.seen[key]?.let(Catalog::revision)
-                val published = own.saves[key]?.get(BATTERY)
-                val told = published?.files == files && !(basis != null && basis.includes(published))
+                val listed = published(key)
+                val told = listed?.files == files && !(basis != null && basis.includes(listed))
                 // The version last put in place here is in nobody's list any more: it is listed again, or an older one would win.
                 val lost = basis != null && heads(key).none { it.includes(basis) }
                 if ((basis?.files != files || lost) && !told && heads(key).none { it.files == files }) {
                     if (folder.find(blob) == null) folder.put(Layout.save(library.getValue(key), name, local.lastModified(), blob.hash), blob) { data.inputStream() }
                     record(key, files, Revision.dateOf(local.lastModified()), listOfNotNull(basis))
                 }
+                // An older iPhone can't see what `saves.json` names, and may have cleaned it up.
+                if (published(key)?.files == files && folder.find(blob) == null)
+                    folder.put(Layout.save(library.getValue(key), name, local.lastModified(), blob.hash), blob) { data.inputStream() }
             }
             if (choice != null && choice.first.game == key) {
                 val now = heads(key)
@@ -539,16 +645,92 @@ object Share {
             }
         }
 
-        val path = Layout.catalog(name, me)
-        if (own.json() != before || path !in folder.files) {
-            own.generation++
-            val staged = File(root, ".upload-" + UUID.randomUUID())
-            staged.writeText(own.json())
-            val target = File(root, path).also { it.parentFile?.mkdirs() }
-            if (!staged.renameTo(target)) throw IOException("can't write the list")
-            // This device was renamed: the list under its old name goes.
-            File(root, "Devices").listFiles { it -> it.name.endsWith("[$me]") && it.name != target.parentFile?.name }?.forEach { it.deleteRecursively() }
+        // A game both devices have was only offered, for its saves. Asked for, or with a device that can't ask, it is sent.
+        for (key in held.keys.toList()) {
+            if (waits && key !in askedGames) continue
+            val game = here[key] ?: continue
+            if (lay(game, library.getValue(key), library.getValue(key).files.values.first())) settle(key)
         }
+        held.keys.forEach { key -> library[key]?.let { offered.games.putIfAbsent(key, it) } }
+
+        // What the other devices have, to choose from.
+        val kept = memory.kept.map { it.key }.toSet()
+        fun ready(files: Map<String, Blob>) = files.values.all { folder.find(it) != null }
+        val choices = mutableListOf<Offer>()
+        for (device in others.sortedBy { it.catalog.writer }) {
+            for ((key, game) in device.games) {
+                val offer = Offer(key, game.system, game.title, game.files, game, key in here || key in kept, device.name, ready(game.files))
+                if (offer.here || offer.ready || device.offers?.games?.containsKey(key) == true) choices += offer
+            }
+            // A set of files is taken from one device whole: two versions of it would not work together.
+            for ((id, all) in device.system.entries.groupBy { Consoles.group(it.key) }) {
+                val files = all.associate { it.key to it.value }
+                val offer = Offer(FILE + id, Consoles.of(id), Consoles.title(id), files, null, placed(id), device.name, ready(files))
+                if (offer.here || files.all { (path, blob) -> device.offers?.system?.get(path) == blob || folder.find(blob) != null }) choices += offer
+            }
+        }
+        val choose = choices.filter { it.files.isNotEmpty() }.sortedBy { !it.ready }.distinctBy { it.key }.sortedBy { it.title.lowercase() }
+
+        // What is here now, or with nobody any more, isn't asked for any longer.
+        val waiting = memory.wants.filter { key -> choose.firstOrNull { it.key == key }.let { if (it == null) !settled else !it.here } }.toSet()
+        if (waiting != memory.wants) remember { it.copy(wants = it.wants intersect waiting) }
+        val asked = choose.filter { it.key in waiting }
+
+        // The small files first and the list last: its arrival tells the others that everything is there.
+        val path = Layout.catalog(name, me)
+        val moved = path !in folder.files
+        fun write(file: String, text: String) {
+            val staged = File(root, ".upload-" + UUID.randomUUID())
+            staged.writeText(text)
+            val target = File(root, path.removeSuffix("catalog.json") + file).also { it.parentFile?.mkdirs() }
+            if (!staged.renameTo(target)) throw IOException("can't write the list")
+        }
+        fun next(last: Long?): Long = maxOf(last ?: 0L, own.generation) + 1
+        val numbers = own.request ?: Request()
+        fun stale(there: Long?, number: Long?) = moved || there == null || number == null || there < number
+
+        // A save that moved to the list stays in the small file until the list is written.
+        val staging: Map<String, Map<String, Revision>> = held.mapValues { it.value.toMap() } + heldBefore.filterKeys { it !in held && it in own.saves }
+        fun writeSaves(saves: Map<String, Map<String, Revision>>, generation: Long) {
+            val small = Catalog(me, generation)
+            saves.forEach { (key, slots) -> small.saves[key] = slots.toSortedMap() }
+            val text = small.savesJson()
+            remember { it.copy(held = text) }
+            write(Layout.SAVES, text)
+        }
+        var savesAt = savesBefore?.generation
+        var savesNumber = numbers.saves
+        if (staging.isNotEmpty() && (staging != heldBefore || stale(savesThere?.generation, numbers.saves))) {
+            val number = next(savesAt)
+            writeSaves(staging, number)
+            savesAt = number
+            savesNumber = number
+        }
+        var offersNumber = numbers.offers
+        if (offersBefore == null || offersBefore.games != offered.games || offersBefore.system != offered.system || stale(offersBefore.generation, numbers.offers)) {
+            offered.generation = next(offersBefore?.generation)
+            offersNumber = offered.generation
+            write(Layout.OFFERS, offered.offersJson())
+        }
+        var wantsNumber = numbers.wants
+        val asks = Wants(me, next(wantsBefore?.generation), asked.filter { it.game != null }.map { it.key }.toSet(),
+            asked.filter { it.game == null }.flatMap { it.files.entries }.associate { it.key to it.value.hash })
+        if (wantsBefore == null || wantsBefore.games != asks.games || wantsBefore.system != asks.system || stale(wantsBefore.generation, numbers.wants)) {
+            wantsNumber = asks.generation
+            write(Layout.WANTS, asks.json())
+        }
+        own.request = Request(wantsNumber, offersNumber, if (held.isEmpty()) null else savesNumber)
+        if (own.json() != before || moved) {
+            own.generation++
+            write("catalog.json", own.json())
+            // This device was renamed: the lists under its old name go.
+            val mine = path.substringBeforeLast('/').substringAfterLast('/')
+            File(root, "Devices").listFiles { it -> it.name.endsWith("[$me]") && it.name != mine }?.forEach { it.deleteRecursively() }
+        }
+        if (held.isEmpty()) {
+            File(root, path.removeSuffix("catalog.json") + Layout.SAVES).delete()
+            if (memory.held != null) remember { it.copy(held = null) }
+        } else if (staging.keys != held.keys) writeSaves(held, next(savesAt))
 
         // What changed on the other devices.
         val open = mutableListOf<Conflict>()
@@ -594,23 +776,18 @@ object Share {
         }
 
         // Saves of this device's that nothing names any more.
-        val named = (others + own).flatMap { it.saves.values }.flatMap { it.values }.flatMap { it.files.values }.map { it.hash }.toSet()
-        Catalog.read(before).saves.values.flatMap { it.values }.filter { it.writer == me }.flatMap { it.files.values }.filter { it.hash !in named }
-            .forEach { blob -> folder.files.filter { it.startsWith("Saves/") && blob.hash in it }.forEach { File(root, it).delete() } }
+        fun hashes(saves: Map<String, Map<String, Revision>>?) = saves.orEmpty().values.flatMap { it.values }.flatMap { it.files.values }.map { it.hash }
+        val named = (others.flatMap { hashes(it.catalog.saves) + hashes(it.held?.saves) } + hashes(own.saves) + hashes(held)).toSet()
+        (hashes(Catalog.read(before).saves) + hashes(heldBefore)).filter { it !in named }
+            .forEach { hash -> folder.files.filter { it.startsWith("Saves/") && hash in it }.forEach { File(root, it).delete() } }
 
         // And its system files, the same way.
-        val used = named + (others + own).flatMap { it.system.values + it.games.values.flatMap { game -> game.files.values } }.map { it.hash }
-        listed.values.filter { it.hash !in used }
+        val used = named + (others.map { it.catalog } + own).flatMap { it.system.values + it.games.values.flatMap { game -> game.files.values } }.map { it.hash }
+        systemBefore.values.filter { it.hash !in used }
             .forEach { blob -> folder.files.filter { it.startsWith("BIOS/") && blob.hash in it }.forEach { File(root, it).delete() } }
 
-        val kept = memory.kept.map { it.key }.toSet()
-        val theirs = others.flatMap { it.games.entries }.distinctBy { it.key }
-            .map { (key, game) -> Offer(key, game.system, game.title, game.files, game, key in here || key in kept) }
-        // A set of files is taken from one device whole: two versions of it would not work together.
-        val files = others.sortedBy { it.writer }.flatMap { it.system.entries.groupBy { entry -> Consoles.group(entry.key) }.entries }.distinctBy { it.key }
-            .map { (id, all) -> Offer(FILE + id, Consoles.of(id), Consoles.title(id), all.associate { it.key to it.value }, null, placed(id)) }
-        offers = (files + theirs).filter { it.files.isNotEmpty() && (it.here || it.files.values.all { blob -> folder.find(blob) != null }) }.sortedBy { it.title.lowercase() }
-        picked = picked.intersect(offers.filter { !it.here }.map { it.key }.toSet())
+        offers = choose
+        picked = picked.intersect(choose.filter { !it.here && it.key !in memory.wants }.map { it.key }.toSet())
         conflicts = open
         note?.let { throw SyncProblem(it) }
     }
@@ -623,14 +800,20 @@ object Share {
 
     private fun placed(id: String) = if (id == Consoles.FIRMWARE) File(SystemFiles.folder, id).list()?.isNotEmpty() == true else place(id)?.exists() == true
 
-    /** Brings what the player chose to this device. Nothing already here is replaced. */
-    fun receive(wanted: List<Offer>) {
+    /** Brings what the player chose to this device, or asks for what hasn't been sent yet. Nothing already here is replaced. */
+    fun receive(chosen: List<Offer>) {
+        val (wanted, later) = chosen.filter { !it.here }.partition { it.ready }
+        if (later.isNotEmpty()) {
+            val keys = later.map { it.key }.toSet()
+            remember { it.copy(wants = it.wants + keys) }
+            picked = picked - keys
+        }
         KestrelApp.scope.launch {
             val failed = mutableListOf<String>()
             val done = mutableListOf<String>()
             one.withLock {
                 val folder = withContext(Dispatchers.IO) { Folder(root) }
-                wanted.filter { !it.here }.forEachIndexed { index, offer ->
+                wanted.forEachIndexed { index, offer ->
                     say("Adding ${offer.title}" + if (wanted.size > 1) " (${index + 1} of ${wanted.size})" else "")
                     try {
                         if (offer.game == null) withContext(Dispatchers.IO) { install(folder, offer) }
@@ -638,6 +821,7 @@ object Share {
                         else withContext(Dispatchers.IO) { keep(folder, offer, offer.game) }
                         picked = picked - offer.key
                         done += offer.title
+                        if (offer.key in memory.wants) remember { it.copy(wants = it.wants - offer.key) }
                     } catch (error: SyncProblem) {
                         failed += "${offer.title}: ${error.message}"
                     } catch (error: Exception) {
@@ -645,13 +829,17 @@ object Share {
                         failed += "${offer.title} couldn't be added. Sync again from the iPhone, then try once more."
                     }
                 }
+                // What failed stays marked, and isn't tried again by itself.
+                val left = wanted.map { it.key }.filter { it in memory.wants }.toSet()
+                if (left.isNotEmpty()) { remember { it.copy(wants = it.wants - left) }; picked = picked + left }
                 say(null)
                 SystemFiles.arrived()
             }
-            // What failed stays marked.
             when {
                 failed.size == 1 -> App.notice = failed.first()
                 failed.isNotEmpty() -> App.notice = "${failed.size} couldn't be added and are still marked. ${failed.first()}"
+                later.isNotEmpty() -> App.notice = (if (done.isEmpty()) "" else "${done.size} added. ") +
+                    "${if (later.size == 1) later.first().title else "${later.size} more"} will be added after ${later.map { it.from }.distinct().joinToString(" and ")} syncs."
                 done.size == 1 -> App.notice = "${done.first()} added."
                 done.isNotEmpty() -> App.notice = "${done.size} added."
             }

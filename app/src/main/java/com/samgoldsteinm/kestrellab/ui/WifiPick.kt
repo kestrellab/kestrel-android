@@ -69,7 +69,7 @@ fun WifiGetScreen(system: String?) {
     var deleting by remember { mutableStateOf<Offer?>(null) }
     val marked = offers.filter { it.key in Share.picked }
     val shown = if (system == null) offers else offers.filter { it.system == system }
-    val open = shown.filter { !it.here }
+    val open = shown.filter { !it.here && it.key !in Share.wants }
     PickPage(if (system == null) "From your iPhone" else Consoles.label(system), if (system == null) getScroll else remember(system) { LazyListState() }, top = {
         if (system != null && open.isNotEmpty()) {
             val all = open.all { it.key in Share.picked }
@@ -113,18 +113,21 @@ fun WifiGetScreen(system: String?) {
 private fun OfferRow(offer: Offer, delete: () -> Unit) {
     val context = LocalContext.current
     val marked = offer.key in Share.picked
+    val waiting = !offer.here && offer.key in Share.wants
     val row = Modifier.fillMaxWidth()
-    Row((if (offer.here) row else row.tap(12.dp, lift = 1.01f) { Share.pick(listOf(offer), !marked) }).padding(vertical = 8.dp),
+    Row((if (offer.here || waiting) row else row.tap(12.dp, lift = 1.01f) { Share.pick(listOf(offer), !marked) }).padding(vertical = 8.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Mark(offer.here || marked, faint = offer.here)
         Column(Modifier.weight(1f)) {
             Txt(offer.title, 15f, weight = 600, lines = 2)
             Txt(Formatter.formatShortFileSize(context, offer.size) + when {
                 offer.here -> " · On this device"
+                waiting -> " · Waiting for ${offer.from}"
                 offer.game != null && offer.console != null && !offer.playable -> " · Several files: kept until a later version plays it"
                 else -> ""
             }, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f), lines = 2)
         }
+        if (waiting) Pill("Cancel") { Share.unwant(offer.key) }
         if (offer.here && Share.extra(offer.key)) Pill("Delete", action = delete)
     }
 }

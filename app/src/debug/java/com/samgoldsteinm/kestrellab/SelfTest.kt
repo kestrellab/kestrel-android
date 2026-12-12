@@ -197,6 +197,7 @@ object SelfTest {
         Share.send(listOf(nes), true)
         check("a game chosen here reaches the phone whole", wait(20) { TestPhone.has(nes.title, Library.read(nes)) }, Share.problem)
         App.open(Page.WifiSend(nes.system.id)); shot("25-wifi-games"); App.back()
+        onRequest()
         // The phone's newest save is here, and then its list goes: the older one listed here must not come back.
         val newest = ByteArray(8192) { (it * 11).toByte() }
         withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, newest, 3, after = true) }
@@ -209,6 +210,56 @@ object SelfTest {
         check("removing a received game deletes the copy", !File(Uri.parse(game.uri).path!!).exists())
         Share.turn(false)
         check("and sharing stops", wait(10) { runCatching { TestPhone.hello() }.isFailure })
+    }
+
+    /** A phone that says what it has and waits to be asked. */
+    private suspend fun onRequest() {
+        suspend fun phone(work: () -> Unit) = withContext(Dispatchers.IO) { work() }
+        fun saveOf(game: Game) = File(KestrelApp.context.filesDir, "Saves/${game.id}.sav")
+        val comet = TestPhone.Has("Asked Comet", "gb", "Asked Comet.gb", KestrelApp.context.assets.open("selftest/selftest.gb").use { it.readBytes() } + ByteArray(1024) { 9 })
+        val rom = mapOf("asked.bin" to ByteArray(2048) { 8 })
+        phone { TestPhone.offer(listOf(comet), rom, sent = false) }
+        check("what a phone hasn't sent can be chosen", wait(20) { Share.offers.any { it.title == "Asked Comet" && !it.ready } && Share.older.isEmpty() }, Share.problem)
+        check("and isn't in the folder", !TestPhone.stored(comet.program))
+        Share.receive(Share.offers.filter { it.title == "Asked Comet" || it.title == "asked.bin" })
+        check("the phone is asked for it", wait(20) { TestPhone.asked(comet, "asked.bin", rom.getValue("asked.bin")) }, Share.problem)
+        App.open(Page.WifiGet("gb")); shot("29-wifi-waiting"); App.back()
+
+        // Chosen here, and not sent until the phone asks.
+        val free = Library.games.filter { it.entry == null && it.id !in Share.sending && !saveOf(it).exists() }
+        val mine = free.first { it.system == GameSystem.Genesis }
+        val mineThere = TestPhone.Has(mine.title, mine.system.id, mine.fileName, Library.read(mine))
+        Share.send(listOf(mine), true)
+        check("a game chosen here is offered", wait(20) { TestPhone.offers(mineThere.key) }, Share.problem)
+        check("and not sent unasked", !TestPhone.lists(mineThere.key) && !TestPhone.stored(mineThere.program))
+
+        phone { TestPhone.offer(listOf(comet), rom, sent = true, wants = listOf(mineThere.key)) }
+        check("what was asked for is added by itself", wait(30) { Library.games.any { it.title == "Asked Comet" } && File(SystemFiles.folder, "asked.bin").exists() }, App.notice)
+        check("and no longer asked for", wait(20) { Share.wants.isEmpty() && TestPhone.asksNothing() })
+        check("a game the phone asked for is sent", wait(20) { TestPhone.lists(mineThere.key) && TestPhone.stored(mineThere.program) }, Share.problem)
+
+        // A game both have, and nobody asked for: only its saves travel.
+        val both = free.first { it.system == GameSystem.MasterSystem }
+        val shared = TestPhone.Has(both.title, both.system.id, both.fileName, Library.read(both))
+        val first = ByteArray(8192) { (it * 13).toByte() }
+        phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(shared to first), turn = 1) }
+        check("a save comes without its game being sent", wait(20) { saveOf(both).exists() && saveOf(both).readBytes().contentEquals(first) } && !TestPhone.stored(shared.program), Share.problem)
+        val second = ByteArray(8192) { (it * 17).toByte() }
+        saveOf(both).writeBytes(second)
+        Share.sync()
+        check("and goes back the same way", wait(20) { TestPhone.heldSave(shared.key)?.contentEquals(second) == true }, Share.problem)
+        check("with the game still not sent", TestPhone.offers(shared.key) && !TestPhone.lists(shared.key) && !TestPhone.stored(shared.program))
+        phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(shared to first), turn = 1, late = true) }
+        check("saves still on their way are waited for", wait(20) { Share.problem?.contains("haven't arrived") == true } && saveOf(both).readBytes().contentEquals(second), Share.problem)
+        phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(shared to first), turn = 1) }
+        check("and then it carries on", wait(20) { Share.problem == null } && saveOf(both).readBytes().contentEquals(second), Share.problem)
+        // An older phone can't ask: what waited is sent, and its saves move to the list.
+        phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(shared to first), turn = 1, older = true) }
+        check("with an older phone everything is sent", wait(30) { TestPhone.lists(shared.key) && TestPhone.stored(shared.program) }, Share.problem)
+        check("its saves too", TestPhone.listedSave(shared.key)?.contentEquals(second) == true && TestPhone.heldSave(shared.key) == null && Share.older == listOf("Test iPhone"), Share.older)
+        Share.send(listOf(mine), false)
+        Library.games.firstOrNull { it.title == "Asked Comet" }?.let { Library.remove(it.id) }
+        saveOf(both).delete()
     }
 
     private suspend fun play(game: Game) {

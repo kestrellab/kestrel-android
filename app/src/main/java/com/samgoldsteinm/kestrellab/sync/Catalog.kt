@@ -61,14 +61,62 @@ data class Revision(val id: String, val writer: String, val device: String, val 
     }
 }
 
+/** Which generation of each small file beside the list goes with it (docs/sync-on-request.md). A list with this is from a version that knows them. */
+data class Request(val wants: Long? = null, val offers: Long? = null, val saves: Long? = null)
+
+/** What a device asks the others for: games by key, system files by place and hash. */
+data class Wants(val writer: String, val generation: Long, val games: Set<String>, val system: Map<String, String>) {
+    fun json(): String = buildJsonObject {
+        put("format", 1)
+        put("generation", generation)
+        put("writer", writer)
+        putJsonArray("games") { games.sorted().forEach { add(it) } }
+        putJsonObject("bios") { system.toSortedMap().forEach { (path, hash) -> put(path, hash) } }
+    }.toString()
+
+    companion object {
+        fun read(text: String): Wants {
+            val json = Json.parseToJsonElement(text).jsonObject
+            if (json.getValue("format").jsonPrimitive.int != 1) throw SyncProblem("That device's list was written by a different version of Kestrel Lab. Update both and try again.")
+            return Wants(json.getValue("writer").jsonPrimitive.content, json.getValue("generation").jsonPrimitive.long,
+                json["games"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }.toSet(),
+                json["bios"]?.jsonObject.orEmpty().mapValues { it.value.jsonPrimitive.content })
+        }
+    }
+}
+
 class Catalog(val writer: String, var generation: Long = 0, val games: MutableMap<String, SharedGame> = sortedMapOf(),
               val saves: MutableMap<String, MutableMap<String, Revision>> = sortedMapOf(),
               /** The player's own BIOS and system files, by where they are in the System folder. */
-              val system: MutableMap<String, Blob> = sortedMapOf()) {
+              val system: MutableMap<String, Blob> = sortedMapOf(),
+              var request: Request? = null) {
     fun json(): String = buildJsonObject {
-        put("format", FORMAT)
+        putHead(FORMAT)
+        putGames()
+        putSaves()
+        // Older iPhone versions read this only with all three kinds in it.
+        if (system.isNotEmpty()) putExtras()
+        request?.let { numbers ->
+            putJsonObject("onRequest") {
+                numbers.wants?.let { put("wants", it) }
+                numbers.offers?.let { put("offers", it) }
+                numbers.saves?.let { put("saves", it) }
+            }
+        }
+    }.toString()
+
+    /** `offers.json`: what is on this device and hasn't been sent. */
+    fun offersJson(): String = buildJsonObject { putHead(1); putGames(); putExtras() }.toString()
+    /** `saves.json`: the saves of games that are only offered. */
+    fun savesJson(): String = buildJsonObject { putHead(1); putSaves() }.toString()
+
+    private fun JsonObjectBuilder.putHead(format: Int) {
+        put("format", format)
         put("generation", generation)
         put("writer", writer)
+    }
+
+    private fun JsonObjectBuilder.putGames() {
         putJsonObject("games") {
             games.toSortedMap().forEach { (key, game) ->
                 putJsonObject(key) {
@@ -80,18 +128,23 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
                 }
             }
         }
+    }
+
+    private fun JsonObjectBuilder.putSaves() {
         putJsonObject("saves") {
             saves.toSortedMap().forEach { (key, slots) ->
                 putJsonObject(key) { slots.toSortedMap().forEach { (slot, revision) -> put(slot, revision(revision)) } }
             }
         }
-        // Older iPhone versions read this only with all three kinds in it.
-        if (system.isNotEmpty()) putJsonObject("extras") {
+    }
+
+    private fun JsonObjectBuilder.putExtras() {
+        putJsonObject("extras") {
             blobs("bios", system)
             putJsonObject("manuals") {}
             putJsonObject("textures") {}
         }
-    }.toString()
+    }
 
     companion object {
         const val FORMAT = 2
@@ -110,19 +163,24 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
             files.toSortedMap().forEach { (path, blob) -> putJsonObject(path) { put("hash", blob.hash); put("size", blob.size) } }
         }
 
-        fun read(text: String): Catalog {
+        /** A list, or with another format one of the small files beside it, which leave out what they don't hold. */
+        fun read(text: String, wanted: Int = FORMAT): Catalog {
             val json = Json.parseToJsonElement(text).jsonObject
             val format = json.getValue("format").jsonPrimitive.int
-            if (format != FORMAT) throw SyncProblem("That device's list was written by a different version of Kestrel Lab. Update both and try again.")
+            if (format != wanted) throw SyncProblem("That device's list was written by a different version of Kestrel Lab. Update both and try again.")
             val catalog = Catalog(json.text("writer"), json.getValue("generation").jsonPrimitive.long)
-            json.getValue("games").jsonObject.forEach { (key, value) ->
+            (if (wanted == FORMAT) json.getValue("games") else json["games"])?.jsonObject?.forEach { (key, value) ->
                 val game = value.jsonObject
                 catalog.games[key] = SharedGame(game.text("title"), game.text("system"), game.text("launch"), files(game), game["copyID"]?.jsonPrimitive?.contentOrNull)
             }
-            json.getValue("saves").jsonObject.forEach { (key, slots) ->
+            (if (wanted == FORMAT) json.getValue("saves") else json["saves"])?.jsonObject?.forEach { (key, slots) ->
                 catalog.saves[key] = slots.jsonObject.mapValuesTo(sortedMapOf()) { revision(it.value) }
             }
             json["extras"]?.jsonObject?.let { if ("bios" in it) catalog.system += blobs(it, "bios") }
+            json["onRequest"]?.jsonObject?.let { numbers ->
+                fun number(name: String) = numbers[name]?.jsonPrimitive?.long
+                catalog.request = Request(number("wants"), number("offers"), number("saves"))
+            }
             return catalog
         }
 
@@ -184,6 +242,11 @@ object Layout {
         val folders = file.split('/').dropLast(1).joinToString("") { clean(it, "File") + "/" }
         return "BIOS/$folders${clean(name.substringBeforeLast('.'), "File")} [$hash]$ending"
     }
+
+    // Beside a device's `catalog.json`.
+    const val WANTS = "wants.json"
+    const val OFFERS = "offers.json"
+    const val SAVES = "saves.json"
 
     fun catalog(device: String, id: String) = "Devices/${clean(device, "Device")} [$id]/catalog.json"
 

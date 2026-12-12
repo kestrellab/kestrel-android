@@ -67,12 +67,15 @@ fun WifiScreen() {
                 val new = Share.offers.count { !it.here }
                 LinkRow("Choose games and system files", when {
                     Share.picked.isNotEmpty() -> "${Share.picked.size} marked"
+                    Share.wants.isNotEmpty() -> "Waiting for ${Share.wants.size}: added after the iPhone syncs"
                     Share.offers.isEmpty() -> "What your iPhone syncs shows up here"
                     new == 0 -> "Everything is on this device"
                     else -> "$new to choose from"
                 }) { App.open(Page.WifiGet()) }
+                if (Share.older.isNotEmpty()) Txt("Sending only what you choose needs the newest Kestrel Lab on ${Share.older.joinToString(" and ")}. Until then, everything it syncs is sent.", 13f,
+                    weight = 500, colour = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 8.dp))
             }
-            Card("To your iPhone", "What you choose arrives the next time the iPhone syncs.") {
+            Card("To your iPhone", "What you choose can be picked on the iPhone after it syncs. With an older Kestrel Lab there, all of it is sent.") {
                 val count = Library.games.count { it.id in Share.sending }
                 val files = Share.sendingFiles.size
                 LinkRow("Choose games and system files", if (count + files == 0) "None yet" else amount(count, files)) { App.open(Page.WifiSend()) }
@@ -84,7 +87,7 @@ fun WifiScreen() {
         }
     }
     if (warning) Ask("Before you turn this on",
-        "You choose what is added to this device. But your iPhone first sends a shared copy of everything it syncs, its BIOS and firmware files too. " +
+        "You choose what is added to this device. But an iPhone with an older Kestrel Lab first sends a shared copy of everything it syncs, its BIOS and firmware files too. " +
             "That can be many gigabytes, and this device has ${Formatter.formatShortFileSize(context, remember { Share.room() })} free. " +
             "To send less, turn on Choose which games sync on the iPhone first.\n\n" +
             "In-game saves then update on both devices by themselves. If a game was played on both, you choose which save to keep, and the other one is replaced.\n\n" +
@@ -118,7 +121,7 @@ private fun Pairing(forget: (Phone) -> Unit) {
                 "2. Under Your PC (Wi-Fi), tap Find my PC, then ${Share.deviceName}. The iPhone calls this device a PC." +
                 (if (address != null) "\n    If it isn't found, tap Enter the PC's address and type $address." else "") +
                 "\n3. Type the code above. It works for 5 minutes.\n\n" +
-                "The iPhone sends its whole library. If it is a big one, turn on Choose which games sync there first: saves come last, and a full device stops them.", 14f, weight = 500, colour = Color.White.copy(alpha = 0.8f))
+                "An older Kestrel Lab on the iPhone sends its whole library. If it is a big one, turn on Choose which games sync there first: saves come last, and a full device stops them.", 14f, weight = 500, colour = Color.White.copy(alpha = 0.8f))
         }
         if (address == null) Txt("This device isn't on a Wi-Fi network right now.", 13f, weight = 600, colour = colours.rose, modifier = Modifier.padding(vertical = 8.dp))
     }

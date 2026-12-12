@@ -23,6 +23,8 @@ object TestPhone {
     private const val ID = "1F0E5C1A-6A2B-4C3D-8E4F-5A6B7C8D9E0F"
     private var key = ByteArray(32)
     private var generation = 0
+    /** The list it last sent. */
+    private var last = JSONObject()
 
     private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
@@ -115,7 +117,71 @@ object TestPhone {
         val list = JSONObject(mapOf("format" to 2, "generation" to ++generation, "writer" to ID, "games" to JSONObject(mapOf(keyOf(system, program) to game, discKey to discGame)),
             "saves" to JSONObject(mapOf(keyOf(system, program) to JSONObject(mapOf("battery" to revision)))),
             "extras" to JSONObject(mapOf("bios" to JSONObject(systemFiles.mapValues { blob(it.value) }), "manuals" to JSONObject(), "textures" to JSONObject()))))
+        last = list
         check(put("Devices/Test iPhone [$ID]/catalog.json", list.toString().toByteArray()) == 200)
+    }
+
+    /** A game the phone has. */
+    class Has(val title: String, val system: String, val launch: String, val program: ByteArray) {
+        val key = keyOf(system, program)
+        val entry get() = JSONObject(mapOf("title" to title, "system" to system, "launch" to launch, "files" to JSONObject(mapOf(launch to blob(program)))))
+    }
+
+    /**
+     * What a newer iPhone does (docs/sync-on-request.md): it says what it has and what it wants, and sends only what was
+     * asked of it. `late` is a list of saves that hasn't arrived.
+     */
+    fun offer(games: List<Has>, files: Map<String, ByteArray>, sent: Boolean, wants: List<String> = emptyList(), saves: Map<Has, ByteArray> = emptyMap(), turn: Int = 1, late: Boolean = false, older: Boolean = false) {
+        val list = JSONObject(last.toString())
+        val number = ++generation
+        val extras = JSONObject(mapOf("bios" to JSONObject(files.mapValues { blob(it.value) }), "manuals" to JSONObject(), "textures" to JSONObject()))
+        if (sent) {
+            for (game in games) {
+                put("Games/Other/${game.title} [${hex(sha(game.program))}].${game.launch.substringAfterLast('.')}", game.program)
+                list.getJSONObject("games").put(game.key, game.entry)
+            }
+            for ((name, data) in files) {
+                put("BIOS/${name.substringBeforeLast('.')} [${hex(sha(data))}].${name.substringAfterLast('.')}", data)
+                list.getJSONObject("extras").getJSONObject("bios").put(name, blob(data))
+            }
+        }
+        fun small(vararg more: Pair<String, Any>) = JSONObject(mapOf("format" to 1, "generation" to number, "writer" to ID) + more).toString().toByteArray()
+        val here = "Devices/Test iPhone [$ID]"
+        for ((game, data) in saves) put("Saves/Other/${game.title}/Battery save - Test iPhone - 2026-12-12 10.0$turn [${hex(sha(data))}].sav", data)
+        if (!late && saves.isNotEmpty()) put("$here/saves.json", small("saves" to JSONObject(saves.entries.associate { (game, data) ->
+            game.key to JSONObject(mapOf("battery" to JSONObject(mapOf("id" to UUID.randomUUID().toString().uppercase(), "writer" to ID, "deviceName" to "Test iPhone",
+                "clock" to JSONArray(listOf(ID, 100 + turn)), "date" to 787_100_000.5 + turn, "files" to JSONObject(mapOf("sav" to blob(data)))))))
+        })))
+        val held = games.filter { !sent } + saves.keys
+        put("$here/offers.json", small("games" to JSONObject(held.associate { it.key to it.entry }), "extras" to if (sent) JSONObject(mapOf("bios" to JSONObject(), "manuals" to JSONObject(), "textures" to JSONObject())) else extras))
+        put("$here/wants.json", small("games" to JSONArray(wants), "bios" to JSONObject()))
+        val numbers = JSONObject(mapOf("wants" to number, "offers" to number))
+        if (saves.isNotEmpty()) numbers.put("saves", number)
+        list.put("generation", number)
+        if (!older) list.put("onRequest", numbers)
+        if (sent) last = JSONObject(list.toString()).apply { remove("onRequest") }
+        check(put("$here/catalog.json", list.toString().toByteArray()) == 200)
+    }
+
+    /** One of the other device's small files, if the list says it goes with it. */
+    private fun small(name: String): JSONObject? {
+        val number = lists().firstOrNull()?.optJSONObject("onRequest")?.optInt(name, 0)?.takeIf { it > 0 } ?: return null
+        val path = names().firstOrNull { it.startsWith("Devices/") && it.endsWith("/$name.json") && ID !in it } ?: return null
+        return JSONObject(get(path).decodeToString()).takeIf { it.getInt("format") == 1 && it.getInt("generation") >= number }
+    }
+    fun asked(game: Has, file: String, data: ByteArray) = away {
+        small("wants")?.let { wants -> wants.getJSONArray("games").let { all -> (0 until all.length()).any { all.getString(it) == game.key } } && wants.getJSONObject("bios").optString(file) == hex(sha(data)) } == true
+    }
+    fun asksNothing() = away { small("wants")?.let { it.getJSONArray("games").length() == 0 && it.getJSONObject("bios").length() == 0 } == true }
+    fun offers(key: String) = away { small("offers")?.getJSONObject("games")?.has(key) == true }
+    fun lists(key: String) = away { lists().any { it.getJSONObject("games").has(key) } }
+    fun stored(program: ByteArray) = away { names().any { "[${hex(sha(program))}]" in it } }
+    /** The save the other device lists beside its list, for a game that is only offered. */
+    fun heldSave(key: String): ByteArray? = away {
+        small("saves")?.getJSONObject("saves")?.optJSONObject(key)?.getJSONObject("battery")?.let { fetch(it.getJSONObject("files").getJSONObject("sav")) }
+    }
+    fun listedSave(key: String): ByteArray? = away {
+        lists().firstNotNullOfOrNull { it.getJSONObject("saves").optJSONObject(key) }?.getJSONObject("battery")?.let { fetch(it.getJSONObject("files").getJSONObject("sav")) }
     }
 
     private fun lists() = names().filter { it.startsWith("Devices/") && it.endsWith("/catalog.json") && ID !in it }.map { JSONObject(get(it).decodeToString()) }
