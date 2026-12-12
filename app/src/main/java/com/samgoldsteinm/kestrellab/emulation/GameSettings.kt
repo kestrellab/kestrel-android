@@ -135,9 +135,9 @@ data class GameChoices(
     companion object {
         private inline fun <reified E : Enum<E>> JSONObject.pick(key: String): E? = optString(key).let { name -> enumValues<E>().firstOrNull { it.name == name } }
 
-        fun read(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick("touchPicture"),
-            if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick("effect"), from.pick("latency"), from.pick("runAhead"),
-            from.pick("language"), from.optInt("hold"), from.optBoolean("rumble", true), from.optString("mapping").ifEmpty { null })
+        fun read(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick<TouchPicture>("touchPicture"),
+            if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),
+            from.pick<GameLanguage>("language"), from.optInt("hold"), from.optBoolean("rumble", true), from.optString("mapping").ifEmpty { null })
     }
 }
 
