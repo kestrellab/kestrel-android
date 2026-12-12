@@ -82,6 +82,50 @@ object Pads {
     /** The controller a player holds, if any. */
     fun device(player: Int): InputDevice? = held.entries.firstOrNull { it.value.port == player }?.let { InputDevice.getDevice(it.key) }?.takeIf(::isController)
 
+    // ---- Phones as controllers ------------------------------------------------------------------------------------
+
+    private val phones = mutableSetOf<Int>()
+
+    /** A phone has joined, and takes a seat at once. Its number is below zero, as no Android device's is. */
+    fun phoneJoined(id: Int) { phones += id; holder(id); look() }
+
+    fun phoneLeft(id: Int) {
+        phones -= id
+        look()
+        val pad = held.remove(id) ?: return
+        Native.input(pad.port, 0, 0, 0, 0, 0)
+        Session.pause()
+    }
+
+    /** 1 for the first player, or 0 without a seat. */
+    fun player(id: Int): Int = (held[id]?.port ?: -1) + 1
+
+    /** The phone a player holds, if that is what it is. */
+    fun phone(player: Int): Int? = held.entries.firstOrNull { it.value.port == player }?.key?.takeIf { it in phones }
+
+    /** All a phone holds now, for the game. `pressed` is in libretro's numbers. */
+    fun phone(id: Int, pressed: Int, axes: IntArray) {
+        val pad = holder(id)
+        val menu = Pad.START or Pad.SELECT
+        if ((pressed and menu) == menu) {
+            pad.keys = 0
+            send(pad)
+            return Session.pause()
+        }
+        pad.keys = pressed
+        axes.copyInto(pad.axes)
+        var sticks = 0
+        if (!stick) {
+            if (axes[0] < -16384) sticks = sticks or Pad.LEFT
+            if (axes[0] > 16384) sticks = sticks or Pad.RIGHT
+            if (axes[1] < -16384) sticks = sticks or Pad.UP
+            if (axes[1] > 16384) sticks = sticks or Pad.DOWN
+        }
+        pad.sticks = sticks
+        send(pad)
+        triggers(pad)
+    }
+
     /** True while a controller is connected: the touch buttons make way for the picture. */
     var connected by mutableStateOf(false)
         private set
@@ -106,7 +150,6 @@ object Pads {
 
     fun watch() {
         val manager = KestrelApp.context.getSystemService(Context.INPUT_SERVICE) as InputManager
-        fun look() { connected = InputDevice.getDeviceIds().any { id -> InputDevice.getDevice(id)?.let(::isController) == true } }
         manager.registerInputDeviceListener(object : InputManager.InputDeviceListener {
             override fun onInputDeviceAdded(id: Int) = look()
             override fun onInputDeviceChanged(id: Int) = look()
@@ -118,6 +161,8 @@ object Pads {
         }, null)
         look()
     }
+
+    private fun look() { connected = phones.isNotEmpty() || InputDevice.getDeviceIds().any { id -> InputDevice.getDevice(id)?.let(::isController) == true } }
 
     fun isController(device: InputDevice) =
         !device.isVirtual && (device.supportsSource(InputDevice.SOURCE_GAMEPAD) || device.supportsSource(InputDevice.SOURCE_JOYSTICK))

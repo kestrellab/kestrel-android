@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab
 
+import com.samgoldsteinm.kestrellab.emulation.PhonePads
 import com.samgoldsteinm.kestrellab.library.CoverStyle
 import android.app.Application
 import android.content.Context
@@ -38,7 +39,7 @@ class KestrelApp : Application() {
         super.onCreate()
         context = this
         // Made here, before any screen: Compose state first made inside a screen can't be read elsewhere until it's done.
-        listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share, Manuals, Manuals.Batch, Art.All, Music).hashCode()
+        listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share, Manuals, Manuals.Batch, Art.All, Music, PhonePads).hashCode()
     }
 
     companion object {
@@ -152,6 +153,7 @@ object Prefs {
     var runAhead by choice("runAhead.frames", RunAhead.Off)
     /** Null follows the device's own language. */
     var language by maybe<GameLanguage>("gameLanguage")
+    var phonePads by flag("phoneControllers.on", false)
     var rumble by flag("controllerRumble", true)
     var rumbleStrength by number("controllerRumble.strength", 1f)
     var padOpacity by number("touch.opacity", 0.75f)

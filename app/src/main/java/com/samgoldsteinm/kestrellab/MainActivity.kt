@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab
 
+import com.samgoldsteinm.kestrellab.emulation.PhonePads
 import com.samgoldsteinm.kestrellab.ui.raised
 import android.os.Bundle
 import android.view.InputDevice
@@ -107,6 +108,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         Session.foreground()
         Share.foreground()
+        PhonePads.foreground(this)
         Music.foreground()
     }
 
@@ -114,6 +116,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         Session.background()
         Share.background()
+        PhonePads.background()
         Music.background()
         Manuals.Batch.stop("Stopped when Kestrel Lab left the screen. Start again to carry on.")
     }
@@ -124,7 +127,7 @@ class MainActivity : ComponentActivity() {
         if (!focused) Session.pause()
     }
 
-    private val inGame get() = App.playing != null && Session.stage == Session.Stage.Playing && !Session.paused
+    val inGame get() = App.playing != null && Session.stage == Session.Stage.Playing && !Session.paused
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (inGame && event.keyCode != KeyEvent.KEYCODE_BACK && Pads.key(event)) return true
@@ -149,6 +152,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** A button of a phone's, in the menus: the same as a controller's. */
+    fun phoneKey(id: Int, code: Int, down: Boolean, repeat: Int) {
+        // The menus can't be walked through while Android thinks in touches.
+        if (down && window.decorView.isInTouchMode) window.decorView.requestFocusFromTouch()
+        val now = android.os.SystemClock.uptimeMillis()
+        dispatchKeyEvent(KeyEvent(now, now, if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, repeat, 0, id, 0, 0, InputDevice.SOURCE_GAMEPAD))
+    }
+
     /** In menus the stick and the hat are left to Android, which turns them into the d-pad. */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (inGame && Pads.motion(event)) return true
@@ -167,7 +178,7 @@ private fun Root() {
     val home = remember { HomeState().also { HomeState.open = it } }
     val grid = remember { GridState() }
     val view = LocalView.current
-    val awake = Share.awake || App.reading != null || Manuals.Batch.running || Art.All.running
+    val awake = Share.awake || PhonePads.names.isNotEmpty() || App.reading != null || Manuals.Batch.running || Art.All.running
     DisposableEffect(awake) {
         view.keepScreenOn = awake
         onDispose { view.keepScreenOn = false }

@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab
 
+import com.samgoldsteinm.kestrellab.emulation.PhonePads
 import com.samgoldsteinm.kestrellab.library.ArtKind
 import android.net.Uri
 import kotlinx.coroutines.withContext
@@ -248,6 +249,7 @@ object SelfTest {
         options(Library.games.first { it.fileName == "selftest.nes" })
         rooms(Library.games.first { it.fileName == "selftest.nes" })
         covers(Library.games.first { it.fileName == "selftest.nes" })
+        phones(Library.games.first { it.fileName == "selftest.nes" })
         rewind(Library.games.first { it.fileName == "selftest.nes" })
         manuals(known)
         saves()
@@ -792,6 +794,89 @@ object SelfTest {
         check("its artwork can be removed", wait(10) { !Art.any(game.id) })
         flat.delete()
         Prefs.onlineCovers = online
+    }
+
+    /** A stand-in for a phone's browser: it fetches the page, joins with the code, walks the menus and plays. */
+    private suspend fun phones(game: Game) {
+        PhonePads.turn(true)
+        check("phones can join", wait(10) { PhonePads.running }, PhonePads.problem)
+        Prefs.settingsPart = SettingsPart.Controls
+        App.open(Page.Settings); shot("45-phones"); App.back()
+        val page = withContext(Dispatchers.IO) {
+            runCatching {
+                java.net.Socket("127.0.0.1", PhonePads.PORT).use {
+                    it.getOutputStream().write("GET /?k=1 HTTP/1.1\r\nHost: x\r\n\r\n".toByteArray())
+                    it.getInputStream().readBytes().decodeToString()
+                }
+            }.getOrDefault("")
+        }
+        check("a phone gets the controller page", "200 OK" in page && "</html>" in page, page.length)
+        val wrong = TestPhone(if (PhonePads.code == "000000") "111111" else "000000")
+        check("a wrong code is refused", wait(10) { wrong.said.any { "denied" in it } }, wrong.said.toList())
+        wrong.close()
+        val phone = TestPhone(PhonePads.code)
+        check("a phone joins as player 1", wait(10) { phone.said.any { "welcome" in it && "\"player\":1" in it } }, phone.said.toList())
+        phone.held = 1 shl 6; delay(500); phone.held = 0
+        check("its Start button opens the quick menu", wait(5) { App.quickMenu })
+        phone.held = 1 shl 1; delay(500); phone.held = 0
+        check("its B button closes it", wait(5) { !App.quickMenu })
+        App.open(Page.GameDetails(game.id)); delay(2500)
+        phone.held = 1; delay(500); phone.held = 0
+        check("its A button starts a game", wait(20) { Session.stage == Session.Stage.Playing && App.playing != null })
+        if (App.playing == null) { Session.play(game); wait(20) { Session.stage == Session.Stage.Playing } }
+        check("it is told the console", wait(5) { phone.said.any { "\"system\":\"nes\"" in it } }, phone.said.lastOrNull())
+        delay(1000)
+        phone.held = 1 shl 14
+        check("its buttons reach the game", wait(5) { (Pads.first[0] and Pad.RIGHT) != 0 }, Pads.first.toList())
+        phone.held = 0
+        check("and are let go", wait(5) { (Pads.first[0] and Pad.RIGHT) == 0 }, Pads.first.toList())
+        phone.silent = true
+        check("a phone that goes quiet is dropped, and the game waits", wait(8) { PhonePads.names.isEmpty() && Session.paused })
+        phone.close()
+        leave()
+        PhonePads.turn(false)
+        check("the door closes", wait(5) { !PhonePads.running })
+    }
+
+    private class TestPhone(code: String) {
+        val said = java.util.concurrent.CopyOnWriteArrayList<String>()
+        @Volatile var held = 0
+        @Volatile var silent = false
+        @Volatile private var socket: java.net.Socket? = null
+
+        init {
+            kotlin.concurrent.thread {
+                runCatching {
+                    val line = java.net.Socket("127.0.0.1", PhonePads.PORT)
+                    socket = line
+                    val out = line.getOutputStream()
+                    val input = java.io.DataInputStream(line.getInputStream())
+                    out.write(("GET /pad HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").toByteArray())
+                    val head = StringBuilder()
+                    while (!head.endsWith("\r\n\r\n")) head.append(input.readUnsignedByte().toChar())
+                    // The answer the standard gives for this key.
+                    if ("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" !in head) { said += "bad handshake"; return@thread }
+                    fun send(text: String) {
+                        val data = text.toByteArray()
+                        val mask = byteArrayOf(1, 2, 3, 4)
+                        out.write(byteArrayOf(0x81.toByte(), (data.size or 128).toByte()) + mask + ByteArray(data.size) { (data[it].toInt() xor mask[it % 4].toInt()).toByte() })
+                    }
+                    send("{\"t\":\"hello\",\"k\":\"$code\",\"name\":\"Test phone\",\"app\":\"browser\",\"v\":1}")
+                    kotlin.concurrent.thread {
+                        runCatching { while (!line.isClosed) { if (!silent) send("{\"t\":\"pad\",\"b\":$held,\"lx\":0,\"ly\":0,\"rx\":0,\"ry\":0,\"lt\":0,\"rt\":0}"); Thread.sleep(100) } }
+                    }
+                    while (true) {
+                        input.readUnsignedByte()
+                        val data = ByteArray(input.readUnsignedByte() and 127)
+                        input.readFully(data)
+                        said += data.decodeToString()
+                    }
+                }
+            }
+        }
+
+        fun close() { runCatching { socket?.close() } }
     }
 
     /** The same folder as if it were in the cloud, where a file is only opened when its name doesn't say enough. */

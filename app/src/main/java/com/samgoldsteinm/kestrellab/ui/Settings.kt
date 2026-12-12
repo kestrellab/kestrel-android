@@ -1,5 +1,15 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.samgoldsteinm.kestrellab.emulation.PhonePads
+import kotlinx.coroutines.delay
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.GridView
@@ -202,6 +212,7 @@ fun SettingsScreen() {
                     SwitchRow("Rumble", "Shakes the controller when the game does, or taps this device gently without one.", Prefs.rumble) { Prefs.rumble = it }
                     if (Prefs.rumble) SliderRow("Rumble strength", "${(Prefs.rumbleStrength * 100).toInt()}%", Prefs.rumbleStrength, 0.1f..1f) { Prefs.rumbleStrength = it }
                 }
+                PhonePadsCard()
                 Card("Touch buttons") {
                 SliderRow("How clearly they show", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
                 SliderRow("Size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }
@@ -229,6 +240,40 @@ fun SettingsScreen() {
         Ask("Remove ${Library.folderName(folder)}?", "Its games leave the library. The files, saves and save states are kept.", "Remove",
             { removing = null }) { Library.removeFolder(folder) }
     }
+}
+
+/** The code that lets a phone in, as a picture for its camera and as a number. */
+@Composable
+private fun PhonePadsCard() {
+    Card("Phones as controllers", "Any phone on the same Wi-Fi can be a controller, in its browser or in Kestrel Lab on an iPhone. Nothing goes through the internet.") {
+        SwitchRow("Use phones as controllers", "Up to four. It works while Kestrel Lab is open on this device.", Prefs.phonePads) { PhonePads.turn(it) }
+        PhonePads.problem?.let { Txt(it, 13f, weight = 600, colour = colours.rose, modifier = Modifier.padding(vertical = 8.dp)) }
+        if (Prefs.phonePads && PhonePads.problem == null) {
+            val code = PhonePads.code
+            val link by produceState<String?>(null, code) { while (true) { value = withContext(Dispatchers.IO) { PhonePads.link() }; delay(3000) } }
+            val address = link
+            val square = remember(address) { address?.let(::codeSquare) }
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
+                if (square != null) Image(square, "A code to scan with the phone's camera", Modifier.size(148.dp).clip(RoundedCornerShape(12.dp)), filterQuality = FilterQuality.None)
+                Column(Modifier.weight(1f), Arrangement.spacedBy(7.dp)) {
+                    if (address == null) Txt("Connect this device to your Wi-Fi first.", 15f, weight = 600)
+                    else {
+                        Txt("Scan this with the other phone's camera, and open the page it shows.", 15f, weight = 600)
+                        Txt("Or open ${address.substringBefore("/?")} in its browser and enter:", 13f, weight = 500, colour = Color.White.copy(alpha = 0.75f))
+                        Txt(code.chunked(3).joinToString(" "), 26f, weight = 800)
+                    }
+                }
+            }
+            PhonePads.names.values.forEach { Txt("$it is connected", 14f, weight = 600, colour = colours.v, modifier = Modifier.padding(vertical = 4.dp)) }
+        }
+    }
+}
+
+/** A QR code, one pixel to a square: drawn larger without smoothing. */
+private fun codeSquare(text: String): ImageBitmap {
+    val code = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 4))
+    val pixels = IntArray(code.width * code.height) { if (code.get(it % code.width, it / code.width)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
+    return Bitmap.createBitmap(pixels, code.width, code.height, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
 /** What each console can use from the player's own, and what is there already. */

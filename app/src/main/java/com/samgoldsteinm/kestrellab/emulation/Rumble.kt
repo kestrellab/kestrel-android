@@ -31,7 +31,9 @@ object Rumble {
                 for (player in 0..3) {
                     val strong = (all shr (player * 16) and 255).toInt()
                     val weak = (all shr (player * 16 + 8) and 255).toInt()
-                    feel(player, (maxOf(strong, weak * 2 / 3) * Prefs.rumbleStrength).toInt().coerceIn(0, 255))
+                    val phone = Pads.phone(player)
+                    if (phone != null) PhonePads.rumble(phone, strong / 255f * Prefs.rumbleStrength, weak / 255f * Prefs.rumbleStrength)
+                    else feel(player, (maxOf(strong, weak * 2 / 3) * Prefs.rumbleStrength).toInt().coerceIn(0, 255))
                 }
                 delay(30)
             }
@@ -41,7 +43,10 @@ object Rumble {
     fun stop() {
         job?.cancel()
         job = null
-        for (player in 0..3) feel(player, 0)
+        for (player in 0..3) {
+            val phone = Pads.phone(player)
+            if (phone != null) PhonePads.rumble(phone, 0f, 0f) else feel(player, 0)
+        }
     }
 
     private fun feel(player: Int, strength: Int) {
