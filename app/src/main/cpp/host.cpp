@@ -619,7 +619,19 @@ public:
                 end.resize(core.serialize_size());
                 return core.serialize(end.data(), end.size());
             };
-            if (play(one) && core.unserialize(first.data(), first.size()) && play(two)) result = one == two;
+            if (play(one) && core.unserialize(first.data(), first.size()) && play(two)) {
+                result = one == two;
+                // Where they part says whether it is the game or something that doesn't matter, like a time in the header.
+                if (!result) {
+                    size_t parts = 0;
+                    for (size_t i = 0, last = size_t(-2); i < std::min(one.size(), two.size()); i++) {
+                        if (one[i] == two[i]) continue;
+                        if (i != last + 1 && ++parts <= 12) LOG("exact: %zu bytes, differs from %zu: %02x %02x", one.size(), i, one[i], two[i]);
+                        last = i;
+                    }
+                    LOG("exact: %zu places differ, sizes %zu %zu", parts, one.size(), two.size());
+                }
+            }
             sound.muted = false;
         });
         return result;

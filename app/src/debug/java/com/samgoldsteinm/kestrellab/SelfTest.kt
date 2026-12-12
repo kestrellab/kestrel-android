@@ -157,7 +157,7 @@ object SelfTest {
         shot("03-cinema-glow")
         swipe(0.6f); shot("03-scrolled-1")
         touch(0.5f, 0.55f); shot("03-chosen")
-        swipe(0.12f); shot("03-scrolled-2")
+        swipe(0.28f); shot("03-scrolled-2")
         repeat(3) { swipe(-0.5f) }
         Prefs.deck = DeckStyle.Spotlight
         Prefs.tiles = TileStyle.Plain
@@ -501,6 +501,7 @@ object SelfTest {
 
     /** Run-ahead may only be offered where going back a moment and playing on gives exactly the same game. */
     private suspend fun exact(game: Game) {
+        if (game.system in RunAhead.unsure) return say("${game.system.label} goes back exactly: ${withContext(Dispatchers.Default) { Native.exact(10) }}")
         if (game.system !in RunAhead.systems) return
         val same = withContext(Dispatchers.Default) { Native.exact(10) }
         check("${game.system.label} goes back exactly, for run-ahead", same == 1, same)
