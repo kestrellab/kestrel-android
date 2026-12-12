@@ -40,6 +40,7 @@ jobs:
       - run: gradle :app:testDebugUnitTest --stacktrace
         env:
           KESTREL_WINDOWS_PLAYER: ${{ runner.temp }}/player/player.dll
+          KESTREL_LIVE: ${{ contains(github.event.head_commit.message, '[live]') }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

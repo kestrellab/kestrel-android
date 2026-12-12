@@ -261,6 +261,31 @@ class SessionTest {
         assertEquals("ended Android left", pc.said("ended "))
     }
 
+    /** The real lobby and its relay, once, only when a commit asks for it ([live]). */
+    @Test fun theRealLobby() {
+        org.junit.Assume.assumeTrue("only when asked", System.getenv("KESTREL_LIVE") == "true")
+        for (relayed in listOf(false, true)) {
+            val host = NetplaySession.host(game, "Test host").also { closing += it::leave }
+            if (relayed) host.socket.tamper = { relay, send -> if (relay) send() }
+            host.attach(options, 60.0)
+            wait("a room") { host.status.value.phase != NetplayPhase.OPENING }
+            assertEquals(NetplayPhase.WAITING, host.status.value.phase)
+            val hostGame = device(host, 1, 60)
+            val friend = NetplaySession.join(host.status.value.code!!, "Test friend").also { closing += it::leave }
+            if (relayed) friend.socket.tamper = { relay, send -> if (relay) send() }
+            found(friend)
+            friend.accept()
+            val friendGame = device(friend, 2, 60)
+            playing(host, friend)
+            assertEquals(relayed, host.status.value.relayed)
+            assertTrue("an internet address", host.socket.mapped?.isPublic == true)
+            inStep(hostGame, friendGame, frames = 400)
+            println("live, relayed $relayed: ${friend.status.value.roundTrip} ms, ${friend.status.value.delay} frames")
+            friend.leave()
+            host.leave()
+        }
+    }
+
     @Test fun theHostLeaves() {
         val lobby = lobby()
         val host = host(lobby)
