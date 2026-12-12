@@ -9,10 +9,10 @@ import java.nio.channels.FileChannel
 
 /** Games on discs: which console one belongs to, and the files beside it. A disc is always read where it is. */
 object Discs {
-    val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp")
+    val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso")
 
     /** The consoles whose games come on discs and that this version plays. */
-    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast)
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp)
 
     sealed interface Kind
     class Plays(val system: GameSystem) : Kind
@@ -53,8 +53,10 @@ object Discs {
                     val head = file.part(0, 0x28)
                     if (head.size < 0x28 || head.text(1, 3) != "PBP") "" else file.part(head.int(0x24).toLong() and 0xFFFFFFFFL, 8).text(0, 8)
                 }.orEmpty()
-                if (inside.startsWith("PSISOIMG") || inside.startsWith("PSTITLE")) Plays(GameSystem.Ps1) else Later
+                if (inside.startsWith("PSISOIMG") || inside.startsWith("PSTITLE")) Plays(GameSystem.Ps1) else Plays(GameSystem.Psp)
             }
+            // Packed, so nothing inside can be read here. PlayStation 2 discs are sometimes kept this way too.
+            "cso" -> named ?: Plays(GameSystem.Psp)
             "chd" -> {
                 // Compressed, so only its description is readable: a GD-ROM is always Dreamcast, a CD could be several.
                 val described = channel(uri, ::chdTracks).orEmpty()
@@ -73,7 +75,8 @@ object Discs {
     private fun forFolder(folder: String): Kind? {
         val plain = folder.lowercase().filter { it.isLetterOrDigit() }
         return when {
-            listOf("playstation2", "ps2", "psp", "portable", "segacd", "megacd", "gamecube", "wii", "3do", "pcengine", "turbografx").any { it in plain } -> Later
+            listOf("playstation2", "ps2", "segacd", "megacd", "gamecube", "wii", "3do", "pcengine", "turbografx").any { it in plain } -> Later
+            "psp" in plain || "portable" in plain -> Plays(GameSystem.Psp)
             "playstation" in plain || "ps1" in plain || "psx" in plain -> Plays(GameSystem.Ps1)
             "saturn" in plain -> Plays(GameSystem.Saturn)
             "dreamcast" in plain -> Plays(GameSystem.Dreamcast)
@@ -114,7 +117,7 @@ object Discs {
             val volume = sector(16)
             if (volume.text(1, 5) != "CD001" || volume.size < 190) continue
             val system = volume.text(8, 32)
-            if ("PLAYSTATION" !in system) return if ("PSP GAME" in system) Later else NotAGame
+            if ("PLAYSTATION" !in system) return if ("PSP GAME" in system) Plays(GameSystem.Psp) else NotAGame
             val root = sector(volume.int(158).toLong())
             var at = 0
             while (at + 34 < root.size && root[at].toInt() != 0) {

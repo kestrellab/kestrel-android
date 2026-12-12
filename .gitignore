@@ -10,5 +10,6 @@
 signing.properties
 /cores-built/
 /app/src/debug/assets/
+/app/src/main/assets/engines/
 /app/src/main/assets/licenses/*
 !/app/src/main/assets/licenses/Nunito-OFL.txt

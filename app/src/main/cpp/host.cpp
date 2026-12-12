@@ -1518,6 +1518,7 @@ private:
                 h.uses3d = true;
                 return true;
             }
+            case RETRO_ENVIRONMENT_SHUTDOWN: LOG("the emulator gave up on this game"); return true;
             case RETRO_ENVIRONMENT_SET_ROTATION: h.picture.turn = int(*static_cast<const unsigned *>(data) & 3); return true;
             case RETRO_ENVIRONMENT_GET_GAME_INFO_EXT:
                 if (data) *static_cast<const retro_game_info_ext **>(data) = &h.extended;

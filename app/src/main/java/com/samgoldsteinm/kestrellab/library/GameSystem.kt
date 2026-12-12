@@ -78,6 +78,9 @@ enum class GameSystem(
     PokemonMini("pokemonMini", "Pokémon Mini", "PM", "pokemini", setOf("min"), 0.78f, arc(7.5f), "Nintendo_-_Pokemon_Mini", 2001),
     Ds("nds", "Nintendo DS", "DS", "melonds", setOf("nds", "dsi", "ids"), 1.1f, arc(10f), "Nintendo_-_Nintendo_DS", 2004,
         mapOf("melonds_console_mode" to "DS", "melonds_touch_mode" to "Touch", "melonds_screen_layout" to "Top/Bottom", "melonds_use_fw_settings" to "disabled")),
+    Psp("psp", "PSP", "PSP", "ppsspp", emptySet(), 0.58f, arc(10.5f), "Sony_-_PlayStation_Portable", 2004,
+        mapOf("ppsspp_cpu_core" to "JIT", "ppsspp_backend" to "opengl", "ppsspp_internal_resolution" to "960x544", "ppsspp_fast_memory" to "enabled",
+            "ppsspp_frameskip" to "Off")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),
@@ -103,8 +106,11 @@ enum class GameSystem(
     /** Emulators that write files of their own under fixed names: each game gets a folder, so two never share one. */
     val ownFolder: Boolean get() = core !in setOf("mesen", "mesens", "mgba", "clownmdemu")
 
+    /** States big enough that keeping one is felt: no rewinding, and the place is kept only on leaving. As on the iPhone. */
+    val bigStates: Boolean get() = this == N64 || this == Saturn || this == Dreamcast || this == Psp || this == Jaguar
+
     /** Has a stick of its own: a controller's stick is then the stick, not another way to press the d-pad. */
-    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast
+    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp
 
     /** The controller the console is told it has, in libretro's numbers: for PlayStation, the one with sticks. */
     val controller: Int? get() = if (this == Ps1) (2 shl 8) or 5 else null
@@ -139,7 +145,7 @@ enum class GameSystem(
         }
 
         /** Games of consoles that are coming later: counted when a folder is added, so nothing goes missing silently. */
-        val comingLater = setOf("cso", "3ds", "cci", "cia", "rvz", "wbfs", "gcm", "gcz", "ciso", "wad", "xci", "nsp", "wua", "wux", "vpk", "32x", "fds", "d64", "adf", "tap", "tzx")
+        val comingLater = setOf("3ds", "cci", "cia", "rvz", "wbfs", "gcm", "gcz", "ciso", "wad", "xci", "nsp", "wua", "wux", "vpk", "32x", "fds", "d64", "adf", "tap", "tzx")
 
         private fun hsb(h: Float, s: Float, v: Float) = Color.hsv(((h % 1f) + 1f) % 1f * 360f, s, v)
     }

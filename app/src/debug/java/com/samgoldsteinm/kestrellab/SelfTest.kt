@@ -548,9 +548,9 @@ object SelfTest {
     /** Programs of ours that turn the screen blue. The others only loop: they show that the console starts and runs. */
     private val turnsBlue = setOf(GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.Sg1000, GameSystem.PcEngine, GameSystem.SuperGrafx,
         GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Pico8, GameSystem.Tic80, GameSystem.Wasm4, GameSystem.Ds, GameSystem.Ps1,
-        GameSystem.N64, GameSystem.Saturn, GameSystem.Dreamcast)
+        GameSystem.N64, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp)
 
-    private val heavy = setOf(GameSystem.Ps1, GameSystem.N64, GameSystem.Saturn, GameSystem.Dreamcast)
+    private val heavy = setOf(GameSystem.Ps1, GameSystem.N64, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp)
 
     private suspend fun tryOut(game: Game) {
         val name = game.system.label
@@ -571,7 +571,7 @@ object SelfTest {
         say("SHOT 12-play-${game.system.id}")
         delay(2500)
         if (game.system in heavy) {
-            say("$name has ${Native.moments().size - 2} moments to go back to, reason ${Native.moments().firstOrNull()}")
+            say("$name has ${(Native.moments()?.size ?: 2) - 2} moments to go back to, reason ${Native.moments()?.firstOrNull()}")
             if (ScreenEffect.supports(game.system)) {
                 GameSettings.change(game) { copy(effect = ScreenEffect.Crt) }
                 delay(500)

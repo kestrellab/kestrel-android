@@ -415,9 +415,10 @@ def n64() -> bytes:
     return bytes(rom)
 
 
-def disc(system_id: str, files: dict, first: bytes = b"", base: int = 0, raw: bool = False) -> bytes:
+def disc(system_id: str, files: dict, first: bytes = b"", base: int = 0, raw: bool = False, version: bytes = b";1") -> bytes:
     """A small data disc (ISO 9660): `first` opens it, then its directory and files. `base` is where on the disc the
-    track starts. raw writes whole 2352-byte sectors, with the data 24 bytes in, as PlayStation discs are kept."""
+    track starts. raw writes whole 2352-byte sectors, with the data 24 bytes in, as PlayStation discs are kept.
+    A name with slashes is in folders."""
     both16 = lambda n: n.to_bytes(2, "little") + n.to_bytes(2, "big")
     both32 = lambda n: n.to_bytes(4, "little") + n.to_bytes(4, "big")
 
@@ -426,9 +427,18 @@ def disc(system_id: str, files: dict, first: bytes = b"", base: int = 0, raw: bo
         return bytes([len(body) + 1 + (len(body) + 1) % 2]) + body + bytes((len(body) + 1) % 2)
 
     sectors = {i: first[i * 2048:(i + 1) * 2048].ljust(2048, b"\0") for i in range((len(first) + 2047) // 2048)}
-    entries, lba = [record(b"\0", 20, 2048, True), record(b"\1", 20, 2048, True)], 21
+    folders = [""]
+    for name in files:
+        parts = name.split("/")[:-1]
+        folders += [path for path in ("/".join(parts[:i + 1]) for i in range(len(parts))) if path not in folders]
+    at_sector = {path: 20 + i for i, path in enumerate(folders)}
+    up = lambda path: path.rpartition("/")[0]
+    entries = {path: [record(b"\0", at_sector[path], 2048, True), record(b"\1", at_sector[up(path)], 2048, True)] for path in folders}
+    for path in folders[1:]:
+        entries[up(path)].append(record(path.rpartition("/")[2].encode(), at_sector[path], 2048, True))
+    lba = 20 + len(folders)
     for name, data in files.items():
-        entries.append(record(name.encode() + b";1", lba, len(data), False))
+        entries[up(name)].append(record(name.rpartition("/")[2].encode() + version, lba, len(data), False))
         for at in range(0, max(len(data), 1), 2048):
             sectors[lba] = data[at:at + 2048].ljust(2048, b"\0")
             lba += 1
@@ -442,7 +452,8 @@ def disc(system_id: str, files: dict, first: bytes = b"", base: int = 0, raw: bo
     volume[156:190] = record(b"\0", 20, 2048, True)
     sectors[16] = bytes(volume)
     sectors[17] = b"\xffCD001\x01".ljust(2048, b"\0")
-    sectors[20] = b"".join(entries).ljust(2048, b"\0")
+    for path in folders:
+        sectors[at_sector[path]] = b"".join(entries[path]).ljust(2048, b"\0")
     out = bytearray()
     bcd = lambda n: n // 10 * 16 + n % 10
     for i in range(max(lba, 320)):  # a real disc is never shorter than a few seconds
@@ -461,6 +472,49 @@ def cue(track: str, kind: str) -> bytes:
 
 def ps1_disc() -> bytes:
     return disc("PLAYSTATION", {"SYSTEM.CNF": b"BOOT = cdrom:\\KST.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n", "KST.EXE": ps1_exe()}, raw=True)
+
+
+def psp_program() -> bytes:
+    """PSP ELF: fills a 512x272 picture in video memory with blue and shows it, through three of the system's display
+    calls. Expected middle pixel: blue."""
+    import struct
+    base, start = 0x08804000, 0x100  # where it is loaded, and where that begins in the file
+    info, code_at, stubs, names, numbers, calls = 0x000, 0x040, 0x100, 0x120, 0x130, 0x140  # from the base
+    lui = lambda r, v: 0x3C000000 | r << 16 | v
+    ori = lambda r, s, v: 0x34000000 | s << 21 | r << 16 | v
+    addiu = lambda r, s, v: 0x24000000 | s << 21 | r << 16 | v & 0xFFFF
+    call = lambda i: 0x0C000000 | (base + calls + 8 * i) >> 2 & 0x3FFFFFF
+    a0, a1, a2, a3, t0, t1, t2 = 4, 5, 6, 7, 8, 9, 10
+    code = [addiu(a0, 0, 0), addiu(a1, 0, 480), call(0), addiu(a2, 0, 272),                 # sceDisplaySetMode(0, 480, 272)
+            lui(t0, 0x4400), lui(t1, 2), ori(t1, t1, 0x2000), lui(t2, 0xFFFF),              # 512 * 272 pixels
+            0xAD0A0000, addiu(t1, t1, -1), 0x15200000 | -3 & 0xFFFF, addiu(t0, t0, 4),      # SW t2,(t0); ...; BNEZ t1
+            lui(a0, 0x4400), addiu(a1, 0, 512), addiu(a2, 0, 3), call(1), addiu(a3, 0, 0),  # sceDisplaySetFrameBuf
+            call(2), 0, 0x1000FFFD, 0]                                                      # sceDisplayWaitVblankStart, for ever
+    body = bytearray(0x160)
+    struct.pack_into("<HH28sIIIII", body, info, 0, 0x0101, b"KESTREL", base + 0x8000, base + stubs, base + stubs, base + stubs, base + stubs + 20)
+    struct.pack_into(f"<{len(code)}I", body, code_at, *code)
+    struct.pack_into("<IHHBBHII", body, stubs, base + names, 0, 0x4001, 5, 0, 3, base + numbers, base + calls)
+    body[names:names + 11] = b"sceDisplay\0"
+    struct.pack_into("<3I", body, numbers, 0x0E20F177, 0x289D82FE, 0x984C27E7)
+    for i in range(3):
+        struct.pack_into("<2I", body, calls + 8 * i, 0x03E00008, 0)  # JR RA; the system fills these in
+    head = b"\x7fELF\x01\x01\x01".ljust(16, b"\0") + struct.pack("<HHIIIIIHHHHHH", 2, 8, 1, base + code_at, 52, 0, 0x10A23001, 52, 32, 1, 40, 0, 0)
+    head += struct.pack("<8I", 1, start, base, start + info, len(body), len(body), 7, 16)
+    return head.ljust(start, b"\0") + bytes(body)
+
+
+def psp_disc() -> bytes:
+    import struct
+    facts = [("CATEGORY", "UG"), ("DISC_ID", "KSTR00001"), ("DISC_VERSION", "1.00"), ("PSP_SYSTEM_VER", "1.00"), ("TITLE", "Kestrel test")]
+    index, keys, data = b"", b"", b""
+    for key, value in facts:
+        size = len(value) + 1
+        index += struct.pack("<HHIII", len(keys), 0x0204, size, (size + 3) // 4 * 4, len(data))
+        keys += key.encode() + b"\0"
+        data += value.encode().ljust((size + 3) // 4 * 4, b"\0")
+    keys = keys.ljust((len(keys) + 3) // 4 * 4, b"\0")
+    sfo = struct.pack("<4sIIII", b"\0PSF", 0x101, 20 + len(index), 20 + len(index) + len(keys), len(facts)) + index + keys + data
+    return disc("PSP GAME", {"PSP_GAME/PARAM.SFO": sfo, "PSP_GAME/SYSDIR/EBOOT.BIN": psp_program()}, version=b"")
 
 
 def saturn_disc() -> bytes:
@@ -534,7 +588,7 @@ MORE = {
     "selftest.p8": lambda: b"pico-8 cartridge // http://www.pico-8.com\nversion 41\n__lua__\nfunction _draw()\n cls(12)\nend\n",
     "selftest.tic": tic, "selftest.wasm": wasm4, "selftest.uw8": lambda: wasm(b"upd", b"", 4), "selftest.gtr": gametank,
     "selftest.nx": lambda: b"#1:MAIN PROGRAM\nCLS\nDO\nWAIT VBL\nLOOP\n", "selftest.hex": lambda: b":02000000FFCF30\n:00000001FF\n",
-    "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc,
+    "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc, "PSP/selftest.iso": psp_disc,
     "Discs/selftest.cue": lambda: cue("track01.bin", "MODE1/2048"), "Discs/track01.bin": saturn_disc, "mpr-17933.bin": saturn_bios,
     "GD/selftest.gdi": lambda: b"3\n1 0 4 2048 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.bin 0\n",
     "GD/track01.bin": lambda: bytes(2048 * 300), "GD/track02.raw": lambda: bytes(2352 * 300), "GD/track03.bin": dreamcast_disc,

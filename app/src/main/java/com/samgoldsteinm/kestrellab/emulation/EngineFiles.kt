@@ -1,0 +1,33 @@
+package com.samgoldsteinm.kestrellab.emulation
+
+import com.samgoldsteinm.kestrellab.BuildConfig
+import com.samgoldsteinm.kestrellab.KestrelApp
+import com.samgoldsteinm.kestrellab.library.GameSystem
+import java.io.File
+import java.util.zip.ZipInputStream
+
+/**
+ * What an emulator reads while it runs, from its own source: PPSSPP's fonts and lists. It comes in the app and is unpacked
+ * the first time it is needed, apart from the player's own system files so neither is ever taken for the other.
+ */
+object EngineFiles {
+    /** The folder this console's emulator looks in, or null when that is the player's system files. Off the main thread. */
+    fun folder(system: GameSystem): File? {
+        if (system != GameSystem.Psp) return null
+        val root = File(KestrelApp.context.filesDir, "Engines")
+        val ready = File(root, "PPSSPP.version")
+        val version = BuildConfig.VERSION_CODE.toString()
+        if (ready.isFile && ready.readText() == version) return root
+        ready.delete()
+        val inside = File(root, "PPSSPP").apply { deleteRecursively(); mkdirs() }
+        ZipInputStream(KestrelApp.context.assets.open("engines/PPSSPP.zip").buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.isDirectory) continue
+                File(inside, entry.name).apply { parentFile?.mkdirs() }.outputStream().use(zip::copyTo)
+            }
+        }
+        ready.writeText(version)
+        return root
+    }
+}

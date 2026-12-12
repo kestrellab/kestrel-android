@@ -23,7 +23,7 @@ enum class ScreenEffect(val label: String, val detail: String) {
 
     companion object {
         val handhelds = setOf(GameBoy, Lynx, GameGear, GameBoyColor, NeoGeoPocket, WonderSwan, GameBoyAdvance, Ds, PokemonMini, GameAndWatch,
-            Supervision, MegaDuck, Arduboy, Vmu)
+            Supervision, MegaDuck, Arduboy, Vmu, Psp)
         val televisions = setOf(Atari2600, Nes, Sg1000, MasterSystem, Snes, PcEngine, SuperGrafx, Genesis, Jaguar, NeoGeo, Intellivision, ColecoVision,
             Atari5200, Atari7800, ChannelF, Odyssey2, SuperCassetteVision, Uzebox, CreatiVision, MyVision, Ps1, N64, Saturn)
 
@@ -84,6 +84,7 @@ enum class GameLanguage(val label: String, private val code: String) {
             WonderSwan -> "wswan_language" to mapOf(English to "english", Japanese to "japanese")
             Dreamcast -> "reicast_language" to entries.associateWith { it.name }
             Saturn -> "beetle_saturn_autortc_lang" to entries.associateWith { it.name.lowercase() }
+            Psp -> "ppsspp_language" to entries.associateWith { it.name }
             else -> null
         }
 
@@ -103,7 +104,8 @@ enum class GameLanguage(val label: String, private val code: String) {
 /** How finely the consoles that draw in 3D make their picture. The first is the console's own; the iPhone app offers the same. */
 object Resolution {
     private val known = mapOf(N64 to ("mupen64plus-43screensize" to listOf("320x240", "640x480", "960x720", "1280x960")),
-        Dreamcast to ("reicast_internal_resolution" to listOf("640x480", "1280x960", "1920x1440")))
+        Dreamcast to ("reicast_internal_resolution" to listOf("640x480", "1280x960", "1920x1440")),
+        Psp to ("ppsspp_internal_resolution" to listOf("480x272", "960x544", "1440x816")))
 
     fun choices(system: GameSystem): List<String> = known[system]?.second.orEmpty()
     /** What a game starts with when nothing else is chosen. */

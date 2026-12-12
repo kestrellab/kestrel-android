@@ -47,6 +47,7 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
   mupen64plus-next with GLideN64 (Nintendo 64): https://github.com/libretro/mupen64plus-libretro-nx, GPL-2.0-or-later
   Beetle Saturn, from Mednafen (Sega Saturn): https://github.com/libretro/beetle-saturn-libretro, GPL-2.0-or-later
   Flycast (Dreamcast): https://github.com/flyinghead/flycast, GPL-2.0-or-later
+  PPSSPP (PSP): https://github.com/hrydgard/ppsspp, GPL-2.0-or-later, with FFmpeg (https://ffmpeg.org), LGPL-2.1-or-later
 
 The libretro API header is by the RetroArch team, under the MIT licence.
 The screen effects (app/src/main/cpp/effects.h) come from the libretro shader collections, as adapted by Texel:

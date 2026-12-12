@@ -104,6 +104,7 @@ private fun faces(system: GameSystem): Faces = when (system) {
     GameSystem.Snes, GameSystem.Uzebox, GameSystem.Ds -> Faces(diamond, left = shoulderL, right = shoulderR)
     GameSystem.Ps1 -> Faces(listOf(Pad.B to "✕", Pad.A to "○", Pad.Y to "□", Pad.X to "△"), left = Pad.L to "L1", right = Pad.R to "R1",
         left2 = Pad.L2 to "L2", right2 = Pad.R2 to "R2", stick = Stick.Second)
+    GameSystem.Psp -> Faces(listOf(Pad.B to "✕", Pad.A to "○", Pad.Y to "□", Pad.X to "△"), left = shoulderL, right = shoulderR, stick = Stick.Second)
     GameSystem.Saturn -> Faces(listOf(Pad.B to "A", Pad.A to "B", Pad.R to "C", Pad.Y to "X", Pad.X to "Y", Pad.L to "Z"), select = null,
         left = Pad.L2 to "L", right = Pad.R2 to "R")
     GameSystem.N64 -> Faces(listOf(Pad.B to "A", Pad.Y to "B"), select = null, left = Pad.SELECT to "L", right = Pad.R2 to "R", left2 = Pad.L2 to "Z",
@@ -319,12 +320,10 @@ fun TouchPad(layout: TouchLayout?) {
             drawText(text, topLeft = Offset(key.x - text.size.width / 2f, key.y - text.size.height / 2f))
         }
         layout.stick?.let { stick ->
+            fun round(at: Offset, r: Float) = Path().apply { addOval(androidx.compose.ui.geometry.Rect(at, r)) }
             val middle = Offset(stick.x, stick.y)
-            drawCircle(Color.Black.copy(alpha = 0.28f), stick.r, middle)
-            drawCircle(edge, stick.r, middle, style = line)
-            val cap = middle + lean * (stick.r * 0.5f)
-            if (lean == Offset.Zero) drawCircle(face, stick.r * 0.56f, cap) else drawCircle(p.brand, stick.r * 0.56f, cap, alpha = 0.85f)
-            drawCircle(if (lean == Offset.Zero) edge else Color.White, stick.r * 0.56f, cap, style = line)
+            cap(round(middle, stick.r), false)
+            cap(round(middle + lean * (stick.r * 0.5f), stick.r * 0.56f), lean != Offset.Zero)
         }
         // The d-pad: one rounded cross, each arm lighting on its own.
         val r = layout.padR

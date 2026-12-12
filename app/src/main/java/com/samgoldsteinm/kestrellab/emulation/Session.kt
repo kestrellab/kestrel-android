@@ -99,7 +99,7 @@ object Session {
                         return@withContext "This game is too big to open."
                     }
                     val context = KestrelApp.context
-                    val system = SystemFiles.folder
+                    val system = EngineFiles.folder(game.system) ?: SystemFiles.folder
                     val saves = File(context.filesDir, "Saves").apply { mkdirs() }
                     val own = if (game.system.ownFolder) File(saves, game.id).apply { mkdirs() } else saves
                     // For the few emulators that only open files: a copy that lasts as long as the game is being played.
@@ -236,7 +236,7 @@ object Session {
         Native.ahead(own.ahead(game.system).ordinal)
         // Three minutes where states are small, with a picture a second; half a minute elsewhere.
         val long = game.system in LONG_REWIND
-        Native.remember(if (!Prefs.rewind || !game.system.states) 0 else if (long) 720 else 120, if (long) 4 else 1)
+        Native.remember(if (!Prefs.rewind || !game.system.states || game.system.bigStates) 0 else if (long) 720 else 120, if (long) 4 else 1)
         Pads.use(game.system, Mappings.active(game), own.hold)
         applyArea()
     }
@@ -328,7 +328,7 @@ object Session {
     /** The moments this game can go back to, the oldest first and now last, in seconds before now. */
     class Moments(val back: FloatArray, /** Why there are none, in words for the player. */ val none: String)
 
-    val canRewind: Boolean get() = online == null && stage == Stage.Playing && Prefs.rewind && App.playing?.system?.states == true
+    val canRewind: Boolean get() = online == null && stage == Stage.Playing && Prefs.rewind && App.playing?.system?.let { it.states && !it.bigStates } == true
 
     fun openRewind() {
         if (!canRewind || rewinding) return

@@ -1,0 +1,28 @@
+Kestrel Lab: ad hoc server chosen by the frontend, and the shipped adhoc-servers.json / infra-dns.json used
+instead of downloads.
+
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 765da12..ce4b6f0 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -1090,6 +1090,20 @@ static void check_variables(CoreParameter &coreParam)
+    else
+       g_Config.sProAdhocServer = changeProAdhocServer;
+ 
++   // Kestrel Lab: the frontend names the ad hoc server itself (any host from PPSSPP's own server list, or the
++   // player's custom one) in KESTREL_PPSSPP_ADHOC_SERVER, since a core option can only offer a fixed list.
++   if (const char *server = getenv("KESTREL_PPSSPP_ADHOC_SERVER"))
++   {
++      if (*server)
++         g_Config.sProAdhocServer = server;
++   }
++   // Kestrel Lab: the server list (adhoc-servers.json, which says which servers relay) and the infrastructure DNS
++   // list (infra-dns.json) are read from the files shipped in the system folder's PPSSPP directory, never downloaded
++   // from metadata.ppsspp.org (in game, PPSSPP looks the server up in its cached or shipped list only; without the
++   // file every server ran peer to peer, without relay).
++   g_Config.sAdhocServerListUrl = "";
++   g_Config.bDontDownloadInfraJson = true;
++
+    g_Config.bTexHardwareScaling = g_Config.sTextureShaderName != "Off";
+ 
+    if (gpu && (g_Config.iTexScalingType != iTexScalingType_prev

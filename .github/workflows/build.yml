@@ -29,7 +29,7 @@ jobs:
                virtualjaguar, prosystem, a5200, freeintv, pokemini, vecx, gw, o2em, freechaf,
                potator, sameduck, jollycv, vemulator, emuscv, geolith, uzem, fake08, lowresnx,
                jaxe, gametank, uw8, arduous, wasm4, tic80, melonds,
-               pcsx_rearmed, mupen64plus_next, mednafen_saturn, flycast]
+               pcsx_rearmed, mupen64plus_next, mednafen_saturn, flycast, ppsspp]
     steps:
       - uses: actions/checkout@v4
       # A core is rebuilt only when its pin, its patches or the build script change.
@@ -38,7 +38,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/cores/${{ matrix.core }}
-          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles(format('cores/{0}.sh', contains(fromJSON('["mesen","mesens","mgba","clownmdemu"]'), matrix.core) && 'build-core' || 'build-more'), format('cores/{0}', contains(fromJSON('["pcsx_rearmed","mednafen_saturn","flycast"]'), matrix.core) && 'files.c' || 'none'), format('cores/patches/{0}-*.patch', matrix.core)) }}
+          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles(format('cores/{0}.sh', contains(fromJSON('["mesen","mesens","mgba","clownmdemu"]'), matrix.core) && 'build-core' || 'build-more'), format('cores/{0}', contains(fromJSON('["pcsx_rearmed","mednafen_saturn","flycast","ppsspp"]'), matrix.core) && 'files.c' || 'none'), format('cores/patches/{0}-*.patch', matrix.core)) }}
       - name: Build from source
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -80,6 +80,8 @@ jobs:
             cp "$text" "app/src/main/assets/licenses/$name.txt"
           done
           cp LICENSE app/src/main/assets/licenses/Kestrel_Lab.txt
+          cp cores-built/ppsspp_ffmpeg.LICENSE.txt app/src/main/assets/licenses/FFmpeg.txt
+          mkdir -p app/src/main/assets/engines && cp cores-built/ppsspp_assets.zip app/src/main/assets/engines/PPSSPP.zip
           python3 tools/make_test_roms.py app/src/debug/assets/selftest
       - name: Build
         env:
