@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import com.samgoldsteinm.kestrellab.BuildConfig
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.Prefs
 import java.io.File
@@ -87,26 +88,178 @@ object Art {
         }
     }
 
+    // ---- The picture behind Cinema -------------------------------------------------------------------------------
+
+    /** How far down a tall picture the part that is shown begins. */
+    const val HERO_TOP = 0.28f
+    private val heroes = LruCache<String, ImageBitmap>(4)
+    private val enlarging = Semaphore(1)
+    private val heroRevisions = mutableStateMapOf<String, Int>()
+
+    fun heroFile(id: String) = File(folder, "$id.hero")
+
     /**
-     * A tiny, softened picture of the cover's colours. Stretched over the screen it looks like a wide blur, for the
-     * price of drawing one small picture.
+     * The game's art for a whole screen: wide art made for it when there is some, otherwise its cover enlarged with care,
+     * which a plain stretch is not. Null until it is ready; nothing waits for it.
      */
     @Composable
-    fun field(game: Game): ImageBitmap? {
-        val key = "${game.id}/${revisions[game.id] ?: 0}/${file(game.id).exists()}"
-        var image by remember(key) { mutableStateOf(fields.get(key)) }
+    fun hero(game: Game): ImageBitmap? {
+        val key = "${game.id}/${revisions[game.id] ?: 0}/${heroRevisions[game.id] ?: 0}"
+        var image by remember(key) { mutableStateOf(heroes.get(key)) }
         LaunchedEffect(key) {
-            if (image == null) image = withContext(Dispatchers.IO) { soften(game) }.also { fields.put(key, it) }
+            if (image == null) image = enlarging.withPermit {
+                heroes.get(key) ?: withContext(Dispatchers.Default) { makeHero(game.id) }?.also { heroes.put(key, it) }
+            }
+            findHero(game)
         }
         return image
     }
 
-    private fun soften(game: Game): ImageBitmap {
+    fun makeHero(id: String): ImageBitmap? = runCatching {
+        if (heroFile(id).exists()) ImageDecoder.decodeBitmap(ImageDecoder.createSource(heroFile(id))).asImageBitmap()
+        else if (file(id).exists()) enlarge(file(id)) else null
+    }.onFailure { Log.w("kestrel-art", "no large picture", it) }.getOrNull()
+
+    /** A cover at up to four times its size: sharpened a little, then enlarged along smooth curves rather than straight lines. */
+    private fun enlarge(file: File): ImageBitmap {
+        val whole = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val longer = max(info.size.width, info.size.height)
+            if (longer > 2000) decoder.setTargetSize(max(1, info.size.width * 2000 / longer), max(1, info.size.height * 2000 / longer))
+        }.copy(Bitmap.Config.ARGB_8888, false)
+        // Only the part that can be seen. The screen shows the same share of what is left, so it stays where it was.
+        val w = whole.width
+        val h = min(whole.height, max(1, (w / 1.3f).toInt()))
+        val top = ((whole.height - h) * HERO_TOP).toInt()
+        val tw = min(2000, w * 4)
+        fun onCard(bitmap: Bitmap) = (bitmap.copy(Bitmap.Config.HARDWARE, false) ?: bitmap).asImageBitmap()
+        if (tw < w * 1.2f) return onCard(Bitmap.createBitmap(whole, 0, top, w, h))
+        val th = max(1, (h.toLong() * tw / w).toInt())
+        val pixels = IntArray(w * h).also { whole.getPixels(it, 0, w, 0, top, w, h) }
+        val result = IntArray(tw * th) { 255 shl 24 }
+        val (acrossAt, acrossBy) = curve(w, tw)
+        val (downAt, downBy) = curve(h, th)
+        val wide = FloatArray(tw * h)
+        val source = FloatArray(w * h)
+        val sharp = FloatArray(w * h)
+        for (shift in intArrayOf(16, 8, 0)) {
+            for (i in pixels.indices) source[i] = ((pixels[i] shr shift) and 255).toFloat()
+            for (y in 0 until h) for (x in 0 until w) {
+                val at = y * w + x
+                val left = if (x > 0) at - 1 else at
+                val right = if (x < w - 1) at + 1 else at
+                val up = if (y > 0) at - w else at
+                val down = if (y < h - 1) at + w else at
+                sharp[at] = source[at] + 0.18f * (4 * source[at] - source[left] - source[right] - source[up] - source[down])
+            }
+            for (y in 0 until h) for (x in 0 until tw) {
+                var sum = 0f
+                for (k in 0 until 4) sum += sharp[y * w + acrossAt[x * 4 + k]] * acrossBy[x * 4 + k]
+                wide[y * tw + x] = sum
+            }
+            for (y in 0 until th) {
+                val a = downAt[y * 4] * tw; val b = downAt[y * 4 + 1] * tw; val c = downAt[y * 4 + 2] * tw; val d = downAt[y * 4 + 3] * tw
+                val wa = downBy[y * 4]; val wb = downBy[y * 4 + 1]; val wc = downBy[y * 4 + 2]; val wd = downBy[y * 4 + 3]
+                for (x in 0 until tw) {
+                    val value = wide[a + x] * wa + wide[b + x] * wb + wide[c + x] * wc + wide[d + x] * wd
+                    result[y * tw + x] = result[y * tw + x] or ((value + 0.5f).toInt().coerceIn(0, 255) shl shift)
+                }
+            }
+        }
+        return onCard(Bitmap.createBitmap(result, tw, th, Bitmap.Config.ARGB_8888))
+    }
+
+    /** For each place in the larger line, the four places it comes from and how much of each (Catmull-Rom). */
+    private fun curve(from: Int, to: Int): Pair<IntArray, FloatArray> {
+        val places = IntArray(to * 4)
+        val shares = FloatArray(to * 4)
+        for (i in 0 until to) {
+            val at = (i + 0.5f) * from / to - 0.5f
+            val base = kotlin.math.floor(at).toInt()
+            val t = at - base
+            for (k in 0 until 4) places[i * 4 + k] = (base - 1 + k).coerceIn(0, from - 1)
+            shares[i * 4] = ((-t + 2) * t - 1) * t / 2
+            shares[i * 4 + 1] = ((3 * t - 5) * t * t + 2) / 2
+            shares[i * 4 + 2] = ((-3 * t + 4) * t + 1) * t / 2
+            shares[i * 4 + 3] = (t - 1) * t * t / 2
+        }
+        return places to shares
+    }
+
+    private val heroAsked = mutableSetOf<String>()
+
+    /** Looks for wide art on SteamGridDB, as the iPhone app does, for a game it knows by exactly this name. */
+    private fun findHero(game: Game) {
+        if (BuildConfig.STEAMGRIDDB_KEY.isEmpty() || !Prefs.onlineCovers || heroFile(game.id).exists() || !heroAsked.add(game.id)) return
+        KestrelApp.scope.launch {
+            val found = fetching.withPermit {
+                withContext(Dispatchers.IO) {
+                    val none = File(folder, "${game.id}.nohero")
+                    if (none.exists() && System.currentTimeMillis() - none.lastModified() < 7 * DAY) return@withContext false
+                    try {
+                        val data = wideArt(game.title)
+                        if (data == null) {
+                            none.writeText("")
+                            return@withContext false
+                        }
+                        // Kept no larger than a screen shows, in a form that opens quickly.
+                        val picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data))) { decoder, info, _ ->
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            val scale = min(1f, 1240f / info.size.height)
+                            val w = max(1, (info.size.width * scale).toInt())
+                            val h = max(1, (info.size.height * scale).toInt())
+                            decoder.setTargetSize(w, h)
+                            val kept = min(w, (h * 2.6f).toInt().coerceAtLeast(1))
+                            decoder.crop = android.graphics.Rect((w - kept) / 2, 0, (w - kept) / 2 + kept, h)
+                        }
+                        val part = File(folder, "${game.id}.heropart")
+                        part.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 92, it) } && part.renameTo(heroFile(game.id))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (error: Exception) {
+                        Log.w("kestrel-art", "no wide art for now", error)
+                        false
+                    }
+                }
+            }
+            if (found) heroRevisions[game.id] = (heroRevisions[game.id] ?: 0) + 1
+        }
+    }
+
+    private fun wideArt(title: String): ByteArray? {
+        fun ask(path: String) = get("https://www.steamgriddb.com/api/v2/$path", BuildConfig.STEAMGRIDDB_KEY)
+            ?.let { Json.parseToJsonElement(String(it)).jsonObject["data"]?.jsonArray?.map { item -> item.jsonObject } }.orEmpty()
+        val wanted = key(title)
+        if (wanted.isEmpty()) return null
+        val game = ask("search/autocomplete/" + URLEncoder.encode(title, "UTF-8").replace("+", "%20"))
+            .firstOrNull { key(it["name"]!!.jsonPrimitive.content) == wanted } ?: return null
+        val pictures = ask("heroes/game/${game["id"]!!.jsonPrimitive.content}?types=static&nsfw=false&humor=false").take(6)
+        // The most liked comes first; one of the next few is taken instead when only it is large enough to stay sharp.
+        val best = pictures.firstOrNull { (it["width"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0) >= 3000 } ?: pictures.firstOrNull() ?: return null
+        return get(best["url"]!!.jsonPrimitive.content)
+    }
+
+    /**
+     * A tiny, softened picture of the cover's colours. Stretched over the screen it looks like a wide blur, for the
+     * price of drawing one small picture. `wide` takes them from the wide art behind Cinema, when there is some.
+     */
+    @Composable
+    fun field(game: Game, wide: Boolean = false): ImageBitmap? {
+        val hero = wide && remember(game.id, heroRevisions[game.id]) { heroFile(game.id).exists() }
+        val key = "${game.id}/${revisions[game.id] ?: 0}/${file(game.id).exists()}" + if (hero) "/hero${heroRevisions[game.id] ?: 0}" else ""
+        var image by remember(key) { mutableStateOf(fields.get(key)) }
+        LaunchedEffect(key) {
+            if (image == null) image = withContext(Dispatchers.IO) { soften(game, if (hero) heroFile(game.id) else file(game.id)) }.also { fields.put(key, it) }
+        }
+        return image
+    }
+
+    private fun soften(game: Game, from: File): ImageBitmap {
         val w = 96
         val h = 72
         val pixels = IntArray(w * h)
         val small = runCatching {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file(game.id))) { decoder, info, _ ->
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(from)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 // Cut to the screen's shape from the middle, then shrunk.
                 val scale = max(w.toFloat() / info.size.width, h.toFloat() / info.size.height)
@@ -190,6 +343,9 @@ object Art {
         file(game.id).delete()
         File(folder, "${game.id}.none").delete()
         asked.remove(game.id)
+        heroFile(game.id).delete()
+        File(folder, "${game.id}.nohero").delete()
+        heroAsked.remove(game.id)
         changed(game.id)
     }
 
@@ -253,11 +409,12 @@ object Art {
     }
 
     /** Null when it isn't there; an exception when it couldn't be asked. */
-    private fun get(address: String): ByteArray? {
+    private fun get(address: String, login: String? = null): ByteArray? {
         val connection = URL(address).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
         connection.readTimeout = 20_000
         connection.setRequestProperty("User-Agent", "KestrelLab")
+        if (login != null) connection.setRequestProperty("Authorization", "Bearer $login")
         try {
             return when (val status = connection.responseCode) {
                 200 -> connection.inputStream.use { it.readBytes() }

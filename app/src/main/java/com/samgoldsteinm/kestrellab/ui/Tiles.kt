@@ -163,8 +163,8 @@ fun GameTile(game: Game, style: TileStyle, aspect: Float, mixed: Boolean, showsN
         }
         TileStyle.Glow -> Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
             val field = Art.field(game)
-            // The art's own colours, spread out softly beneath the tile.
-            Box((if (field != null) Modifier.glow(Color.White.copy(alpha = 0.85f), 12.dp, 14.dp, 10.dp, picture = field) else Modifier)
+            // The art's own colours, spread out softly on every side of the tile.
+            Box((if (field != null) Modifier.glow(Color.White.copy(alpha = 0.85f), 12.dp, 15.dp, 3.dp, picture = field) else Modifier)
                 .ring(lit, 12.dp, 3.dp).glow(Color.Black.copy(alpha = 0.5f), 12.dp, 5.dp, 3.dp)) {
                 art(12.dp, Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(12.dp)))
             }

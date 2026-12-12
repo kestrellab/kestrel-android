@@ -103,6 +103,14 @@ object SelfTest {
             Prefs.palette = Palette.entries[tiles.ordinal + 1]
             shot("03-tiles-${tiles.name}")
         }
+        val large = withContext(Dispatchers.Default) { Art.makeHero(known.id) }
+        check("a cover is made large enough for the whole screen", (large?.width ?: 0) >= 1200, "${large?.width} by ${large?.height}")
+        Prefs.deck = DeckStyle.Cinema
+        Prefs.tiles = TileStyle.Glow
+        Prefs.palette = Palette.Sakura
+        delay(4000)
+        shot("03-cinema-glow")
+        Prefs.deck = DeckStyle.Spotlight
         Prefs.tiles = TileStyle.Plain
         Prefs.palette = Palette.Neon
         Prefs.touchGrid = true

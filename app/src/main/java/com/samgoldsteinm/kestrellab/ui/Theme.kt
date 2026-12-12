@@ -216,13 +216,17 @@ class Frost(private val pictures: List<ImageBitmap?>, private val position: () -
 
 val LocalFrost = compositionLocalOf<Frost?> { null }
 
-/** The app's glass: it stands a little off the page, is lit from above, and its edge catches the light. */
+/**
+ * The app's glass: it stands a little off the page, is lit from above, and its edge catches the light. `lit` adds a soft
+ * glow of the theme's colour all the way round.
+ */
 @Composable
-fun Modifier.glass(radius: Dp, dark: Float = 0f, lifted: Boolean = true): Modifier {
+fun Modifier.glass(radius: Dp, dark: Float = 0f, lifted: Boolean = true, lit: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius)
     val frost = LocalFrost.current
     val at = remember { mutableStateOf(Offset.Zero) }
     return (if (lifted) glow(Color.Black.copy(alpha = 0.42f), radius, 8.dp, 4.dp, hollow = true) else this)
+        .then(if (lit) Modifier.glow(colours.v.copy(alpha = 0.42f), radius, 11.dp, hollow = true) else Modifier)
         .then(if (frost != null) Modifier.onGloballyPositioned { at.value = it.positionInRoot() } else Modifier)
         .clip(shape)
         .drawBehind {

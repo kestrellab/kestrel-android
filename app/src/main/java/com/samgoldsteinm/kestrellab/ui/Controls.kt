@@ -65,7 +65,7 @@ object Symbols {
 /** The screen's buttons, together in one pane of glass. */
 @Composable
 fun BarGlass(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
-    Row(modifier.height(44.dp).glass(22.dp, 0.22f).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+    Row(modifier.height(44.dp).glass(22.dp, 0.22f, lit = true).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, content = content)
 
 @Composable
 fun BarButton(icon: ImageVector, label: String, action: () -> Unit) {

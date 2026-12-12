@@ -80,6 +80,7 @@ jobs:
           SIGNING_KEY_P12: ${{ secrets.SIGNING_KEY_P12 }}
           KESTREL_SIGNING_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           KESTREL_BUILD: ${{ github.run_number }}
+          STEAMGRIDDB_KEY: ${{ secrets.STEAMGRIDDB_KEY }}
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" > /dev/null || true
           # Pull requests from outside have no key: their release build stays unsigned.

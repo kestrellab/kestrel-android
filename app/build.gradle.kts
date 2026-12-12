@@ -19,6 +19,8 @@ android {
         targetSdk = 36
         versionCode = (System.getenv("KESTREL_BUILD") ?: "1").toInt()
         versionName = "0.1.0"
+        // SteamGridDB's login for wide art, from CI's secrets. Without it covers are enlarged instead.
+        buildConfigField("String", "STEAMGRIDDB_KEY", "\"${System.getenv("STEAMGRIDDB_KEY").orEmpty().filter { it.isLetterOrDigit() }}\"")
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }

@@ -51,6 +51,9 @@ enum class DeckStyle(val label: String, val detail: String) {
     Spines("Spines", "The others stand as spines; the chosen one opens out.")
 }
 
+/** How much of a large screen there is: 0 on a phone held sideways, 1 on a tablet, where Cinema's words and films grow. */
+fun roomy(scale: Float) = ((scale - 1f) / 0.25f).coerceIn(0f, 1f)
+
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 
 /** Runs the deck to a game with the iPhone's spring. */
@@ -245,7 +248,7 @@ private fun Cinema(games: List<Game>, position: () -> Float, current: Int, scale
     val brand = colours.brand
     val growth = 0.04f
     Layout(content = {
-        Box(Modifier.graphicsLayer { alpha = settled(position()) }) { info(games[current], 28f * min(scale, 1.4f), true) }
+        Box(Modifier.graphicsLayer { alpha = settled(position()) }) { info(games[current], 28f * min(scale, 1.4f) * mix(1f, 1.2f, roomy(scale)), true) }
         games.forEachIndexed { index, game ->
             key(game.id) {
                 Box(Modifier.glow(Color.Black.copy(alpha = 0.45f), 12.dp, 8.dp, 5.dp).drawWithCache {
@@ -258,7 +261,7 @@ private fun Cinema(games: List<Game>, position: () -> Float, current: Int, scale
                             CornerRadius(14.dp.toPx()), near, Stroke(line))
                     }
                 }) {
-                    DeckArt(game, 12.dp, Modifier.fillMaxSize().card(index, current, game, open, select), 400) {
+                    DeckArt(game, 12.dp, Modifier.fillMaxSize().card(index, current, game, open, select), if (roomy(scale) > 0f) 900 else 400) {
                         (1 - max(0f, 1 - abs(index - position()))) * 0.12f
                     }
                 }
@@ -268,13 +271,14 @@ private fun Cinema(games: List<Game>, position: () -> Float, current: Int, scale
         val dp = density * scale
         val w = space.maxWidth.toFloat()
         val h = space.maxHeight.toFloat()
-        val tw = 123 * dp
-        val th = 69 * dp
+        val grown = mix(1f, 1.4f, roomy(scale))
+        val tw = 123 * dp * grown
+        val th = 69 * dp * grown
         val gap = 12 * dp
         val words = parts[0].measure(Constraints(maxWidth = (w * 0.44f).roundToInt()))
         val films = parts.drop(1).map { it.measure(Constraints.fixed(tw.roundToInt(), th.roundToInt())) }
         layout(space.maxWidth, space.maxHeight) {
-            words.place((20 * density).roundToInt(), (h * 0.2f).roundToInt())
+            words.place((20 * density).roundToInt(), min(h * 0.2f, h - words.height - 14 * dp).coerceAtLeast(0f).roundToInt())
             val at = position()
             films.forEachIndexed { index, film ->
                 val d = index - at

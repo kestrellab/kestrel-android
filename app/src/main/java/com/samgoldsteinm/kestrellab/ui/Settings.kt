@@ -165,7 +165,7 @@ fun SettingsScreen() {
                     LinkRow("System files", "Files from your own consoles, which some games need") { App.open(Page.SystemFiles) }
                 }
                 Card("Covers", "Only the game's name is sent, to the community's libretro-thumbnails collection on GitHub.") {
-                    SwitchRow("Find box art online", "For games that have no cover yet.", Prefs.onlineCovers) { Prefs.onlineCovers = it }
+                    SwitchRow("Find box art online", "Covers for games without one, and wide art for Cinema.", Prefs.onlineCovers) { Prefs.onlineCovers = it }
                 }
             }
             SettingsPart.Controls -> Card("Touch buttons", "A controller needs no setting up: connect it and play.") {
