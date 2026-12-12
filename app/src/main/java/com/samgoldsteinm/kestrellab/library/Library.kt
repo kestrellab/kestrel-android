@@ -154,6 +154,10 @@ object Library {
         DocumentsContract.getTreeDocumentId(Uri.parse(folder)).substringAfter(':').ifEmpty { "Internal storage" }
     }.getOrDefault(folder)
 
+    /** Where a game came from, in the player's words. */
+    fun origin(game: Game): String = if (game.isCopy) "From another device"
+        else data.folders.firstOrNull { game.uri.startsWith(it) }?.let { "From the folder " + folderName(it) } ?: "A file you added"
+
     /** Jump back in: last played first, then favourites, then what was added last. */
     fun quickPlay(system: GameSystem?, limit: Int = 10): List<Game> = games
         .filter { system == null || it.system == system }

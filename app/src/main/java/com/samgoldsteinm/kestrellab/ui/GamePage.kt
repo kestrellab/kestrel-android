@@ -157,7 +157,7 @@ fun GamePage(id: String) {
                         if (sent) "Shared: it arrives the next time the iPhone syncs" else "Off", if (sent) p.v else Color.White) { Share.send(listOf(game), !sent) }
                 }
             }
-            Txt(game.fileName, 12f, weight = 500, colour = Color.White.copy(alpha = 0.45f), lines = 2)
+            Txt(game.fileName + "\n" + Library.origin(game), 12f, weight = 500, colour = Color.White.copy(alpha = 0.6f), lines = 3)
         }
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
