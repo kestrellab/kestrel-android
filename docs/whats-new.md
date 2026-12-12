@@ -12,3 +12,4 @@
 - The picture can fill the space above or behind the touch buttons.
 - Show the time and the frame rate while playing.
 - Rows of games melt away softly under the top of the screen when you scroll, as on the iPhone, instead of being cut off.
+- Games respond to your touch: they dip under your finger, then spring up larger with their glow when chosen.

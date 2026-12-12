@@ -1,5 +1,11 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.State
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.interaction.PressInteraction
+import android.os.SystemClock
 import android.graphics.BlurMaskFilter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -10,7 +16,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -162,7 +167,8 @@ fun Aurora(modifier: Modifier = Modifier) {
  * leaves out the shape itself, for glass, which would otherwise show its own shadow through it. `picture` lends the
  * glow its colours instead of `colour`.
  */
-fun Modifier.glow(colour: Color, radius: Dp, blur: Dp, y: Dp = 0.dp, hollow: Boolean = false, picture: ImageBitmap? = null) =
+fun Modifier.glow(colour: Color, radius: Dp, blur: Dp, y: Dp = 0.dp, hollow: Boolean = false, picture: ImageBitmap? = null,
+                  strength: () -> Float = { 1f }) =
     if (colour.alpha == 0f) this else drawWithCache {
         val down = y.toPx()
         val paint = android.graphics.Paint().apply {
@@ -181,7 +187,9 @@ fun Modifier.glow(colour: Color, radius: Dp, blur: Dp, y: Dp = 0.dp, hollow: Boo
         }
         val r = radius.toPx()
         val inside = if (hollow) android.graphics.Path().apply { addRoundRect(0f, 0f, size.width, size.height, r, r, android.graphics.Path.Direction.CW) } else null
+        val full = paint.alpha
         onDrawBehind {
+            paint.alpha = (full * strength().coerceIn(0f, 1f)).toInt()
             drawIntoCanvas {
                 val canvas = it.nativeCanvas
                 val saved = canvas.save()
@@ -263,6 +271,48 @@ fun Modifier.ring(on: Boolean, radius: Dp, width: Dp = 4.dp): Modifier {
 }
 
 /**
+ * The game chosen on the shelf: it springs up larger and its ring and glow come up with it, then it settles back when
+ * another is chosen. Only its layer and its drawing change.
+ */
+@Composable
+fun Modifier.chosen(on: Boolean, radius: Dp): Modifier {
+    val up = animateFloatAsState(if (on) 1f else 0f, spring(0.6f, 480f), label = "chosen")
+    val grown = graphicsLayer {
+        scaleX = 1 + 0.06f * up.value
+        scaleY = scaleX
+    }
+    val shows by remember { derivedStateOf { up.value > 0.01f } }
+    if (!on && !shows) return grown
+    val brand = colours.brand
+    return grown.glow(colours.u.copy(alpha = 0.65f), radius, 22.dp, 8.dp) { up.value }.drawWithCache {
+        val line = 3.dp.toPx()
+        val corner = CornerRadius((radius.toPx() - line / 2).coerceAtLeast(0f))
+        onDrawWithContent {
+            drawContent()
+            drawRoundRect(brand, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), corner,
+                alpha = up.value.coerceIn(0f, 1f), style = Stroke(line))
+        }
+    }
+}
+
+/** Whether a finger is on it. A quick tap counts for long enough to be seen: it would be over before anything moved. */
+@Composable
+private fun MutableInteractionSource.held(): State<Boolean> {
+    val held = remember { mutableStateOf(false) }
+    LaunchedEffect(this) {
+        var since = 0L
+        interactions.collect {
+            when (it) {
+                is PressInteraction.Press -> { since = SystemClock.uptimeMillis(); held.value = true }
+                is PressInteraction.Release -> { delay(since + 90 - SystemClock.uptimeMillis()); held.value = false }
+                is PressInteraction.Cancel -> held.value = false
+            }
+        }
+    }
+    return held
+}
+
+/**
  * Anything that can be pressed: it gives a little under the finger, and lifts with a ring when a controller is on it.
  * `reachable` is off for buttons a controller reaches another way.
  */
@@ -271,7 +321,7 @@ fun Modifier.ring(on: Boolean, radius: Dp, width: Dp = 4.dp): Modifier {
 fun Modifier.tap(radius: Dp = 12.dp, lift: Float = 1.06f, reachable: Boolean = true, enabled: Boolean = true, onLong: (() -> Unit)? = null,
                  action: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
+    val pressed by source.held()
     val focused by source.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (pressed) 0.95f else if (focused) lift else 1f, spring(0.72f, 500f), label = "press")
     val base = graphicsLayer { scaleX = scale; scaleY = scale }.ring(focused, radius, 3.dp)

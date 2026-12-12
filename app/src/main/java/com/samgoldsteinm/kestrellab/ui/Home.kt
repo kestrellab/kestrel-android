@@ -1,5 +1,9 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import kotlinx.coroutines.flow.drop
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.layout.positionInRoot
@@ -225,6 +229,12 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
         fun select(game: Game) {
             if (picks.none { it.id == game.id }) state.picked = game.id
             state.front = game.id
+        }
+
+        // A light tick as another game comes to the front, where the device can give one.
+        val view = LocalView.current
+        if (live) LaunchedEffect(Unit) {
+            snapshotFlow { state.front }.drop(1).collect { if (it != null) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
         }
 
         // The deck follows the game in front, wherever it was chosen.
@@ -749,7 +759,8 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
         items(games, key = { it.id }, contentType = { "game" }) { game ->
             var menu by remember { mutableStateOf(false) }
             val lit = game.id == front
-            Box(Modifier.animateItem().graphicsLayer {
+            // The chosen game stands over its neighbours.
+            Box(Modifier.zIndex(if (lit) 1f else 0f).animateItem().graphicsLayer {
                 // A tile leaving the screen dims and draws back a little. Only its layer changes while the page scrolls.
                 val info = grid.layoutInfo
                 val place = info.visibleItemsInfo.firstOrNull { it.key == game.id } ?: return@graphicsLayer

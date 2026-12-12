@@ -84,6 +84,20 @@ object SelfTest {
         delay(600)
     }
 
+    /** A quick tap at a place given as shares of the screen. */
+    private suspend fun touch(x: Float, y: Float) {
+        val view = screen?.window?.decorView ?: return
+        val began = android.os.SystemClock.uptimeMillis()
+        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            val event = android.view.MotionEvent.obtain(began, android.os.SystemClock.uptimeMillis(), action, view.width * x, view.height * y, 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            view.dispatchTouchEvent(event)
+            event.recycle()
+            delay(50)
+        }
+        delay(900)
+    }
+
     private suspend fun wait(seconds: Int, until: () -> Boolean): Boolean {
         repeat(seconds * 10) { if (until()) return true; delay(100) }
         return until()
@@ -142,6 +156,7 @@ object SelfTest {
         delay(4000)
         shot("03-cinema-glow")
         swipe(0.6f); shot("03-scrolled-1")
+        touch(0.5f, 0.55f); shot("03-chosen")
         swipe(0.12f); shot("03-scrolled-2")
         repeat(3) { swipe(-0.5f) }
         Prefs.deck = DeckStyle.Spotlight

@@ -147,11 +147,11 @@ fun GameTile(game: Game, style: TileStyle, aspect: Float, mixed: Boolean, showsN
     }
 
     when (style) {
-        TileStyle.Plain -> Box(modifier.ring(lit, 12.dp, 3.dp).glow(Color.Black.copy(alpha = 0.45f), 12.dp, 8.dp, 6.dp)) {
+        TileStyle.Plain -> Box(modifier.chosen(lit, 12.dp).glow(Color.Black.copy(alpha = 0.45f), 12.dp, 8.dp, 6.dp)) {
             art(12.dp, if (lit) Modifier else Modifier.border(1.dp, edge(0.34f, 0.06f), RoundedCornerShape(12.dp)))
         }
         TileStyle.Card -> Column(
-            modifier.ring(lit, 15.dp, 3.dp).glow(Color.Black.copy(alpha = 0.55f), 15.dp, 11.dp, 9.dp)
+            modifier.chosen(lit, 15.dp).glow(Color.Black.copy(alpha = 0.55f), 15.dp, 11.dp, 9.dp)
                 .clip(RoundedCornerShape(15.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFF292929), Color(0xFF121212))))
                 .background(accent.copy(alpha = 0.06f))
@@ -165,13 +165,13 @@ fun GameTile(game: Game, style: TileStyle, aspect: Float, mixed: Boolean, showsN
             val field = Art.field(game)
             // The art's own colours, spread out softly on every side of the tile.
             Box((if (field != null) Modifier.glow(Color.White.copy(alpha = 0.85f), 12.dp, 15.dp, 3.dp, picture = field) else Modifier)
-                .ring(lit, 12.dp, 3.dp).glow(Color.Black.copy(alpha = 0.5f), 12.dp, 5.dp, 3.dp)) {
+                .chosen(lit, 12.dp).glow(Color.Black.copy(alpha = 0.5f), 12.dp, 5.dp, 3.dp)) {
                 art(12.dp, Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(12.dp)))
             }
             names()
         }
         TileStyle.Case -> Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.ring(lit, 14.dp, 3.dp).glow(Color.Black.copy(alpha = 0.65f), 14.dp, 11.dp, 10.dp).clip(RoundedCornerShape(14.dp))
+            Box(Modifier.chosen(lit, 14.dp).glow(Color.Black.copy(alpha = 0.65f), 14.dp, 11.dp, 10.dp).clip(RoundedCornerShape(14.dp))
                 .background(Brush.linearGradient(0f to Color(0xFF6A6C74), 0.45f to Color(0xFF2A2C33), 1f to Color(0xFF0B0C10)))
                 .padding(5.dp)) {
                 art(9.dp, Modifier.border(1.dp, Color.Black.copy(alpha = 0.5f), RoundedCornerShape(9.dp)).drawWithContent {
@@ -183,7 +183,7 @@ fun GameTile(game: Game, style: TileStyle, aspect: Float, mixed: Boolean, showsN
             names()
         }
         TileStyle.Shelf -> Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Box(Modifier.ring(lit, 12.dp, 3.dp).glow(Color.Black.copy(alpha = 0.8f), 12.dp, 8.dp, 8.dp)) {
+            Box(Modifier.chosen(lit, 12.dp).glow(Color.Black.copy(alpha = 0.8f), 12.dp, 8.dp, 8.dp)) {
                 art(12.dp, Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp)))
             }
             names()
