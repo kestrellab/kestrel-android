@@ -169,15 +169,18 @@ class WifiServer(private val context: Context, private val root: File, name: Str
             if (!genuine(request, key, body)) return reply(403)
             request.headers["x-kestrel-progress"]?.let { Share.heard(phone, runCatching { URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }.getOrDefault("").take(200)) }
             val file = Layout.inside(root, request.query("name"))
+            val path = file?.relativeTo(root)?.path.orEmpty()
             when ("${request.method} ${request.path}") {
                 "GET /list" -> reply(200, JsonArray(names().map { JsonPrimitive(it) }).toString().toByteArray(), key)
                 "GET /file" -> when {
-                    file == null || !file.isFile -> reply(404)
-                    file.extension.lowercase() in setOf("json", "txt") -> reply(200, file.readBytes(), key)
-                    else -> file.inputStream().use {
-                        output.write("HTTP/1.1 200 OK\r\nContent-Length: ${it.channel.size()}\r\nContent-Type: application/octet-stream\r\n\r\n".toByteArray())
-                        it.copyTo(output, 1 shl 18)
-                        output.flush()
+                    file != null && file.isFile && file.extension.lowercase() in setOf("json", "txt") -> reply(200, file.readBytes(), key)
+                    else -> {
+                        val piece = Share.piece(path)
+                        if (piece == null) reply(404) else piece.open().use {
+                            output.write("HTTP/1.1 200 OK\r\nContent-Length: ${piece.size}\r\nContent-Type: application/octet-stream\r\n\r\n".toByteArray())
+                            it.copyTo(output, 1 shl 18)
+                            output.flush()
+                        }
                     }
                 }
                 "PUT /file" -> {
@@ -190,7 +193,7 @@ class WifiServer(private val context: Context, private val root: File, name: Str
                 }
                 "DELETE /file" -> {
                     if (file?.name == "catalog.json") Share.listRemoved(file.parentFile?.name.orEmpty().substringAfterLast(" [", "").substringBefore(']'))
-                    file?.takeIf { it.isFile }?.delete()
+                    if (file?.isFile == true) file.delete() else Share.unlink(path)
                     reply(200, key = key)
                 }
                 "POST /move" -> {
@@ -200,7 +203,7 @@ class WifiServer(private val context: Context, private val root: File, name: Str
                         to.parentFile?.mkdirs()
                         // The name carries the hash, so a file already there is the same file.
                         if (to.exists()) file.delete() else file.renameTo(to)
-                    }
+                    } else Share.relink(path, to.relativeTo(root).path)
                     reply(200, key = key)
                 }
                 else -> reply(404)
@@ -210,8 +213,8 @@ class WifiServer(private val context: Context, private val root: File, name: Str
         }
     }
 
-    private fun names() = root.walkTopDown().onEnter { it == root || !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }
-        .map { it.relativeTo(root).path }.toList()
+    private fun names() = (root.walkTopDown().onEnter { it == root || !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }
+        .map { it.relativeTo(root).path } + Share.linked()).distinct().toList()
 
     private fun genuine(request: Request, key: ByteArray, body: ByteArray): Boolean {
         val time = request.headers["x-kestrel-time"] ?: return false

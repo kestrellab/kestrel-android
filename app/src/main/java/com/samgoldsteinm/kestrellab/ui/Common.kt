@@ -107,7 +107,7 @@ fun RenameDialog(game: Game, close: () -> Unit) {
 
 @Composable
 fun RemoveDialog(game: Game, close: () -> Unit) = Ask("Remove ${game.title}?",
-    if (game.isCopy) "This device's copy is deleted. Its saves and save states are kept, and your iPhone's copy isn't touched."
+    if (game.isCopy) "It leaves the library. Its saves and save states are kept, and your iPhone's copy isn't touched. To free its space too, use Delete the shared copies under Share with iPhone."
     else "It leaves the library. The game file, its saves and its save states are kept, and adding the game again brings everything back.",
     "Remove", close) {
     App.pages.removeAll { it == Page.GameDetails(game.id) }

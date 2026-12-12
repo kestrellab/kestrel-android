@@ -128,6 +128,7 @@ object SelfTest {
 
     /** A stand-in for the iPhone, written from its side of the rules: it finds this device, pairs, sends, and fetches. */
     private suspend fun wifi() {
+        Share.addByItself(false)
         Share.turn(true)
         check("sharing starts", wait(10) { runCatching { TestPhone.hello() }.isSuccess })
         val strangers = withContext(Dispatchers.IO) { TestPhone.list().first }
@@ -207,7 +208,7 @@ object SelfTest {
         delay(6000)
         check("forgetting a phone keeps the newest save", file.readBytes().contentEquals(newest) && Share.problem == null, Share.problem)
         Library.remove(game.id)
-        check("removing a received game deletes the copy", !File(Uri.parse(game.uri).path!!).exists())
+        check("removing a received game deletes the copy", wait(10) { !File(Uri.parse(game.uri).path!!).exists() })
         Share.turn(false)
         check("and sharing stops", wait(10) { runCatching { TestPhone.hello() }.isFailure })
     }
@@ -225,18 +226,17 @@ object SelfTest {
         check("the phone is asked for it", wait(20) { TestPhone.asked(comet, "asked.bin", rom.getValue("asked.bin")) }, Share.problem)
         App.open(Page.WifiGet("gb")); shot("29-wifi-waiting"); App.back()
 
-        // Chosen here, and not sent until the phone asks.
+        // Chosen here: sent without being asked for.
         val free = Library.games.filter { it.entry == null && it.id !in Share.sending && !saveOf(it).exists() }
         val mine = free.first { it.system == GameSystem.Genesis }
         val mineThere = TestPhone.Has(mine.title, mine.system.id, mine.fileName, Library.read(mine))
         Share.send(listOf(mine), true)
-        check("a game chosen here is offered", wait(20) { TestPhone.offers(mineThere.key) }, Share.problem)
-        check("and not sent unasked", !TestPhone.lists(mineThere.key) && !TestPhone.stored(mineThere.program))
+        check("a game chosen here is sent", wait(20) { TestPhone.lists(mineThere.key) && TestPhone.stored(mineThere.program) }, Share.problem)
+        check("as one that was chosen", TestPhone.sends(mineThere.key))
 
-        phone { TestPhone.offer(listOf(comet), rom, sent = true, wants = listOf(mineThere.key)) }
+        phone { TestPhone.offer(listOf(comet), rom, sent = true) }
         check("what was asked for is added by itself", wait(30) { Library.games.any { it.title == "Asked Comet" } && File(SystemFiles.folder, "asked.bin").exists() }, App.notice)
         check("and no longer asked for", wait(20) { Share.wants.isEmpty() && TestPhone.asksNothing() })
-        check("a game the phone asked for is sent", wait(20) { TestPhone.lists(mineThere.key) && TestPhone.stored(mineThere.program) }, Share.problem)
 
         // A game both have, and nobody asked for: only its saves travel.
         val both = free.first { it.system == GameSystem.MasterSystem }
@@ -253,10 +253,41 @@ object SelfTest {
         check("saves still on their way are waited for", wait(20) { Share.problem?.contains("haven't arrived") == true } && saveOf(both).readBytes().contentEquals(second), Share.problem)
         phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(shared to first), turn = 1) }
         check("and then it carries on", wait(20) { Share.problem == null } && saveOf(both).readBytes().contentEquals(second), Share.problem)
+        phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, wants = listOf(shared.key), saves = mapOf(shared to first), turn = 1) }
+        check("a game the phone asks for is sent", wait(20) { TestPhone.lists(shared.key) && TestPhone.fetches(shared.program) }, Share.problem)
+        check("and its saves move with it", TestPhone.listedSave(shared.key)?.contentEquals(second) == true && TestPhone.heldSave(shared.key) == null)
+
+        // Chosen on the phone: it goes into the library by itself, and is kept once. Big enough to travel in two pieces.
+        val big = TestPhone.Has("Sent Comet", "gb", "Sent Comet.gb", comet.program.copyOf((33 shl 20) + 5))
+        Share.addByItself(true)
+        phone { TestPhone.offer(listOf(big), emptyMap(), sent = true, sends = listOf(big.key)) }
+        check("a game the phone sends is added by itself", wait(60) { Library.games.any { it.title == "Sent Comet" } }, Share.problem)
+        check("and is kept once", wait(30) { Share.space() < 20 shl 20 }, Share.space())
+        check("while the folder still has all of it", TestPhone.fetches(big.program))
+        Library.games.firstOrNull { it.title == "Sent Comet" }?.let { sent ->
+            Library.remove(sent.id)
+            check("removed here, it goes back to the folder", wait(30) { !File(Uri.parse(sent.uri).path!!).exists() && Share.space() > 33 shl 20 } && TestPhone.fetches(big.program))
+        }
+        Share.sync(); delay(5000)
+        check("and isn't added again", Library.games.none { it.title == "Sent Comet" })
+
         // An older phone can't ask: what waited is sent, and its saves move to the list.
-        phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(shared to first), turn = 1, older = true) }
-        check("with an older phone everything is sent", wait(30) { TestPhone.lists(shared.key) && TestPhone.stored(shared.program) }, Share.problem)
-        check("its saves too", TestPhone.listedSave(shared.key)?.contentEquals(second) == true && TestPhone.heldSave(shared.key) == null && Share.older == listOf("Test iPhone"), Share.older)
+        val other = free.first { it.system == GameSystem.GameGear }
+        val otherThere = TestPhone.Has(other.title, other.system.id, other.fileName, Library.read(other))
+        phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(otherThere to first), turn = 2) }
+        check("a second game's save comes alone", wait(20) { saveOf(other).exists() }, Share.problem)
+        saveOf(other).writeBytes(second)
+        Share.sync()
+        check("and goes back alone", wait(20) { TestPhone.heldSave(otherThere.key)?.contentEquals(second) == true && !TestPhone.stored(otherThere.program) }, Share.problem)
+        val plain = TestPhone.Has("Plain Comet", "gb", "Plain Comet.gb", comet.program.copyOf(40_000))
+        phone { TestPhone.offer(listOf(plain), emptyMap(), sent = true, saves = mapOf(otherThere to first), turn = 2, older = true) }
+        check("with an older phone everything is sent", wait(30) { TestPhone.lists(otherThere.key) && TestPhone.stored(otherThere.program) }, Share.problem)
+        check("its saves too", TestPhone.listedSave(otherThere.key)?.contentEquals(second) == true && TestPhone.heldSave(otherThere.key) == null && Share.older == listOf("Test iPhone"), Share.older)
+        check("and what it sends is added by itself", wait(20) { Library.games.any { it.title == "Plain Comet" } }, Share.problem)
+        App.open(Page.Wifi); shot("30-wifi-automatic"); App.back()
+        Share.addByItself(false)
+        Library.games.firstOrNull { it.title == "Plain Comet" }?.let { Library.remove(it.id) }
+        saveOf(other).delete()
         Share.send(listOf(mine), false)
         Library.games.firstOrNull { it.title == "Asked Comet" }?.let { Library.remove(it.id) }
         saveOf(both).delete()

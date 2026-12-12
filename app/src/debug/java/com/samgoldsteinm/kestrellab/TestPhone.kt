@@ -121,6 +121,15 @@ object TestPhone {
         check(put("Devices/Test iPhone [$ID]/catalog.json", list.toString().toByteArray()) == 200)
     }
 
+    private const val PART = 32 shl 20
+    /** A game as another phone would fetch it, piece by piece. */
+    fun fetches(program: ByteArray) = away {
+        val names = names().filter { "[${hex(sha(program))}]" in it }.sorted()
+        names.size == (program.size - 1) / PART + 1 && names.withIndex().all { (index, name) ->
+            hex(sha(get(name))) == hex(sha(program.copyOfRange(index * PART, minOf((index + 1) * PART, program.size))))
+        }
+    }
+
     /** A game the phone has. */
     class Has(val title: String, val system: String, val launch: String, val program: ByteArray) {
         val key = keyOf(system, program)
@@ -131,13 +140,15 @@ object TestPhone {
      * What a newer iPhone does (docs/sync-on-request.md): it says what it has and what it wants, and sends only what was
      * asked of it. `late` is a list of saves that hasn't arrived.
      */
-    fun offer(games: List<Has>, files: Map<String, ByteArray>, sent: Boolean, wants: List<String> = emptyList(), saves: Map<Has, ByteArray> = emptyMap(), turn: Int = 1, late: Boolean = false, older: Boolean = false) {
+    fun offer(games: List<Has>, files: Map<String, ByteArray>, sent: Boolean, wants: List<String> = emptyList(), saves: Map<Has, ByteArray> = emptyMap(), turn: Int = 1, late: Boolean = false, older: Boolean = false, sends: List<String> = emptyList()) {
         val list = JSONObject(last.toString())
         val number = ++generation
         val extras = JSONObject(mapOf("bios" to JSONObject(files.mapValues { blob(it.value) }), "manuals" to JSONObject(), "textures" to JSONObject()))
         if (sent) {
             for (game in games) {
-                put("Games/Other/${game.title} [${hex(sha(game.program))}].${game.launch.substringAfterLast('.')}", game.program)
+                val path = "Games/Other/${game.title} [${hex(sha(game.program))}].${game.launch.substringAfterLast('.')}"
+                if (game.program.size <= PART) put(path, game.program)
+                else for (at in game.program.indices step PART) put("$path.part-${at / PART}", game.program.copyOfRange(at, minOf(at + PART, game.program.size)))
                 list.getJSONObject("games").put(game.key, game.entry)
             }
             for ((name, data) in files) {
@@ -154,6 +165,7 @@ object TestPhone {
         })))
         val held = games.filter { !sent } + saves.keys
         put("$here/offers.json", small("games" to JSONObject(held.associate { it.key to it.entry }), "extras" to if (sent) JSONObject(mapOf("bios" to JSONObject(), "manuals" to JSONObject(), "textures" to JSONObject())) else extras))
+        put("$here/offers.json", JSONObject(get("$here/offers.json").decodeToString()).put("sends", JSONObject(mapOf("games" to JSONArray(sends), "bios" to JSONObject()))).toString().toByteArray())
         put("$here/wants.json", small("games" to JSONArray(wants), "bios" to JSONObject()))
         val numbers = JSONObject(mapOf("wants" to number, "offers" to number))
         if (saves.isNotEmpty()) numbers.put("saves", number)
@@ -174,6 +186,7 @@ object TestPhone {
     }
     fun asksNothing() = away { small("wants")?.let { it.getJSONArray("games").length() == 0 && it.getJSONObject("bios").length() == 0 } == true }
     fun offers(key: String) = away { small("offers")?.getJSONObject("games")?.has(key) == true }
+    fun sends(key: String) = away { small("offers")?.getJSONObject("sends")?.getJSONArray("games")?.let { all -> (0 until all.length()).any { all.getString(it) == key } } == true }
     fun lists(key: String) = away { lists().any { it.getJSONObject("games").has(key) } }
     fun stored(program: ByteArray) = away { names().any { "[${hex(sha(program))}]" in it } }
     /** The save the other device lists beside its list, for a game that is only offered. */

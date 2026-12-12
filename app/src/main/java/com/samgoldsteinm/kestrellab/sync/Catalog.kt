@@ -89,7 +89,9 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
               val saves: MutableMap<String, MutableMap<String, Revision>> = sortedMapOf(),
               /** The player's own BIOS and system files, by where they are in the System folder. */
               val system: MutableMap<String, Blob> = sortedMapOf(),
-              var request: Request? = null) {
+              var request: Request? = null,
+              /** In `offers.json`: the games and system files the player chose to send, which the others add by themselves. */
+              val sends: MutableSet<String> = sortedSetOf(), val sendsSystem: MutableMap<String, String> = sortedMapOf()) {
     fun json(): String = buildJsonObject {
         putHead(FORMAT)
         putGames()
@@ -106,7 +108,15 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
     }.toString()
 
     /** `offers.json`: what is on this device and hasn't been sent. */
-    fun offersJson(): String = buildJsonObject { putHead(1); putGames(); putExtras() }.toString()
+    fun offersJson(): String = buildJsonObject {
+        putHead(1)
+        putGames()
+        putExtras()
+        putJsonObject("sends") {
+            putJsonArray("games") { sends.sorted().forEach { add(it) } }
+            putJsonObject("bios") { sendsSystem.toSortedMap().forEach { (path, hash) -> put(path, hash) } }
+        }
+    }.toString()
     /** `saves.json`: the saves of games that are only offered. */
     fun savesJson(): String = buildJsonObject { putHead(1); putSaves() }.toString()
 
@@ -177,6 +187,10 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
                 catalog.saves[key] = slots.jsonObject.mapValuesTo(sortedMapOf()) { revision(it.value) }
             }
             json["extras"]?.jsonObject?.let { if ("bios" in it) catalog.system += blobs(it, "bios") }
+            json["sends"]?.jsonObject?.let { sends ->
+                sends["games"]?.jsonArray?.forEach { catalog.sends += it.jsonPrimitive.content }
+                sends["bios"]?.jsonObject?.forEach { (path, hash) -> catalog.sendsSystem[path] = hash.jsonPrimitive.content }
+            }
             json["onRequest"]?.jsonObject?.let { numbers ->
                 fun number(name: String) = numbers[name]?.jsonPrimitive?.long
                 catalog.request = Request(number("wants"), number("offers"), number("saves"))

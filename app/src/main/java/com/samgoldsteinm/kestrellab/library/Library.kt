@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.KestrelApp
+import com.samgoldsteinm.kestrellab.sync.Share
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -129,8 +130,9 @@ object Library {
     /** Takes a game off the list. Its file, its saves and its save states are left alone. */
     fun remove(id: String) {
         // A game received from another device is the app's own copy, which nothing else would ever use or delete.
-        game(id)?.takeIf { it.isCopy }?.let { runCatching { File(Uri.parse(it.uri).path!!).delete() } }
+        val copy = game(id)?.takeIf { it.isCopy }?.let { Uri.parse(it.uri).path }
         change(data.copy(games = data.games.filter { it.id != id }, removed = data.removed + id))
+        copy?.let { Share.removed(File(it)) }
     }
 
     /** A game another device sent, kept in the app's own folder. */

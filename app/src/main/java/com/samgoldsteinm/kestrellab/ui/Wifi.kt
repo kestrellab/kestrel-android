@@ -63,7 +63,8 @@ fun WifiScreen() {
             if (Share.conflicts.isNotEmpty()) Card("Choose a save", "These were played on both devices without syncing in between. The one you don't choose is replaced on both.") {
                 Share.conflicts.forEach { Versions(it) }
             }
-            Card("From your iPhone", "Nothing is added until you choose it. A game's saves come with it.") {
+            Card("From your iPhone", "A game's saves come with it. BIOS and firmware from an older Kestrel Lab wait until you choose them.") {
+                SwitchRow("Add games by themselves", "Games your iPhone sends go straight into the library.", Share.automatic) { Share.addByItself(it) }
                 val new = Share.offers.count { !it.here }
                 LinkRow("Choose games and system files", when {
                     Share.picked.isNotEmpty() -> "${Share.picked.size} marked"
@@ -75,7 +76,7 @@ fun WifiScreen() {
                 if (Share.older.isNotEmpty()) Txt("Sending only what you choose needs the newest Kestrel Lab on ${Share.older.joinToString(" and ")}. Until then, everything it syncs is sent.", 13f,
                     weight = 500, colour = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 8.dp))
             }
-            Card("To your iPhone", "What you choose can be picked on the iPhone after it syncs. With an older Kestrel Lab there, all of it is sent.") {
+            Card("To your iPhone", "What you choose is sent the next time the iPhone syncs.") {
                 val count = Library.games.count { it.id in Share.sending }
                 val files = Share.sendingFiles.size
                 LinkRow("Choose games and system files", if (count + files == 0) "None yet" else amount(count, files)) { App.open(Page.WifiSend()) }
@@ -87,7 +88,7 @@ fun WifiScreen() {
         }
     }
     if (warning) Ask("Before you turn this on",
-        "You choose what is added to this device. But an iPhone with an older Kestrel Lab first sends a shared copy of everything it syncs, its BIOS and firmware files too. " +
+        "Games your iPhone sends are added to the library, unless you turn that off on this page. An iPhone with an older Kestrel Lab first sends a shared copy of everything it syncs, its BIOS and firmware files too. " +
             "That can be many gigabytes, and this device has ${Formatter.formatShortFileSize(context, remember { Share.room() })} free. " +
             "To send less, turn on Choose which games sync on the iPhone first.\n\n" +
             "In-game saves then update on both devices by themselves. If a game was played on both, you choose which save to keep, and the other one is replaced.\n\n" +
