@@ -1,0 +1,33 @@
+Kestrel Lab: memory cards in the frontend's save folder (RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, read at load_game, so each
+game's own when the host gives each game a save folder), and the BIOS from KESTREL_PS2_BIOS_DIR when the host sets it
+(else <system>/pcsx2/bios, as before). Both go in as absolute [Folders] paths, which EmuFolders honours. GPL-3.0, as ARMSX2.
+
+diff --git a/pcsx2-libretro/Main.cpp b/pcsx2-libretro/Main.cpp
+index 24210fb..f0e2abf 100644
+--- a/pcsx2-libretro/Main.cpp
++++ b/pcsx2-libretro/Main.cpp
+@@ -242,6 +242,14 @@ bool LibretroCore::InitializeConfig()
+ 		// Audio goes out through retro_run pulling the stream ring; the Null
+ 		// backend keeps SPU2 mixing into the ring with no device thread.
+ 		s_base_settings->SetStringValue("SPU2/Output", "Backend", "Null");
++
++		// Kestrel Lab: memory cards in the frontend's save folder (each game's own there), and the BIOS from the folder
++		// the host names in KESTREL_PS2_BIOS_DIR when it keeps the player's BIOS apart from the emulator's files.
++		const char* save_dir = nullptr;
++		if (environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_dir) && save_dir && *save_dir)
++			s_base_settings->SetStringValue("Folders", "MemoryCards", save_dir);
++		if (const char* bios_dir = std::getenv("KESTREL_PS2_BIOS_DIR"); bios_dir && *bios_dir)
++			s_base_settings->SetStringValue("Folders", "Bios", bios_dir);
+ 	}
+ 
+ 	Error save_error;
+@@ -1100,7 +1108,8 @@ static void PopulateBiosOptions(retro_environment_t cb)
+ 		return;
+ 
+ 	FileSystem::FindResultsArray files;
+-	FileSystem::FindFiles(Path::Combine(system_dir, "pcsx2/bios").c_str(), "*",
++	const char* bios_dir = std::getenv("KESTREL_PS2_BIOS_DIR");
++	FileSystem::FindFiles((bios_dir && *bios_dir ? std::string(bios_dir) : Path::Combine(system_dir, "pcsx2/bios")).c_str(), "*",
+ 		FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES, &files);
+ 	for (const FILESYSTEM_FIND_DATA& fd : files)
+ 	{
