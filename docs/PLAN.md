@@ -48,7 +48,7 @@ and how far the work is. It is kept up to date with each build.
 | Online play by room code | Being built, ahead of the big consoles: `docs/netplay.md` on `iphone/netplay-doc` is the design |
 | DS and Wii online through community servers | To do |
 | Sync over Wi-Fi with an iPhone | Written: docs/sync-on-request.md |
-| Google Drive sync | To do, after online play. The iPhone's way: the player signs in, and the library is in Drive's private app folder (`drive.appdata`), so it needs an Android client ID in the same Google project |
+| Google Drive sync | To do, after the bigger consoles. The iPhone's way: the player signs in, and the library is in Drive's private app folder (`drive.appdata`), so it needs an Android client ID in the same Google project |
 | Adding games from Google Drive | To do with it, as on the iPhone and Windows: read only, and only the games the player picks |
 
 ### Consoles, in the order they will be added
