@@ -1,0 +1,41 @@
+name: try PSP core
+
+# Only on the branch that adds the core; build.yml builds it once it joins the app.
+on:
+  push:
+    branches: [iphone/psp-core]
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  ppsspp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build from source
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+          command -v ninja || sudo apt-get install -y ninja-build
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          bash cores/build-more.sh ppsspp
+      - name: What is inside
+        run: |
+          tools="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          lib=build/cores/ppsspp/libppsspp_libretro.so
+          "$tools/llvm-nm" -D --defined-only $lib | grep -E ' retro_' 
+          "$tools/llvm-readelf" -lW $lib | grep LOAD
+          git -C build/src-ppsspp submodule status
+          echo "Prebuilt libraries in the source tree the build could have taken:"
+          find build/src-ppsspp \( -name '*.a' -o -name '*.so' \) -not -path '*/.git/*' | head -20
+          grep -E '^(BUILD_BUNDLED_FFMPEG|USE_FFMPEG|USE_SYSTEM_FFMPEG|FFMPEG_DIR)' build/work-ppsspp/CMakeCache.txt || true
+          python3 -m zipfile -l build/cores/ppsspp/ppsspp_assets.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-ppsspp
+          path: build/cores/ppsspp/
+          if-no-files-found: error
