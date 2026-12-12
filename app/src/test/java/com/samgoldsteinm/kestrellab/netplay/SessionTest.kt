@@ -28,7 +28,7 @@ class SessionTest {
      * A console whose whole state depends on every button ever pressed. As real cores do, it keeps something outside its state
      * (`hidden`) that the next frames depend on.
      */
-    private inner class Device(val session: NetplaySession, seed: Int, val rate: Int = 240) : NetplayGame {
+    private inner class Device(val session: NetplaySession, seed: Int, val rate: Int = 240, val clock: Byte? = null) : NetplayGame {
         private val buttons = Random(seed.toLong())
         var memory = LongArray(4096) { it * 31L + seed }
         private var hidden = seed.toLong()
@@ -80,7 +80,8 @@ class SessionTest {
             history += memory[at]
         }
 
-        override fun state(): ByteArray? = if (broken) null else ByteBuffer.allocate(4096 * 8 + 4).apply { putInt(frames); memory.forEach(::putLong) }.array()
+        override fun state(): ByteArray? = if (broken) null else ByteBuffer.allocate(4096 * 8 + 4 + if (clock == null) 0 else 1)
+            .apply { putInt(frames); memory.forEach(::putLong); clock?.let(::put) }.array()
 
         override fun load(state: ByteArray): Boolean {
             val buffer = ByteBuffer.wrap(state)
@@ -103,7 +104,7 @@ class SessionTest {
         fun stop() { running = false; thread.join(5000) }
     }
 
-    private fun device(session: NetplaySession, seed: Int, rate: Int = 240) = Device(session, seed, rate).also { closing += it::stop }
+    private fun device(session: NetplaySession, seed: Int, rate: Int = 240, clock: Byte? = null) = Device(session, seed, rate, clock).also { closing += it::stop }
 
     private fun wait(what: String, seconds: Int = 30, done: () -> Boolean) {
         val until = System.nanoTime() + seconds * 1_000_000_000L
@@ -392,6 +393,36 @@ class SessionTest {
         wait("the game is sent again") { friendGame.loads > loads }
         playing(host, friend)
         inStep(hostGame, friendGame)
+    }
+
+    /** A core with a counter that loading doesn't put back: every check differs, and sending the game again can't help. */
+    @Test fun aCounterInTheStates() {
+        val lobby = lobby()
+        val host = host(lobby)
+        val hostGame = device(host, 1, 60, clock = 1)
+        val friend = join(lobby, "Friend")
+        found(friend)
+        friend.accept()
+        val friendGame = device(friend, 2, 60, clock = 2)
+        playing(host, friend)
+        val loads = friendGame.loads
+        // Checks at 5, 10 and 15 seconds: sent again at the first only.
+        Thread.sleep(18_000)
+        playing(host, friend)
+        assertEquals(loads + 1, friendGame.loads)
+        inStep(hostGame, friendGame, frames = 100)
+    }
+
+    /** The same with a friend that asks at every check: the host is the one that waits. */
+    @Test fun aCounterInTheStatesWithWindows() {
+        val lobby = lobby()
+        val here = host(lobby, "Android")
+        device(here, 1, 60, clock = 1)
+        val pc = windows(lobby, "join", "ABC234")
+        playing(here, players = 2)
+        Thread.sleep(18_000)
+        assertTrue("the PC asked more than once: ${pc.lines}", pc.lines.count { "drifted" in it } >= 2)
+        assertEquals("sent at the start and once more", 2, pc.lines.count { it.startsWith("frame 100 ") })
     }
 
     @Test fun aSlowHostAndAFastFriend() {

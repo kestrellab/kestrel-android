@@ -184,6 +184,14 @@ With no room open the cost should be one null check a frame, so nothing else slo
 Android stops an app's connections once it is out of sight, so leaving the app ends the room for that player. Say so on
 screen.
 
+## Counters in the states
+
+Some cores keep a counter in their states that loading doesn't put back, so every check differs though the games play alike:
+Gearsystem (SG-1000, Master System, Game Gear), Handy, and Mednafen's Virtual Boy and WonderSwan in our own test programs.
+Sending the game again can't help, and it stops the game for a moment. So after a sending that didn't help, the next waits 20
+seconds, then 40, 80 and so on; a check that matches starts this over. The joiner holds back its requests this way, and the
+host holds back its answers, for friends whose app asks at every check. Nothing in the packets differs.
+
 ## Tests
 
 `gradle :app:testDebugUnitTest` plays whole rooms with a made-up game whose state depends on every button ever pressed: two to

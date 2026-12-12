@@ -69,6 +69,29 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         var theirs = -1
         /** The host: the newest complete frame that this player holds. */
         var ours = -1
+
+        /** The host: the frame this player last said its game differs at, and how often it may ask for ours. */
+        var differed = 0
+        val patience = Patience()
+    }
+
+    /**
+     * How often a game that differs is sent again. Some cores keep a counter in their states that loading doesn't put
+     * back, so every check differs though the games are the same. Each sending stops the game for a moment: when the last
+     * one didn't help, the next waits twice as long. One that did help starts this over.
+     */
+    private class Patience {
+        private var wait = 0L
+        private var asked = 0L
+
+        fun allows(helped: Boolean): Boolean {
+            val now = now()
+            if (helped) wait = 0
+            if (now - asked < wait) return false
+            asked = now
+            wait = if (wait == 0L) 20 * SECOND else wait * 2
+            return true
+        }
     }
 
     private class Sent(val packet: ByteArray, var at: Long)
@@ -121,6 +144,9 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private val ourChecks = HashMap<Int, ByteArray>()
     private val hostChecks = HashMap<Int, ByteArray>()
     private var checked = 0
+    /** The joiner: a check has matched since the game was last asked for. */
+    private var matched = false
+    private val patience = Patience()
     private var resynced = 0L
     private var stalled = 0L
     private var stallShown = false
@@ -562,9 +588,14 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 hostChecks[at] = message.copyOfRange(9, 17)
                 compare(at)
             }
-            RESYNC -> if (hosting && now() - resynced > 3 * SECOND) {
-                log("player ${from.slot + 1}'s game drifted; sending it again")
-                again()
+            RESYNC -> if (hosting && !syncing) {
+                // Differing at one check after the other, from the first: sending it didn't help.
+                val helped = frame - from.differed > CHECK_EVERY * 3 / 2
+                from.differed = frame
+                if (now() - resynced > 3 * SECOND && from.patience.allows(helped)) {
+                    log("player ${from.slot + 1}'s game drifted; sending it again")
+                    again()
+                }
             }
             LEAVE -> drop(from, if (hosting) "${from.name} left" else "The host left")
         }
@@ -598,7 +629,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         }
         confirmed = newDelay - 1
         nextLocal = newDelay
-        for (player in players) if (player != null) { player.theirs = newDelay - 1; player.ours = newDelay - 1 }
+        for (player in players) if (player != null) { player.theirs = newDelay - 1; player.ours = newDelay - 1; player.differed = 0 }
         ourChecks.clear()
         hostChecks.clear()
         // How long the state took doesn't count against whoever is a frame late now.
@@ -727,7 +758,9 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         val theirs = hostChecks[at] ?: return
         ourChecks.remove(at)
         hostChecks.remove(at)
-        if (ours.contentEquals(theirs)) return
+        if (ours.contentEquals(theirs)) { matched = true; return }
+        if (!patience.allows(matched)) return
+        matched = false
         log("this game drifted by frame $at; asking for the host's")
         players[0]?.waiting?.addLast(message(RESYNC, 0))
     }
