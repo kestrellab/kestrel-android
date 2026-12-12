@@ -254,6 +254,12 @@ object Share {
     val deviceName: String get() = runCatching { Settings.Global.getString(KestrelApp.context.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull()
         ?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
+    /** Whether this app's connections go through a VPN. One that leaves the app out doesn't count. */
+    fun vpn(): Boolean = runCatching {
+        val networks = KestrelApp.context.getSystemService(android.net.ConnectivityManager::class.java)
+        networks.getNetworkCapabilities(networks.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+    }.getOrDefault(false)
+
     /** This device's address on the Wi-Fi, for typing in where finding it by itself fails. */
     fun address(): String? = runCatching {
         NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && !it.isPointToPoint }

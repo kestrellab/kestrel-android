@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- To say which Wi-Fi band a slow transfer was on. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- To say that a VPN is on, which can make sharing many times slower. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />

@@ -54,6 +54,9 @@ fun WifiScreen() {
                     Txt(it, 13f, weight = 600)
                 }
             }
+            val vpn by produceState(false) { while (true) { value = withContext(Dispatchers.IO) { Share.vpn() }; delay(3000) } }
+            if (Share.on && vpn) Txt("A VPN is on. It can make sharing many times slower. Turn it off while you sync, or leave Kestrel Lab out of it in the VPN's own settings.",
+                14f, weight = 600, modifier = Modifier.padding(vertical = 8.dp))
             if (Share.on) Share.lastMoved?.let { last ->
                 val bytes = last.bytes
                 val seconds = last.seconds
