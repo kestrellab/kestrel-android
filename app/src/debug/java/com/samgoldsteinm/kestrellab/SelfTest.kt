@@ -177,6 +177,12 @@ object SelfTest {
             flick(-0.5f, 8); shot("02-wheel-${deck.name}-fast")
             val fast = at()
             check("${deck.label}: a fast swipe runs past several", fast >= gentle + 2, "$gentle to $fast")
+            // The game it stopped on is the one its details are for: a press on its card opens it, not just picks it.
+            if (deck == DeckStyle.Spotlight) {
+                touch(0.5f, 0.34f); delay(1500)
+                check("after a fast swipe, a press on the card in the middle opens its game", App.pages.lastOrNull() is Page.GameDetails, App.pages.lastOrNull())
+                if (App.pages.isNotEmpty()) { App.back(); delay(1500) }
+            }
             flick(0.6f, 6); shot("02-wheel-${deck.name}-back")
             check("${deck.label}: and back", at() <= fast - 2, "$fast to ${at()}")
             flick(0.6f, 6); delay(3000); flick(0.6f, 6); delay(3000)
@@ -461,10 +467,15 @@ object SelfTest {
         check("$name starts", Session.stage == Session.Stage.Playing, if (Session.stage == Session.Stage.Failed) Session.problem else Native.coreName())
         if (Session.stage != Session.Stage.Playing) return leave()
         delay(1500)
-        val from = Native.frames()
-        val began = System.nanoTime()
-        delay(3000)
-        val rate = (Native.frames() - from) / ((System.nanoTime() - began) / 1e9)
+        suspend fun speed(time: Long): Double {
+            val from = Native.frames()
+            val began = System.nanoTime()
+            delay(time)
+            return (Native.frames() - from) / ((System.nanoTime() - began) / 1e9)
+        }
+        var rate = speed(3000)
+        // After this machine stalls, a game catches up for a moment. One that really runs too fast still does over 12 seconds.
+        if (rate > 63) { say("$name at first: %.1f frames a second".format(rate)); rate = speed(12000) }
         // The emulator translates every ARM instruction, which halves the two most exact cores. Too fast is always wrong.
         check("$name keeps its speed", rate in (if (game.system == GameSystem.Nes || game.system == GameSystem.Snes) 10.0 else 45.0)..63.0, "%.1f frames a second".format(rate))
         exact(game)

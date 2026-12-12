@@ -261,7 +261,11 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
         }
         // The game whose details the row shows: the one in the middle, but not each one that flies past.
         val middle by produceState(state.position.value.roundToInt(), state.position) {
-            snapshotFlow { if (abs(state.position.velocity) < 5f) state.position.value.roundToInt() else null }.collect { if (it != null) value = it }
+            snapshotFlow {
+                // The place is read first, every time: a look that reads nothing but the speed is never asked to look again.
+                val at = state.position.value.roundToInt()
+                if (!state.position.isRunning || abs(state.position.velocity) < 5f) at else null
+            }.collect { if (it != null) value = it }
         }
         if (!live) LaunchedEffect(picks.size, look.deck) {
             while (picks.size > 1) {
