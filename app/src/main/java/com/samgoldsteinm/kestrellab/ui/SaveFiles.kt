@@ -85,7 +85,7 @@ fun SaveBackupScreen() {
     }
 
     SettingsPage("Save backup") {
-        Card("Back up", "One file with the saves of every game. Games, system files and keys are never in it. Kestrel Lab on an iPhone can restore the in-game saves in it too; save states only work here.") {
+        Card("Back up", "One file with the saves of every game. Games, system files and keys are never in it. It stays on this device unless you save a copy somewhere else.") {
             SwitchRow("Include save states", "Can make the file much larger.", Prefs.backupStates) { Prefs.backupStates = it }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -96,7 +96,7 @@ fun SaveBackupScreen() {
             if (message.isNotEmpty()) Txt(message, 14f, weight = 600, colour = colours.v, modifier = Modifier.padding(vertical = 8.dp))
         }
         Card("Restore", "Saves in the backup replace the same saves here. Yours are backed up first, as “Before restore”. A game that isn't in your library is left out: add it, then restore again.") {
-            LinkRow("Restore from a file", "A backup from this app, or from Kestrel Lab on an iPhone") {
+            LinkRow("Restore from a file", "An iPhone's Kestrel Lab backup works too") {
                 runCatching { open.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }.onFailure { App.notice = "This device has no file picker." }
             }
         }

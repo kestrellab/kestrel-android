@@ -2,6 +2,6 @@
 - Rewind: go back through the last moments of a game and play on from any of them. It's in the pause menu, or hold L2 and R2.
 - Game manuals: your own PDFs, CBZs and pictures, or found on ScreenScraper, also while you play.
 - Find all missing covers at once, in Settings.
-- Save backup: every save in one file. Kestrel Lab on an iPhone and this app can restore each other's in-game saves.
+- Save backup: every save on this device in one file, to keep somewhere safe and restore later.
 - Import saves from other emulators.
 - Menu music: seven built-in tracks, or your own songs. It's off until you turn it on in Settings.
