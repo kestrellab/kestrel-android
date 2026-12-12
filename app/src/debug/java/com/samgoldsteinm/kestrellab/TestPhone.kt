@@ -52,7 +52,8 @@ object TestPhone {
             status to data
         }
 
-    fun hello() = JSONObject(send("GET", "/hello", sign = false).second.decodeToString()).also { check(it.getInt("format") == 2) }
+    /** Off the main thread, where Android allows no connection at all. */
+    fun hello() = away { JSONObject(send("GET", "/hello", sign = false).second.decodeToString()).also { check(it.getInt("format") == 2) } }
     fun list() = send("GET", "/list")
     fun forged() = send("GET", "/list", with = ByteArray(32)).first
     fun put(name: String, data: ByteArray) = send("PUT", "/file?name=" + encode(name), data).first

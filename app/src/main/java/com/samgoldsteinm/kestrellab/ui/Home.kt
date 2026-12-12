@@ -311,7 +311,8 @@ private fun Modifier.seenThrough(layer: GraphicsLayer) = onGloballyPositioned { 
 private fun Modifier.floating(behind: GraphicsLayer, radius: Dp): Modifier {
     val soft = rememberGraphicsLayer()
     val blurs = android.os.Build.VERSION.SDK_INT >= 31
-    val ground = colours.graphite.copy(alpha = if (blurs) 0.35f else 0.9f)
+    val solid = colours.graphite
+    val ground = solid.copy(alpha = if (blurs) 0.35f else 0.9f)
     val top = remember { mutableStateOf(Offset.Zero) }
     val shape = RoundedCornerShape(radius)
     return glow(Color.Black.copy(alpha = 0.45f), radius, 14.dp, 6.dp, hollow = true)
@@ -319,6 +320,8 @@ private fun Modifier.floating(behind: GraphicsLayer, radius: Dp): Modifier {
         .clip(shape)
         .drawBehind {
             if (blurs) {
+                // The real content lies under this, sharp: it is covered first, or its letters show between the blurred ones.
+                drawRect(solid)
                 val from = behindAt.value
                 soft.renderEffect = BlurEffect(14.dp.toPx(), 14.dp.toPx(), TileMode.Clamp)
                 soft.record { translate(from.x - top.value.x, from.y - top.value.y) { drawLayer(behind) } }

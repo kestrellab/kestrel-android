@@ -249,7 +249,8 @@ object SelfTest {
         delay(2500)
         val from = Native.frames()
         val began = System.nanoTime()
-        delay(2000)
+        // Long enough that catching up after one hiccup isn't taken for running fast.
+        delay(5000)
         val rate = (Native.frames() - from) / ((System.nanoTime() - began) / 1e9)
         check("$name runs, no faster than it should", rate > 10 && rate < Native.rate() * 1.06, "%.1f of %.1f frames a second".format(rate, Native.rate()))
         val colour = middle()
