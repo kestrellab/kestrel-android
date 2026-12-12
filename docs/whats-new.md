@@ -1,12 +1,3 @@
-- PlayStation, Nintendo 64, Sega Saturn, Dreamcast, PSP, GameCube, Wii and 3DS. Discs are read where they are, and Saturn needs your own system file.
-- Resolution, in a Nintendo 64, Dreamcast, PSP, GameCube, Wii or 3DS game's settings.
-- Artwork: choose a wide, tall, box or banner picture for each game, pick which one leads its page, go back to the automatic ones or remove them all.
-- Looking for games is much faster, above all in a Google Drive folder: files already known aren't opened again, and most are recognised by name without downloading them.
+- Nintendo 3DS, for games that are already decrypted. Upright its two screens are one above the other, sideways they are side by side.
 - Phones as controllers: scan a code in Settings, under Controls, and another phone becomes a controller, with no app needed.
-- SteamGridDB is asked for a cover when the box art collection has none.
-- Rewind: go back through the last moments of a game and play on from any of them. It's in the pause menu, or hold L2 and R2.
-- Game manuals: your own PDFs, CBZs and pictures, or found on ScreenScraper, also while you play.
-- Find all missing covers at once, in Settings.
-- Save backup: every save on this device in one file, to keep somewhere safe and restore later.
-- Import saves from other emulators.
-- Menu music: seven built-in tracks, or your own songs. It's off until you turn it on in Settings.
+- Wii: the pointer lands where your finger is.
