@@ -8,7 +8,7 @@ object Native {
 
     /** Null when the game started, else what went wrong, in words for the player. It starts paused. */
     external fun start(core: String, data: ByteArray, path: String, system: String, saves: String, battery: String,
-                       content: String, options: Array<String>): String?
+                       content: String, options: Array<String>, room: Boolean): String?
     external fun stop()
     external fun surface(surface: Surface?)
     external fun viewport(left: Int, top: Int, right: Int, bottom: Int, smooth: Boolean,
@@ -39,4 +39,25 @@ object Native {
     /** The loudest sample played so far, for the self-test. */
     external fun peak(): Int
     external fun coreName(): String
+
+    // ---- Online play ----
+
+    /** From now on `room` decides when a frame runs and what is pressed; null to play on alone. */
+    external fun room(room: Room?)
+    /** The game as it is now, and back to one; null or false when the emulator can't. */
+    external fun state(): ByteArray?
+    external fun takeState(state: ByteArray): Boolean
+    /** A frame without picture, sound or buttons. */
+    external fun runQuietly()
+    /** Every option of the emulator as the game runs with it: key, value, key, value. */
+    external fun options(): Array<String>
+}
+
+/** Asked on the game's own thread, so nothing here may wait. Only there may it use Native's state, takeState and runQuietly. */
+interface Room {
+    /** 0 wait, 1 run a frame, 2 run one and ask again at once, to catch up. */
+    fun before(): Int
+    /** Everyone's buttons for that frame, five numbers a port: buttons, left x and y, right x and y. */
+    fun pads(into: IntArray)
+    fun after()
 }

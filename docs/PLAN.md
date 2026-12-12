@@ -46,7 +46,8 @@ and how far the work is. It is kept up to date with each build.
 | RetroAchievements | To do: rcheevos at the iPhone's revision |
 | Picture in Picture, playing on a TV | Android's own picture-in-picture and second display: to do |
 | Game translation | To do: needs an on-device text reader with a free licence |
-| Online play by room code, DS and Wii online through community servers | To do (docs/netplay.md in the Windows repository) |
+| Online play by room code | Being built, ahead of the big consoles: `docs/netplay.md` on `iphone/netplay-doc` is the design |
+| DS and Wii online through community servers | To do |
 | Sync with iPhone and Windows | To do (docs/sync-format.md there): a folder, and Wi-Fi |
 
 ### Consoles, in the order they will be added

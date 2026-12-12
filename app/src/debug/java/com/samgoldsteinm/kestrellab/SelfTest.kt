@@ -20,10 +20,12 @@ import com.samgoldsteinm.kestrellab.emulation.GameLanguage
 import com.samgoldsteinm.kestrellab.emulation.GameSettings
 import com.samgoldsteinm.kestrellab.emulation.Mappings
 import com.samgoldsteinm.kestrellab.emulation.Native
+import com.samgoldsteinm.kestrellab.emulation.OnlinePlay
 import com.samgoldsteinm.kestrellab.emulation.Pad
 import com.samgoldsteinm.kestrellab.emulation.PadSource
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.PictureShape
+import com.samgoldsteinm.kestrellab.emulation.Room
 import com.samgoldsteinm.kestrellab.emulation.RunAhead
 import com.samgoldsteinm.kestrellab.emulation.SaveStates
 import com.samgoldsteinm.kestrellab.emulation.ScreenEffect
@@ -166,6 +168,7 @@ object SelfTest {
         shot("04-grid")
         Prefs.touchGrid = false
         App.open(Page.HomeDesign); shot("05-home-design"); App.back()
+        delay(700) // the page before has to be gone
         for (part in SettingsPart.entries) { Prefs.settingsPart = part; App.open(Page.Settings); shot("06-settings-$part"); App.back() }
         wifi()
         App.open(Page.Icons); shot("07-icons"); App.back()
@@ -175,6 +178,7 @@ object SelfTest {
         for (system in GameSystem.entries) {
             val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") }
             if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)
+            game?.let { together(it) }
         }
         options(Library.games.first { it.fileName == "selftest.nes" })
         val zipped = Library.games.first { it.entry != null }
@@ -504,6 +508,70 @@ object SelfTest {
         if (game.system !in RunAhead.systems) return
         val same = withContext(Dispatchers.Default) { Native.exact(30) }
         check("${game.system.label} goes back exactly, for run-ahead", same == 1, same)
+    }
+
+    /**
+     * A room without a network. It holds the game back, then plays the same two seconds twice from one state: first as
+     * the host, who loads its own state, then as a joiner, who comes from somewhere else in the game.
+     */
+    private class Alone : Room {
+        @Volatile var open = false
+        @Volatile var frame = 0
+        @Volatile var host = ""
+        @Volatile var joiner = ""
+        @Volatile var steady = ""
+        private var start: ByteArray? = null
+
+        private fun print() = Native.state()?.let { state -> java.security.MessageDigest.getInstance("SHA-1").digest(state).take(8).joinToString("") { "%02x".format(it) } } ?: "none"
+
+        override fun before(): Int {
+            if (!open) return 0
+            when (frame) {
+                30 -> { start = Native.state(); start?.let(Native::takeState) }
+                90 -> steady = print()
+                150 -> host = print()
+                180 -> start?.let { Native.takeState(it); Native.runQuietly(); Native.takeState(it) }
+                240 -> steady += " " + print()
+                300 -> joiner = print()
+            }
+            return if (frame % 50 == 7) 2 else 1
+        }
+
+        override fun pads(into: IntArray) {
+            into.fill(0)
+            // The same buttons in both runs, for two players, and other ones between them.
+            val step = if (frame in 180..299) frame - 150 else frame
+            if (step in 30..149) { into[0] = 1 shl (step / 8 % 12); into[5] = 1 shl (step / 5 % 12) } else if (step >= 150) into[0] = Pad.RIGHT
+        }
+
+        override fun after() { frame++ }
+    }
+
+    /** The host's half of online play, as far as one device can show it. */
+    private suspend fun together(game: Game) {
+        if (game.system !in OnlinePlay.systems) return
+        val name = game.system.label
+        val room = Alone()
+        var told = emptyMap<String, String>()
+        var left = false
+        Session.play(game, fresh = true, online = Session.Online(room, true, emptyMap(), { options, _ -> told = options }, {}, { left = true }))
+        if (!wait(20) { Session.stage == Session.Stage.Playing }) return check("$name starts in a room", false, Session.problem)
+        delay(700)
+        val held = Native.frames()
+        check("$name waits for the others", held == 0L, held)
+        room.open = true
+        val done = wait(60) { room.joiner.isNotEmpty() }
+        check("$name plays in a room", done, "${room.frame} frames, ${told.size} options")
+        say("$name in step: ${room.host == room.joiner} (${room.host} ${room.joiner}; halfway ${room.steady})")
+        Session.pause()
+        val from = room.frame
+        check("$name plays on behind the menu", wait(5) { room.frame > from + 10 })
+        Session.endOnline()
+        check("$name stops there when the room ends", left && Session.online == null)
+        Session.resume()
+        val alone = Native.frames()
+        check("$name plays on alone", wait(5) { Native.frames() > alone + 10 })
+        leave()
     }
 
     private suspend fun leave() {

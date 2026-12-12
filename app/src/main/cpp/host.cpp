@@ -13,6 +13,7 @@
 #include <GLES3/gl3.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdarg>
@@ -503,7 +504,40 @@ bool readWhole(const std::string &path, std::vector<uint8_t> &out) {
     return ok;
 }
 
+// Online play: Kotlin's Room, asked on the game's thread before and after each frame. The game's thread only.
+struct Room {
+    JNIEnv *env;
+    jobject object;
+    jintArray seats;
+    jmethodID before, pads, after;
+
+    Room(JNIEnv *env, jobject global) : env(env), object(global) {
+        jclass type = env->GetObjectClass(global);
+        before = env->GetMethodID(type, "before", "()I");
+        pads = env->GetMethodID(type, "pads", "([I)V");
+        after = env->GetMethodID(type, "after", "()V");
+        env->DeleteLocalRef(type);
+        jintArray local = env->NewIntArray(20);
+        seats = static_cast<jintArray>(env->NewGlobalRef(local));
+        env->DeleteLocalRef(local);
+    }
+    ~Room() {
+        env->DeleteGlobalRef(seats);
+        env->DeleteGlobalRef(object);
+    }
+    Room(const Room &) = delete;
+
+    // A mistake in there ends the room, not the game.
+    bool failed() {
+        if (!env->ExceptionCheck()) return false;
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        return true;
+    }
+};
+
 struct Request {
+    bool room = false; // for online play: a pad in every port
     std::string core, path, system, saves, battery, content;
     std::vector<uint8_t> data;
     std::map<std::string, std::string> options;
@@ -562,8 +596,9 @@ public:
         if (thread.joinable()) thread.join();
     }
 
-    // Runs `work` on the game's thread and waits for it.
+    // Runs `work` on the game's thread and waits for it. A room already is on it, between two frames.
     void call(std::function<void()> job) {
+        if (std::this_thread::get_id() == thread.get_id()) return job();
         std::unique_lock<std::mutex> hold(lock);
         if (!alive) return;
         const uint64_t ticket = ++issued;
@@ -642,6 +677,69 @@ public:
         return result;
     }
 
+    // Takes over a global reference, or none to play on alone.
+    void enter(JavaVM *vm, jobject global) {
+        bool taken = false;
+        call([&] {
+            room.reset();
+            held = pads;
+            taken = true;
+            if (!global) return;
+            JNIEnv *env = nullptr;
+            if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK && vm->AttachCurrentThread(&env, nullptr) != JNI_OK) {
+                taken = false;
+                return;
+            }
+            attached = vm;
+            room = std::make_unique<Room>(env, global);
+            if (room->failed()) {
+                room.reset();
+                return;
+            }
+            for (Pad &seat : seats) empty(seat);
+            held = seats;
+            rumble[0][0] = rumble[0][1] = 0;
+        });
+        JNIEnv *env = nullptr;
+        if (!taken && global && vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK) env->DeleteGlobalRef(global);
+    }
+
+    // For a room: states in memory, and a frame nobody sees or hears, with nothing pressed.
+    std::vector<uint8_t> state() {
+        std::vector<uint8_t> out;
+        call([&] {
+            out.resize(core.serialize_size());
+            if (out.empty() || !core.serialize(out.data(), out.size())) out.clear();
+        });
+        return out;
+    }
+
+    bool state(const std::vector<uint8_t> &from) {
+        bool ok = false;
+        call([&] { ok = !from.empty() && core.unserialize(from.data(), from.size()); });
+        return ok;
+    }
+
+    void quiet() {
+        call([&] {
+            for (Pad &pad : frozen) empty(pad);
+            const Pad *was = held;
+            const bool had = drawn;
+            held = frozen;
+            sound.muted = hidden = true;
+            core.run();
+            sound.muted = hidden = false;
+            held = was;
+            drawn = had;
+        });
+    }
+
+    std::map<std::string, std::string> chosen() {
+        std::map<std::string, std::string> out;
+        call([&] { out = values; });
+        return out;
+    }
+
     void present(bool changed) { picture.draw(frame, aspect, changed); }
 
 private:
@@ -662,7 +760,9 @@ private:
             for (int i = 0; i < 4; i++) frozen[port].axes[i] = pads[port].axes[i].load();
         }
         sound.muted = hidden = true;
+        held = frozen;
         for (int i = 0; i < ahead; i++) core.run();
+        held = pads;
         sound.muted = hidden = false;
         if (!core.unserialize(kept.data(), size)) return stopAhead(3);
         // The first two seconds load the game; they don't count.
@@ -677,6 +777,41 @@ private:
         } else {
             stopAhead(2);
         }
+    }
+
+    static void empty(Pad &pad) {
+        pad.buttons = 0;
+        for (auto &axis : pad.axes) axis = 0;
+    }
+
+    // One pass in a room: a frame when everyone's buttons for it are here, and one more when this game is behind.
+    // False when it has to wait.
+    bool together() {
+        for (int i = 0; i < 2; i++) {
+            const int go = room->env->CallIntMethod(room->object, room->before);
+            if (room->failed()) return alone();
+            if (!go) return i > 0;
+            room->env->CallVoidMethod(room->object, room->pads, room->seats);
+            if (room->failed()) return alone();
+            jint all[20];
+            room->env->GetIntArrayRegion(room->seats, 0, 20, all);
+            for (int port = 0; port < 4; port++) {
+                seats[port].buttons = uint32_t(all[port * 5]);
+                for (int axis = 0; axis < 4; axis++) seats[port].axes[axis] = int16_t(all[port * 5 + 1 + axis]);
+            }
+            core.run();
+            frames++;
+            room->env->CallVoidMethod(room->object, room->after);
+            if (room->failed()) return alone();
+            if (go < 2) break;
+        }
+        return true;
+    }
+
+    bool alone() {
+        room.reset();
+        held = pads;
+        return false;
     }
 
     void stopAhead(int why) {
@@ -732,7 +867,7 @@ private:
         game.path = request.path.c_str();
         if (!core.load_game(&game)) return "This game could not be started. The file may be damaged or incomplete.";
         loaded = true;
-        for (unsigned port = 0; port < 2; port++) core.set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
+        for (unsigned port = 0; port < (request.room ? 4 : 2); port++) core.set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
         retro_system_av_info av{};
         core.get_system_av_info(&av);
         apply(av);
@@ -808,9 +943,19 @@ private:
             flushed = false;
             sound.recover();
             drawn = false;
-            const float pace = std::max(0.1f, speed.load());
-            if (ahead > 0 && pace < 1.01f) runAhead(); else core.run();
-            frames++;
+            const float pace = room ? 1.0f : std::max(0.1f, speed.load());
+            if (room) {
+                if (!together()) {
+                    // Nothing here blocks for long, so leaving and the menu still answer at once.
+                    std::unique_lock<std::mutex> hold(lock);
+                    wake.wait_for(hold, std::chrono::milliseconds(2), [&] { return quitting || !work.empty(); });
+                    next = std::max(next, now() - 1.0 / fps);
+                    continue;
+                }
+            } else {
+                if (ahead > 0 && pace < 1.01f) runAhead(); else core.run();
+                frames++;
+            }
             next += 1.0 / (fps * pace);
             const double time = now();
             // Running fast, the screen only needs its own rate. And when the screen can't keep up, pictures are left
@@ -834,6 +979,8 @@ private:
 
     void unload() {
         sound.close();
+        room.reset();
+        if (attached) attached->DetachCurrentThread();
         if (loaded) core.unload_game();
         if (initialised) core.deinit();
         if (!copied.empty()) remove(copied.c_str());
@@ -871,7 +1018,7 @@ private:
 
     static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id) {
         if (port >= 4) return 0;
-        const Pad &pad = current->hidden ? current->frozen[port] : current->pads[port];
+        const Pad &pad = current->held[port];
         switch (device & RETRO_DEVICE_MASK) {
             case RETRO_DEVICE_JOYPAD: {
                 const uint32_t buttons = pad.buttons.load(std::memory_order_relaxed);
@@ -881,7 +1028,7 @@ private:
             case RETRO_DEVICE_ANALOG:
                 return index < 2 && id < 2 ? pad.axes[index * 2 + id].load(std::memory_order_relaxed) : int16_t(0);
             case RETRO_DEVICE_POINTER:
-                if (port || index) return 0;
+                if (port || index || current->room) return 0;
                 switch (id) {
                     case RETRO_DEVICE_ID_POINTER_X: return current->pointX;
                     case RETRO_DEVICE_ID_POINTER_Y: return current->pointY;
@@ -944,7 +1091,7 @@ private:
             case RETRO_ENVIRONMENT_SET_GEOMETRY: h.geometry(*static_cast<const retro_game_geometry *>(data)); return true;
             case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: h.apply(*static_cast<const retro_system_av_info *>(data)); return true;
             case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: if (data) *static_cast<int *>(data) = 3; return true;
-            case RETRO_ENVIRONMENT_GET_FASTFORWARDING: *static_cast<bool *>(data) = h.speed > 1.01f; return true;
+            case RETRO_ENVIRONMENT_GET_FASTFORWARDING: *static_cast<bool *>(data) = !h.room && h.speed > 1.01f; return true;
             // The game is handed over in memory whenever the core can take it that way, so nothing is copied to storage.
             case RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE: {
                 const size_t dot = h.request.path.rfind('.');
@@ -978,6 +1125,10 @@ private:
     std::vector<uint8_t> battery, kept;
     Pad frozen[4];       // the buttons as they were, for the frames run ahead of the game
     bool hidden = false; // one of those frames is running
+    std::unique_ptr<Room> room;
+    JavaVM *attached = nullptr;
+    Pad seats[4];             // everyone's buttons, as the room decided them
+    const Pad *held = pads;   // the buttons the game reads
     bool inMemory = false, initialised = false, loaded = false, drawn = false, flushed = true;
     double shown = 0;
 
@@ -1021,9 +1172,10 @@ std::string text(JNIEnv *env, jstring value) {
 #define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_com_samgoldsteinm_kestrellab_emulation_Native_##name
 
 JNI(jstring, start)(JNIEnv *env, jobject, jstring core, jbyteArray data, jstring path, jstring system, jstring saves,
-                    jstring battery, jstring content, jobjectArray options) {
+                    jstring battery, jstring content, jobjectArray options, jboolean room) {
     if (auto old = swap(nullptr)) old->stop();
     Request request;
+    request.room = room;
     request.core = text(env, core);
     request.path = text(env, path);
     request.system = text(env, system);
@@ -1103,6 +1255,45 @@ JNI(jfloat, rate)(JNIEnv *, jobject) { auto host = game(); return host ? jfloat(
 JNI(jlong, frames)(JNIEnv *, jobject) { auto host = game(); return host ? jlong(host->frames.load()) : 0; }
 JNI(jint, peak)(JNIEnv *, jobject) { auto host = game(); return host ? host->sound.peak.load() : 0; }
 JNI(jstring, coreName)(JNIEnv *env, jobject) { auto host = game(); return env->NewStringUTF(host ? host->coreName.c_str() : ""); }
+
+JNI(void, room)(JNIEnv *env, jobject, jobject room) {
+    auto host = game();
+    if (!host) return;
+    JavaVM *vm = nullptr;
+    env->GetJavaVM(&vm);
+    host->enter(vm, room ? env->NewGlobalRef(room) : nullptr);
+}
+JNI(jbyteArray, state)(JNIEnv *env, jobject) {
+    auto host = game();
+    const std::vector<uint8_t> data = host ? host->state() : std::vector<uint8_t>();
+    if (data.empty()) return nullptr;
+    jbyteArray result = env->NewByteArray(jsize(data.size()));
+    if (result) env->SetByteArrayRegion(result, 0, jsize(data.size()), reinterpret_cast<const jbyte *>(data.data()));
+    return result;
+}
+JNI(jboolean, takeState)(JNIEnv *env, jobject, jbyteArray state) {
+    auto host = game();
+    if (!host) return false;
+    std::vector<uint8_t> data(size_t(env->GetArrayLength(state)));
+    env->GetByteArrayRegion(state, 0, jsize(data.size()), reinterpret_cast<jbyte *>(data.data()));
+    return host->state(data);
+}
+JNI(void, runQuietly)(JNIEnv *, jobject) { if (auto host = game()) host->quiet(); }
+JNI(jobjectArray, options)(JNIEnv *env, jobject) {
+    auto host = game();
+    const auto all = host ? host->chosen() : std::map<std::string, std::string>();
+    jclass type = env->FindClass("java/lang/String");
+    jobjectArray result = env->NewObjectArray(jsize(all.size() * 2), type, nullptr);
+    jsize i = 0;
+    for (const auto &option : all) {
+        for (const std::string *part : {&option.first, &option.second}) {
+            jstring value = env->NewStringUTF(part->c_str());
+            env->SetObjectArrayElement(result, i++, value);
+            env->DeleteLocalRef(value);
+        }
+    }
+    return result;
+}
 
 JNI(void, input)(JNIEnv *, jobject, jint port, jint buttons, jint lx, jint ly, jint rx, jint ry) {
     auto host = game();

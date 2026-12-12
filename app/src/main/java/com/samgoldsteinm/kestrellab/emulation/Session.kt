@@ -28,6 +28,18 @@ import kotlinx.coroutines.withContext
 object Session {
     enum class Stage { Loading, Playing, Failed }
 
+    /**
+     * What a game played online needs from its room. A joiner plays with the host's options and its own saves stay as
+     * they are. Everything but `room` is called on the main thread.
+     */
+    class Online(val room: Room, val host: Boolean, val options: Map<String, String>, val started: (options: Map<String, String>, rate: Float) -> Unit,
+                 val failed: (String) -> Unit, val left: () -> Unit)
+
+    /** The room this game is played in. */
+    var online by mutableStateOf<Online?>(null)
+        private set
+    private var guest = false // joined a friend's room: nothing of it is written to this player's saves
+
     var stage by mutableStateOf(Stage.Loading)
         private set
     var problem by mutableStateOf("")
@@ -52,8 +64,11 @@ object Session {
     private var foreground = true
 
     /** Straight into the game: where it was left, or the given state, or from the start. */
-    fun play(game: Game, from: SaveState? = null, fresh: Boolean = false) {
+    fun play(game: Game, from: SaveState? = null, fresh: Boolean = false, online: Online? = null) {
         if (App.playing != null) return
+        this.online = online
+        guest = online != null && !online.host
+        val guest = guest
         App.playing = game
         stage = Stage.Loading
         paused = false
@@ -78,10 +93,11 @@ object Session {
                     val content = File(context.cacheDir, "Playing").apply { deleteRecursively(); mkdirs() }
                     // The emulator tells a CreatiVision game from a ColecoVision one by this, whatever the player's file is called.
                     val ending = if (game.system == GameSystem.CreatiVision) "crv" else game.extension
-                    val options = (game.system.options() + GameLanguage.options(game.system, GameSettings[game].language)).flatMap { listOf(it.key, it.value) }.toTypedArray()
+                    val chosen = if (guest) online!!.options else game.system.options() + GameLanguage.options(game.system, GameSettings[game].language)
+                    val options = chosen.flatMap { listOf(it.key, it.value) }.toTypedArray()
                     Native.start("lib${game.system.core}_libretro.so", data, "${saves.path}/${game.id}.$ending", system.path,
-                        own.path, "${saves.path}/${game.id}.sav", content.path, options)?.let { return@withContext it }
-                    val state = from ?: if (fresh || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
+                        own.path, if (guest) "" else "${saves.path}/${game.id}.sav", content.path, options, online != null)?.let { return@withContext it }
+                    val state = from ?: if (fresh || guest || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
                     if (state != null) note = open(state)
                     null
                 }
@@ -89,6 +105,8 @@ object Session {
                 if (wrong != null) {
                     problem = wrong
                     stage = Stage.Failed
+                    online?.failed?.invoke(wrong)
+                    this@Session.online = null
                     return@withLock
                 }
                 note?.let { App.notice = it }
@@ -98,7 +116,13 @@ object Session {
                 Native.volume(Prefs.volume)
                 surface?.let(Native::surface)
                 applySettings()
-                if (foreground && !paused) go() else paused = true
+                if (online != null && this@Session.online === online) {
+                    Native.speed(1f)
+                    Native.room(online.room)
+                    online.started(Native.options().toList().chunked(2).associate { it[0] to it[1] }, Native.rate())
+                    paused = false
+                    if (foreground) go() else background()
+                } else if (foreground && !paused) go() else paused = true
             }
         }
     }
@@ -124,8 +148,23 @@ object Session {
         if (paused || App.playing == null) return
         paused = true
         Pads.release()
+        // In a room the menu opens over the game: the others are still playing.
+        if (online != null) return
         if (stage == Stage.Playing) halt()
         countTime()
+    }
+
+    /** The room is over: the game goes on alone, on this device's controls. */
+    fun endOnline() {
+        val was = online ?: return
+        online = null
+        was.left()
+        if (stage != Stage.Playing) return
+        Native.room(null)
+        if (paused) {
+            halt()
+            countTime()
+        }
     }
 
     private fun go() {
@@ -173,6 +212,7 @@ object Session {
     fun resume() {
         if (!paused || stage != Stage.Playing) return
         paused = false
+        if (online != null) return
         since = System.currentTimeMillis()
         go()
     }
@@ -181,6 +221,9 @@ object Session {
     fun leave() {
         val game = App.playing ?: return
         val running = stage == Stage.Playing
+        val keep = running && !guest
+        online?.left?.invoke()
+        online = null
         if (running) halt()
         countTime()
         App.playing = null
@@ -188,7 +231,7 @@ object Session {
         KestrelApp.scope.launch {
             lock.withLock {
                 withContext(Dispatchers.IO) {
-                    if (running) SaveStates.write(game.id, automatic = true)
+                    if (keep) SaveStates.write(game.id, automatic = true)
                     Native.stop()
                 }
                 savesChanged++
@@ -202,7 +245,12 @@ object Session {
         foreground = false
         val game = App.playing ?: return
         if (stage != Stage.Playing) return
+        if (online != null) {
+            endOnline()
+            App.notice = "You left the room: Android ends connections of apps that are out of sight."
+        }
         pause()
+        if (guest) return
         KestrelApp.scope.launch { lock.withLock { withContext(Dispatchers.IO) { SaveStates.write(game.id, automatic = true) } } }
     }
 
@@ -216,6 +264,7 @@ object Session {
     }
 
     fun changeSpeed(value: Float) {
+        if (online != null) return
         speed = value
         Native.speed(value)
     }
@@ -226,6 +275,7 @@ object Session {
     }
 
     fun restart() {
+        if (online != null) return
         Native.reset()
         resume()
     }
@@ -240,6 +290,7 @@ object Session {
     }
 
     fun load(state: SaveState) {
+        if (online != null) return
         KestrelApp.scope.launch {
             val note = lock.withLock { withContext(Dispatchers.IO) { open(state) } }
             if (note == null) resume() else App.notice = note
