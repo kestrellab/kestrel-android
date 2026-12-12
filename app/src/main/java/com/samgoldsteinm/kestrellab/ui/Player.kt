@@ -152,7 +152,7 @@ fun Player(game: Game) {
                 // The menu, out of the thumbs' way: in the top corner sideways, under the picture upright.
                 val at = if (upright) with(density) { Modifier.align(Alignment.TopCenter).offset(y = picture.bottom.toDp() + 8.dp) }
                 else with(density) { Modifier.offset(x = left.toDp() + 14.dp, y = 12.dp) }
-                Box(at.graphicsLayer { alpha = Prefs.padOpacity }.size(40.dp).tap(20.dp, reachable = false) { Session.pause() }.glass(20.dp, 0.3f),
+                Box(at.fading { alpha = Prefs.padOpacity }.size(40.dp).tap(20.dp, reachable = false) { Session.pause() }.glass(20.dp, 0.3f),
                     Alignment.Center) { Icon(Icons.Rounded.Menu, "Menu", Modifier.size(20.dp), Color.White) }
             }
         }
@@ -339,7 +339,7 @@ private fun Action(icon: ImageVector, label: String, modifier: Modifier, value: 
                    destructive: Boolean = false, action: () -> Unit) {
     val p = colours
     val shape = RoundedCornerShape(14.dp)
-    Column(modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f }.tap(14.dp, lift = 1.03f, enabled = enabled, action = action)
+    Column(modifier.fading { alpha = if (enabled) 1f else 0.45f }.tap(14.dp, lift = 1.03f, enabled = enabled, action = action)
         .glass(14.dp, if (destructive || lit) 0f else 0.12f, lifted = false).heightIn(min = 64.dp)
         .background(if (destructive) p.rose.copy(alpha = 0.22f) else if (lit) p.u.copy(alpha = 0.40f) else Color.Transparent, shape).padding(horizontal = 4.dp, vertical = 8.dp),
         Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {

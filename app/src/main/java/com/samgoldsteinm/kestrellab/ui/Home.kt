@@ -737,7 +737,7 @@ private fun Stage(picks: List<Game>, state: HomeState) {
     HorizontalPager(pager, Modifier.fillMaxWidth(), flingBehavior = wheel) { page ->
         val game = picks.getOrNull(page) ?: return@HorizontalPager Spacer(Modifier.height(216.dp))
         val shape = RoundedCornerShape(14.dp)
-        Row(Modifier.fillMaxWidth().graphicsLayer {
+        Row(Modifier.fillMaxWidth().fading {
             val away = abs(pager.currentPage + pager.currentPageOffsetFraction - page).coerceAtMost(1f)
             alpha = 1 - 0.75f * away
             scaleX = 1 - 0.06f * away
@@ -780,6 +780,9 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
     val full = LocalConfiguration.current.screenWidthDp
     val smallest = if (full >= 900) 148.dp else if (wide) 128.dp else 104.dp
     val grid = if (live) state.shelf else remember { LazyGridState() }
+    // Another console's games fade in together, their glow with them.
+    val shown = remember(system) { Animatable(0f) }
+    LaunchedEffect(shown) { shown.animateTo(1f, tween(180)) }
     LazyVerticalGrid(GridCells.Adaptive(smallest), Modifier.fillMaxSize().drawBehind {
         // Dark shelf: one raised panel behind every row of games, worked out from the rows on screen.
         if (style != TileStyle.Shelf) return@drawBehind
@@ -810,17 +813,17 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
             var menu by remember { mutableStateOf(false) }
             val lit = game.id == front
             // The chosen game stands over its neighbours.
-            Box(Modifier.zIndex(if (lit) 1f else 0f).animateItem().graphicsLayer {
+            Box(Modifier.zIndex(if (lit) 1f else 0f).animateItem(fadeInSpec = null, fadeOutSpec = null).graphicsLayer {
+                // Faded piece by piece: a layer of its own would cut the tile's glow off square.
+                compositingStrategy = CompositingStrategy.ModulateAlpha
                 // A tile leaving the screen dims and draws back a little. Only its layer changes while the page scrolls.
                 val info = grid.layoutInfo
-                val place = info.visibleItemsInfo.firstOrNull { it.key == game.id } ?: return@graphicsLayer
+                val place = info.visibleItemsInfo.firstOrNull { it.key == game.id } ?: return@graphicsLayer run { alpha = shown.value }
                 val tall = place.size.height.toFloat()
                 // Going under the top it is nearly gone before half of it is hidden; at the bottom it only dims.
                 val above = ((-place.offset.y - info.beforeContentPadding) / tall * 2.5f).coerceIn(0f, 1f)
                 val below = ((place.offset.y + tall - (info.viewportEndOffset - info.afterContentPadding)) / tall).coerceIn(0f, 1f)
-                // Faded piece by piece: a layer of its own would cut the tile's glow off square.
-                compositingStrategy = CompositingStrategy.ModulateAlpha
-                alpha = 1 - max(0.65f * above, 0.35f * below)
+                alpha = (1 - max(0.65f * above, 0.35f * below)) * shown.value
                 scaleX = 1 - 0.08f * max(above, below)
                 scaleY = scaleX
             }) {

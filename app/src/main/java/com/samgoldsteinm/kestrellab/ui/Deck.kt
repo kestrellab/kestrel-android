@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -183,7 +184,7 @@ private fun SpotlightRow(games: List<Game>, position: () -> Float, current: Int,
                     Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = max(0f, 1 - abs(index - position()) * 1.8f) }.clip(RoundedCornerShape(22.dp))
                         .wash(Brush.verticalGradient(0.42f to Color.Transparent, 0.7f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.8f))))
                     // Only the game in front has its words: on a card tucked behind it they would be cut off.
-                    Box(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = max(0f, 1 - abs(index - position()) * 1.8f) }.padding(16.dp)) { info(game, 20f * min(scale, 1.2f), index == current) }
+                    Box(Modifier.align(Alignment.BottomStart).fading { alpha = max(0f, 1 - abs(index - position()) * 1.8f) }.padding(16.dp)) { info(game, 20f * min(scale, 1.2f), index == current) }
                 }
             }
         }
@@ -209,6 +210,7 @@ private fun SpotlightRow(games: List<Game>, position: () -> Float, current: Int,
                     scaleX = 1 - abs(v) * 0.2f
                     scaleY = scaleX
                     cameraDistance = 2 * cw / 72
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     alpha = (3.2f - abs(d)).coerceIn(0f, 1f)
                 }
             }
@@ -237,7 +239,7 @@ private fun stackPlace(d: Float, x0: Float, y0: Float, rx: Float, small: Float, 
 private fun Stacks(games: List<Game>, position: () -> Float, current: Int, scale: Float, modifier: Modifier,
                    info: @Composable (Game, Float, Boolean) -> Unit, open: (Game) -> Unit, select: (Int) -> Unit) {
     Layout(content = {
-        Box(Modifier.graphicsLayer { alpha = settled(position(), current, 5f) }) { info(games[current], 24f * min(scale, 1.3f), true) }
+        Box(Modifier.fading { alpha = settled(position(), current, 5f) }) { info(games[current], 24f * min(scale, 1.3f), true) }
         Box(Modifier.graphicsLayer { alpha = if (current < games.lastIndex) settled(position(), current) else 0f }) {
             Txt("UP NEXT ›", 10f * scale, weight = 800, spacing = 1.5f, colour = Color.White.copy(alpha = 0.55f))
         }
@@ -276,6 +278,7 @@ private fun Stacks(games: List<Game>, position: () -> Float, current: Int, scale
                     scaleY = t.scale
                     rotationY = t.angle
                     cameraDistance = 2 * cw / 72
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     alpha = t.opacity
                 }
             }
@@ -295,7 +298,7 @@ private fun Cinema(games: List<Game>, position: () -> Float, current: Int, scale
     val brand = colours.brand
     val growth = 0.04f
     Layout(content = {
-        Box(Modifier.graphicsLayer { alpha = settled(position(), current) }) { info(games[current], 28f * min(scale, 1.4f) * mix(1f, 1.2f, roomy(scale)), true) }
+        Box(Modifier.fading { alpha = settled(position(), current) }) { info(games[current], 28f * min(scale, 1.4f) * mix(1f, 1.2f, roomy(scale)), true) }
         games.forEachIndexed { index, game ->
             key(game.id) {
                 Box(Modifier.glow(Color.Black.copy(alpha = 0.45f), 12.dp, 8.dp, 5.dp).drawWithCache {
@@ -337,6 +340,7 @@ private fun Cinema(games: List<Game>, position: () -> Float, current: Int, scale
                     transformOrigin = TransformOrigin(0f, 1f)
                     scaleX = 1 + growth * near
                     scaleY = scaleX
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     alpha = if (d < -0.4f) max(0f, 1 + (d + 0.4f) * 2.5f) else 1f
                 }
             }
@@ -413,7 +417,7 @@ private fun Spines(games: List<Game>, position: () -> Float, current: Int, scale
                         Upwards(scale) { Txt(game.title, 12f * scale, weight = 800, lines = 1, shadow = true) }
                     }
                     if (index == current) {
-                        Box(Modifier.align(Alignment.CenterEnd).graphicsLayer { alpha = ((openness(index) - 0.6f) / 0.4f).coerceIn(0f, 1f).let { it * it } }.unsqueezed(book)) {
+                        Box(Modifier.align(Alignment.CenterEnd).fading { alpha = ((openness(index) - 0.6f) / 0.4f).coerceIn(0f, 1f).let { it * it } }.unsqueezed(book)) {
                             info(game, 21f * min(scale, 1.3f), true)
                         }
                     }

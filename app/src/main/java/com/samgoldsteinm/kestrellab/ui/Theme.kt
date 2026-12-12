@@ -40,6 +40,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -336,5 +338,11 @@ fun GlassButton(icon: ImageVector, label: String, modifier: Modifier = Modifier,
         Icon(icon, label, Modifier.size(size * 0.5f), tint)
     }
 }
+
+/**
+ * A layer for something that fades and has a glow or a shadow round it. Faded as one picture, all that reaches past its
+ * edges would be cut off square until it is wholly there.
+ */
+fun Modifier.fading(block: GraphicsLayerScope.() -> Unit) = graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; block() }
 
 fun Modifier.wash(brush: Brush) = drawBehind { drawRect(brush) }
