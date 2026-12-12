@@ -13,7 +13,7 @@ and how far the work is. It is kept up to date with each build.
 | 3 | The rest of the design | Home layouts, tiles, themes, icons, game page, settings written; list below |
 | 4 | More consoles | Written: 37 more that need no graphics chip or disc, among them Master System, PC Engine, Atari 2600 to Jaguar, Neo Geo, WonderSwan, Virtual Boy, DS and the fantasy consoles. PlayStation's core builds. Next: disc reading and OpenGL in the host, then PS1, N64, Dreamcast, Saturn, PSP. Neo Geo and Game & Watch have no test program of ours |
 | 5 | Extras | Fast-forward written; the rest not started |
-| 6 | Switch, Switch 2, Wii U, Vita, original Xbox | Not started. The owner wants them inside the main app, not as add-ons. Original Xbox first, then Switch, then Switch 2 (both from Eden). Check each licence against GPL-3.0 before building |
+| 6 | The heaviest consoles, original Xbox first | Not started. They go inside the main app, not as add-ons. Check each licence against GPL-3.0 before building |
 
 ## The iPhone's features
 
