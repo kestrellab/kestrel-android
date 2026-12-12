@@ -91,6 +91,8 @@ object Library {
     private val file get() = File(KestrelApp.context.filesDir, "library.json")
     private val writing = Mutex()
     private val scanning = Mutex()
+    /** Cloud folders can take minutes to list: one on the device never waits for them. */
+    private val scanningCloud = Mutex()
 
     var data by mutableStateOf(LibraryData())
         private set
@@ -274,11 +276,13 @@ object Library {
 
     /** Looks through every folder again. `quiet` says nothing unless there is something new. */
     fun rescan(quiet: Boolean = false) {
-        KestrelApp.scope.launch { scan(data.folders.map(Uri::parse), quiet, restoring = false) }
+        val (cloud, here) = data.folders.map(Uri::parse).partition(::isCloud)
+        if (quiet) for (some in listOf(here, cloud)) { if (some.isNotEmpty()) KestrelApp.scope.launch { scan(some, true, restoring = false) } }
+        else KestrelApp.scope.launch { scan(here + cloud, false, restoring = false) }
     }
 
     private suspend fun scan(trees: List<Uri>, quiet: Boolean, restoring: Boolean) {
-        val found = scanning.withLock {
+        val found = (if (trees.any(::isCloud)) scanningCloud else scanning).withLock {
             if (!quiet) progress = "Looking for games"
             withContext(Dispatchers.IO) { trees.flatMap { tree -> runCatching { walk(tree) }.getOrDefault(emptyList()) } }
         }
@@ -502,6 +506,8 @@ object Library {
         runCatching {
             resolver.openFileDescriptor(uri, "r")?.use { FileInputStream(it.fileDescriptor).channel.use(::directory) }
         }.getOrNull()?.let { return it }
+        // Reading all of a big one takes minutes, and one without a list at its end is seldom whole.
+        if ((resolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0) > 256L shl 20) throw IOException("The zip has no list of what is in it.")
         val names = mutableListOf<Pair<String, Long>>()
         ZipInputStream((resolver.openInputStream(uri) ?: throw IOException("The file can't be opened.")).buffered()).use { zip ->
             while (true) {
