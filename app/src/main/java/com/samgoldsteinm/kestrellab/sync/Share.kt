@@ -64,10 +64,11 @@ class Piece(private val from: Long, val size: Long, private val source: () -> In
     fun open(): InputStream {
         val input = source()
         // A file jumps there; a game inside a zip is read past.
-        var left = from
-        while (left > 0) {
-            val skipped = input.skip(left)
-            if (skipped > 0) left -= skipped else if (input.read() >= 0) left-- else { input.close(); throw IOException("the file is shorter than it was") }
+        // Not named like the stream's own count below: there, this one would be taken for it.
+        var before = from
+        while (before > 0) {
+            val skipped = input.skip(before)
+            if (skipped > 0) before -= skipped else if (input.read() >= 0) before-- else { input.close(); throw IOException("the file is shorter than it was") }
         }
         return object : InputStream() {
             private var left = size
@@ -1008,6 +1009,7 @@ object Share {
                         done += offer.title
                         remember { it.copy(wants = it.wants - offer.key, met = it.met + offer.mark) }
                     } catch (error: SyncProblem) {
+                        Log.w(TAG, "${offer.title}: ${error.message}")
                         failed += "${offer.title}: ${error.message}"
                         left += offer.key
                     } catch (error: Exception) {
