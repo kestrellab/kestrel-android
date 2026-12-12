@@ -1,6 +1,7 @@
 // Kestrel Lab for Android: the libretro host. One game at a time, on its own thread: it runs the core, draws its
 // picture with OpenGL ES and plays its sound through AAudio. Everything that touches the core happens on that thread;
 // other threads hand it work with Host::call.
+#include <string_view>
 #include <jni.h>
 #include <dlfcn.h>
 #include <sys/resource.h>
@@ -606,31 +607,35 @@ public:
         return ok;
     }
 
-    // Whether the game comes out the same when it goes back to a state and plays on: what run-ahead relies on.
+    // Whether the game comes out the same when it goes back to a state and plays on: what run-ahead relies on. Every
+    // picture has to be the same, and the console's memory after it. The states themselves needn't be: some cores keep
+    // a place in their sound buffer or a clock of their own in them, which says nothing about the game.
     // 1 the same, 0 not, -1 without states. It leaves the game where the second run ended.
     int exact(int count) {
         int result = -1;
         call([&] {
-            std::vector<uint8_t> first(core.serialize_size()), one, two;
+            std::vector<uint8_t> first(core.serialize_size());
             if (first.empty() || !core.serialize(first.data(), first.size())) return;
             sound.muted = true;
-            auto play = [&](std::vector<uint8_t> &end) {
-                for (int i = 0; i < count; i++) core.run();
-                end.resize(core.serialize_size());
-                return core.serialize(end.data(), end.size());
+            auto sum = [](const void *data, size_t size) {
+                return data && size ? std::hash<std::string_view>{}(std::string_view(static_cast<const char *>(data), size)) : 0;
             };
-            if (play(one) && core.unserialize(first.data(), first.size()) && play(two)) {
-                result = one == two;
-                // Where they part says whether it is the game or something that doesn't matter, like a time in the header.
-                if (!result) {
-                    size_t parts = 0;
-                    for (size_t i = 0, last = size_t(-2); i < std::min(one.size(), two.size()); i++) {
-                        if (one[i] == two[i]) continue;
-                        if (i != last + 1 && ++parts <= 12) LOG("exact: %zu bytes, differs from %zu: %02x %02x", one.size(), i, one[i], two[i]);
-                        last = i;
-                    }
-                    LOG("exact: %zu places differ, sizes %zu %zu", parts, one.size(), two.size());
+            auto play = [&] {
+                std::vector<size_t> seen;
+                for (int i = 0; i < count; i++) {
+                    core.run();
+                    seen.push_back(sum(frame.pixels.data(), frame.pixels.size()));
+                    seen.push_back(sum(core.get_memory_data(RETRO_MEMORY_SYSTEM_RAM), core.get_memory_size(RETRO_MEMORY_SYSTEM_RAM)));
                 }
+                return seen;
+            };
+            const auto one = play();
+            if (core.unserialize(first.data(), first.size())) {
+                const auto two = play();
+                const size_t at = size_t(std::mismatch(one.begin(), one.end(), two.begin()).first - one.begin());
+                result = at == one.size();
+                if (!result) LOG("exact: frame %zu has another %s", at / 2, at % 2 ? "memory" : "picture");
+                if (!core.get_memory_size(RETRO_MEMORY_SYSTEM_RAM)) LOG("exact: no memory to compare, only pictures");
             }
             sound.muted = false;
         });
