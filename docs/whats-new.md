@@ -11,3 +11,4 @@
 - Controllers rumble with games that rumble, with a strength to choose.
 - The picture can fill the space above or behind the touch buttons.
 - Show the time and the frame rate while playing.
+- Rows of games melt away softly under the top of the screen when you scroll, as on the iPhone, instead of being cut off.

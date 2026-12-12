@@ -64,6 +64,26 @@ object SelfTest {
         delay(4500)
     }
 
+    private var screen: Activity? = null
+
+    /** A finger drawn up (or down) the screen, over a share of its height, and lifted once it is still. */
+    private suspend fun swipe(share: Float) {
+        val view = screen?.window?.decorView ?: return
+        val began = android.os.SystemClock.uptimeMillis()
+        val from = view.height * if (share > 0) 0.85f else 0.45f
+        fun send(action: Int, part: Float) {
+            val event = android.view.MotionEvent.obtain(began, android.os.SystemClock.uptimeMillis(), action, view.width * 0.5f, from - view.height * share * part, 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        send(android.view.MotionEvent.ACTION_DOWN, 0f)
+        for (step in 1..20) { delay(16); send(android.view.MotionEvent.ACTION_MOVE, step / 20f) }
+        repeat(12) { delay(16); send(android.view.MotionEvent.ACTION_MOVE, 1f) }
+        send(android.view.MotionEvent.ACTION_UP, 1f)
+        delay(600)
+    }
+
     private suspend fun wait(seconds: Int, until: () -> Boolean): Boolean {
         repeat(seconds * 10) { if (until()) return true; delay(100) }
         return until()
@@ -72,6 +92,7 @@ object SelfTest {
     fun begin(activity: Activity) {
         val what = activity.intent.getStringExtra("selftest") ?: return
         activity.intent.removeExtra("selftest")
+        screen = activity
         KestrelApp.scope.launch {
             try {
                 if (what == "all") everything() else upright()
@@ -120,6 +141,9 @@ object SelfTest {
         Prefs.palette = Palette.Sakura
         delay(4000)
         shot("03-cinema-glow")
+        swipe(0.6f); shot("03-scrolled-1")
+        swipe(0.12f); shot("03-scrolled-2")
+        repeat(3) { swipe(-0.5f) }
         Prefs.deck = DeckStyle.Spotlight
         Prefs.tiles = TileStyle.Plain
         Prefs.palette = Palette.Neon
@@ -485,6 +509,8 @@ object SelfTest {
         wait(20) { Library.games.isNotEmpty() }
         delay(3000)
         shot("30-phone-home")
+        swipe(0.2f); shot("30-phone-scrolled")
+        repeat(2) { swipe(-0.5f) }
         Prefs.tiles = TileStyle.Card
         shot("31-phone-cards")
         Prefs.tiles = TileStyle.Plain

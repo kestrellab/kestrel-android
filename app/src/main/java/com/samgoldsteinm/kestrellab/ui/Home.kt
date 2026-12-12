@@ -248,7 +248,7 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
                 TopBar(state, compact, live)
                 val scale = (height / 600.dp).coerceIn(1f, 1.5f)
                 val deckHeight = (if (cinema) 250.dp + 24.dp * roomy(scale) else 236.dp) * scale
-                Shelf(state, games, picks, wide = true, live, ::select) {
+                Box(Modifier.weight(1f).then(if (live) Modifier.dissolving(state.shelf) else Modifier)) { Shelf(state, games, picks, wide = true, live, ::select) {
                     if (!compact) item(span = { GridItemSpan(maxLineSpan) }, key = "dock") { Dock(state, false, Modifier.bleed(20.dp)) }
                     item(span = { GridItemSpan(maxLineSpan) }, key = "deck") {
                         Column(Modifier.bleed(20.dp).padding(bottom = 6.dp)) {
@@ -263,7 +263,7 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
                             }
                         }
                     }
-                }
+                } }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -271,11 +271,7 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
                 RowHeading(state, picks, wide = false, ::select)
                 PadRow(picks, state, ::select, live, Modifier.fillMaxWidth()) { Stage(picks, state) }
                 Dock(state, false)
-                Box(Modifier.weight(1f).seenThrough(behind).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-                    drawContent()
-                    // The covers dissolve into the spotlight above instead of being cut off at a hard edge.
-                    drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.04f to Color.Black), blendMode = BlendMode.DstIn)
-                }) { Shelf(state, games, picks, wide = false, live, ::select) {} }
+                Box(Modifier.weight(1f).seenThrough(behind).dissolving(state.shelf)) { Shelf(state, games, picks, wide = false, live, ::select) {} }
             }
             // Search floats over the games, where a thumb reaches it, and above the keyboard while it is open.
             SearchField(state, Modifier.align(Alignment.BottomCenter)
@@ -302,6 +298,19 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
 
 /** Where the content under the floating glass begins. There is one home screen at a time. */
 private val behindAt = mutableStateOf(Offset.Zero)
+
+/**
+ * What scrolls up under the top melts away there instead of being cut off at a hard edge. The fade grows with the first
+ * bit of scrolling, so nothing is faded while the page is at its top, and only then is the page drawn apart.
+ */
+private fun Modifier.dissolving(grid: LazyGridState): Modifier {
+    fun up(most: Float) = if (grid.firstVisibleItemIndex > 0) most else grid.firstVisibleItemScrollOffset.toFloat().coerceAtMost(most)
+    return graphicsLayer { compositingStrategy = if (up(1f) > 0) CompositingStrategy.Offscreen else CompositingStrategy.Auto }.drawWithContent {
+        drawContent()
+        val fade = up(size.height * 0.06f)
+        if (fade >= 1) drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, fade), blendMode = BlendMode.DstIn)
+    }
+}
 
 /** Keeps a drawing of this content, for glass floating over it. */
 private fun Modifier.seenThrough(layer: GraphicsLayer) = onGloballyPositioned { behindAt.value = it.positionInRoot() }.drawWithContent {
@@ -744,12 +753,14 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
                 // A tile leaving the screen dims and draws back a little. Only its layer changes while the page scrolls.
                 val info = grid.layoutInfo
                 val place = info.visibleItemsInfo.firstOrNull { it.key == game.id } ?: return@graphicsLayer
-                val over = place.offset.y + place.size.height - (info.viewportEndOffset - info.afterContentPadding)
-                val away = (max(over, -place.offset.y - info.beforeContentPadding) / place.size.height.toFloat()).coerceIn(0f, 1f)
+                val tall = place.size.height.toFloat()
+                // Going under the top it is nearly gone before half of it is hidden; at the bottom it only dims.
+                val above = ((-place.offset.y - info.beforeContentPadding) / tall * 2.5f).coerceIn(0f, 1f)
+                val below = ((place.offset.y + tall - (info.viewportEndOffset - info.afterContentPadding)) / tall).coerceIn(0f, 1f)
                 // Faded piece by piece: a layer of its own would cut the tile's glow off square.
                 compositingStrategy = CompositingStrategy.ModulateAlpha
-                alpha = 1 - 0.5f * away
-                scaleX = 1 - 0.05f * away
+                alpha = 1 - max(0.65f * above, 0.35f * below)
+                scaleX = 1 - 0.08f * max(above, below)
                 scaleY = scaleX
             }) {
                 GameTile(game, style, aspect, mixed = system == null, showsName = !Prefs.hideNames, lit = lit && !App.controller,
