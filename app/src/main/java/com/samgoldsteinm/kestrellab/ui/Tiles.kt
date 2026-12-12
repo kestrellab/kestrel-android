@@ -1,5 +1,11 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import com.samgoldsteinm.kestrellab.library.ArtKind
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,14 +80,17 @@ fun DrawScope.drawPicture(picture: ImageBitmap, fill: Boolean, alpha: Float = 1f
  */
 @Composable
 fun GameArt(game: Game, modifier: Modifier = Modifier, pixels: Int = 400, title: Boolean = false, mixed: Boolean = true, tag: Boolean = false,
-            star: Boolean = true, left: Boolean = false) {
-    val cover = Art.cover(game, pixels)
-    val field = if (mixed && cover != null) Art.field(game) else null
+            star: Boolean = true, left: Boolean = false, kind: ArtKind? = null) {
+    // A game with art of several shapes shows the one made for this space.
+    var space by remember { mutableFloatStateOf(0f) }
+    val shown = kind ?: Art.fitting(game.id, if (mixed && Art.varied(game.id)) space else 0f)
+    val cover = Art.cover(game, pixels, shown)
+    val field = if (mixed && cover != null) Art.field(game, kind = shown) else null
     val pattern = Art.pattern(game)
     val gradient = game.system.gradient
     val ground = colours.substrate
     Box(modifier) {
-        Canvas(Modifier.matchParentSize()) {
+        Canvas(Modifier.matchParentSize().onSizeChanged { if (it.height > 0) space = it.width.toFloat() / it.height }) {
             if (cover == null) {
                 drawRect(gradient)
                 val cell = size.width / Art.PATTERN_WIDTH
@@ -89,9 +98,9 @@ fun GameArt(game: Game, modifier: Modifier = Modifier, pixels: Int = 400, title:
                     filterQuality = FilterQuality.None, blendMode = BlendMode.Overlay)
                 drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)), size.height / 2, size.height))
             } else {
-                val space = size.width / size.height
+                val room = size.width / size.height
                 val shape = cover.width.toFloat() / cover.height
-                val fits = min(space / shape, shape / space)
+                val fits = min(room / shape, shape / room)
                 if (fits < 0.98f) {
                     drawRect(ground)
                     if (field != null) {

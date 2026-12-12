@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab
 
+import com.samgoldsteinm.kestrellab.library.ArtKind
 import android.net.Uri
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -761,12 +762,28 @@ object SelfTest {
         delay(5700)
         shot("20-covers")
         App.back()
-        val found = runCatching { Art.search(GameSystem.Nes, "Micro Mages") }.getOrNull()
+        val boxes = runCatching { Art.search(GameSystem.Nes, "Micro Mages", ArtKind.Box) }.getOrNull()
+        say("box art for Micro Mages: ${boxes?.covers?.size}, no answer from ${boxes?.silent}")
+        val found = runCatching { Art.search(GameSystem.Nes, "Micro Mages", ArtKind.Wide) }.getOrNull()
         say("covers for Micro Mages: ${found?.covers?.size}, no answer from ${found?.silent}")
         if (Art.catalog) {
             val theirs = found?.covers.orEmpty().filter { it.from == "SteamGridDB" }
             check("SteamGridDB has covers to choose from", theirs.isNotEmpty() && theirs.first().let { Art.preview(it) } != null, "${theirs.size}, no answer from ${found?.silent}")
         }
+        // A wide picture of our own: used where there is width for it, and gone with the rest when its artwork is removed.
+        Prefs.onlineCovers = false
+        val flat = File(KestrelApp.context.cacheDir, "wide-test.png")
+        val paint = android.graphics.Bitmap.createBitmap(920, 430, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF2060E0.toInt()) }
+        flat.outputStream().use { paint.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        Art.choose(game, android.net.Uri.fromFile(flat), ArtKind.Wide)
+        check("a game can have wide art of its own", wait(10) { Art.has(game.id, ArtKind.Wide) })
+        check("it leads the game's page", Art.leading(game.id) == ArtKind.Wide, Art.leading(game.id))
+        App.open(Page.GameDetails(game.id)); delay(1500)
+        shot("20-artwork-page")
+        App.back()
+        Art.remove(game)
+        check("its artwork can be removed", wait(10) { !Art.any(game.id) })
+        flat.delete()
         Prefs.onlineCovers = online
     }
 

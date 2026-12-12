@@ -1,5 +1,19 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.library.CoverStyle
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.FilterNone
+import androidx.compose.material.icons.outlined.CropLandscape
+import androidx.compose.material.icons.outlined.CropPortrait
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.outlined.PhoneIphone
 import com.samgoldsteinm.kestrellab.sync.Share
 import androidx.compose.foundation.layout.size
@@ -86,7 +100,6 @@ import kotlinx.coroutines.withContext
 fun GamePage(id: String) {
     val game = Library.game(id) ?: return
     val saves = rememberSaves(game)
-    val cover = rememberCoverPicker(game)
     val start = remember { FocusRequester() }
     var renaming by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
@@ -104,7 +117,9 @@ fun GamePage(id: String) {
         val tall = maxHeight
         val across = maxWidth
         // The space takes the art's own shape: a box that lies flat gets a flat space, an upright one an upright one.
-        val aspect = Art.cover(game, 900)?.let { (it.width.toFloat() / it.height).coerceIn(0.5f, 2.2f) } ?: game.system.boxAspect
+        val lead = Art.leading(game.id)
+        LaunchedEffect(game.id, Prefs.coverStyle) { Prefs.coverStyle.kind?.let { Art.fetch(game, it) } }
+        val aspect = Art.cover(game, 900, lead)?.let { (it.width.toFloat() / it.height).coerceIn(0.5f, 2.2f) } ?: game.system.boxAspect
         val context = LocalContext.current
 
         @Composable
@@ -115,7 +130,7 @@ fun GamePage(id: String) {
                 .clip(shape).drawWithContent {
                     drawContent()
                     drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = 0.18f), 0.45f to Color.Transparent))
-                }.border(1.dp, edge(0.5f, 0.1f), shape), 900, star = false)
+                }.border(1.dp, edge(0.5f, 0.1f), shape), 900, star = false, kind = lead)
             if (Art.searching(game.id)) Row(Modifier.padding(10.dp).glass(15.dp, 0.6f, lifted = false).padding(horizontal = 12.dp, vertical = 8.dp),
                 Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(14.dp), color = p.v, strokeWidth = 2.dp)
@@ -155,10 +170,7 @@ fun GamePage(id: String) {
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassTile(Icons.Outlined.Image, "Choose a cover", Modifier.weight(1f), action = cover)
-                    GlassTile(Icons.Outlined.ImageSearch, "Find covers", Modifier.weight(1f), "Search online and pick one") { App.open(Page.Covers(game.id)) }
-                }
+                ArtworkTile(game)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassTile(if (game.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", Modifier.weight(1f),
                         if (game.favorite) "Yes" else "No", if (game.favorite) p.v else Color.White) { Library.toggleFavorite(game.id) }
@@ -201,6 +213,46 @@ fun GamePage(id: String) {
     PadKeys { key -> (key == PadKey.Favorite).also { if (it) Library.toggleFavorite(game.id) } }
     if (renaming) RenameDialog(game) { renaming = false }
     if (removing) RemoveDialog(game) { removing = false }
+}
+
+/** Everything about the game's pictures, in one menu. */
+@Composable
+private fun ArtworkTile(game: Game) {
+    var open by remember { mutableStateOf(false) }
+    var styles by remember { mutableStateOf(false) }
+    val p = colours
+
+    @Composable
+    fun entry(icon: ImageVector, text: String, tint: Color = Color.White, end: ImageVector? = null, action: () -> Unit) =
+        DropdownMenuItem({ Txt(text, 15f, weight = 600, colour = tint) }, action, leadingIcon = { Icon(icon, null, Modifier.size(21.dp), if (tint == Color.White) p.v else tint) },
+            trailingIcon = end?.let { { Icon(it, null, Modifier.size(20.dp), Color.White.copy(alpha = 0.7f)) } })
+
+    Box {
+        GlassTile(Icons.Outlined.Image, "Artwork", Modifier.fillMaxWidth(), when {
+            Art.searching(game.id) -> "Looking for its cover…"
+            Art.any(game.id) -> "Find, choose or remove its pictures"
+            else -> "None yet"
+        }) { styles = false; open = true }
+        DropdownMenu(open && !styles, { open = false }) {
+            entry(Icons.Outlined.AutoAwesome, "Find artwork automatically") { open = false; Art.lookAgain(game) }
+            entry(Icons.Outlined.GridView, "Choose artwork") { open = false; App.open(Page.Covers(game.id)) }
+            entry(Icons.Outlined.FilterNone, "Cover style", end = Icons.AutoMirrored.Rounded.KeyboardArrowRight) { styles = true }
+            if (Art.any(game.id)) {
+                entry(Icons.AutoMirrored.Outlined.Undo, "Reset to automatic artwork") { open = false; Art.reset(game) }
+                entry(Icons.Outlined.DeleteOutline, "Remove artwork", p.rose) { open = false; Art.remove(game) }
+            }
+        }
+        DropdownMenu(open && styles, { open = false }) {
+            CoverStyle.entries.forEach { style ->
+                entry(when (style) {
+                    CoverStyle.Automatic -> Icons.Outlined.AutoAwesome
+                    CoverStyle.Wide -> Icons.Outlined.CropLandscape
+                    CoverStyle.Box -> Icons.Outlined.Inventory2
+                    CoverStyle.Tall -> Icons.Outlined.CropPortrait
+                }, style.label, end = if (style == Prefs.coverStyle) Icons.Rounded.Check else null) { open = false; Prefs.coverStyle = style }
+            }
+        }
+    }
 }
 
 /** The game's saves, newest first, looked up again whenever one is written or removed. */

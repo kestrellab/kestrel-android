@@ -185,7 +185,7 @@ fun SettingsScreen() {
                     if (Library.data.folders.isNotEmpty()) LinkRow("Look for new games", "Also done each time Kestrel Lab opens") { Library.rescan() }
                     LinkRow("System files", "Files from your own consoles, which some games need") { App.open(Page.SystemFiles) }
                 }
-                Card("Covers", "Only the game's name is sent: to the community's libretro-thumbnails collection on GitHub" + (if (Art.catalog) ", and to SteamGridDB when it has none." else ".")) {
+                Card("Covers", "Only the game's name is sent: to the community's libretro-thumbnails collection on GitHub" + (if (Art.catalog) ", and to SteamGridDB for wide and tall art, banners and covers it doesn't have." else ".")) {
                     SwitchRow("Find box art online", "Covers for games without one, and wide art for Cinema.", Prefs.onlineCovers) { Prefs.onlineCovers = it }
                     val all = Art.All
                     LinkRow(if (all.running) "Stop looking for covers" else "Find all missing covers",

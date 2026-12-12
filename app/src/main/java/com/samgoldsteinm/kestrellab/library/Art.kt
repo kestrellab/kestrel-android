@@ -50,6 +50,19 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/** The shapes of picture a game can have. `Box` is its main cover, and the others' stand-in. */
+enum class ArtKind(val label: String, val caption: String, val ending: String, val note: String) {
+    Wide("Wide", "Wide art", "wide", "Used on the game's page and on wide cards. Without one, its box art is."),
+    Portrait("Portrait", "Tall art", "portrait", "Used on tall tiles and cards where several consoles are shown together."),
+    Box("Box", "Box art", "cover", "The game's main cover, used wherever it has no other shape."),
+    Banner("Banner", "Banner", "hero", "The picture behind the games in the Cinema layout.")
+}
+
+/** Which of a game's pictures leads its page, for every game. */
+enum class CoverStyle(val label: String, val kind: ArtKind?) {
+    Automatic("Automatic", null), Wide("Wide art", ArtKind.Wide), Box("Box art", ArtKind.Box), Tall("Tall art", ArtKind.Portrait)
+}
+
 /**
  * Game covers. Each is decoded once, away from the main thread, at about the size it is shown, and kept in memory while
  * there is room. A game without one shows a pattern in its console's colours (`GameArt`), and its box art is looked up
@@ -67,25 +80,64 @@ object Art {
     /** Goes up when a game's cover changes, so everything showing it looks again. */
     private val revisions = mutableStateMapOf<String, Int>()
 
-    fun file(id: String) = File(folder, "$id.cover")
+    fun file(id: String, kind: ArtKind = ArtKind.Box) = File(folder, "$id.${kind.ending}")
+    /** Left when the player removes a game's pictures, so they aren't found again by themselves. */
+    private fun removed(id: String) = File(folder, "$id.removed")
+
+    /** Which shapes each game has, so nothing looks on the disk while it is drawn. */
+    private val kinds = mutableStateMapOf<String, Set<ArtKind>>()
+    private val shapes = listOf(ArtKind.Wide, ArtKind.Portrait, ArtKind.Box)
+
+    init {
+        KestrelApp.scope.launch {
+            val there = withContext(Dispatchers.IO) {
+                folder.list().orEmpty().mapNotNull { name -> shapes.firstOrNull { name.endsWith("." + it.ending) }?.let { name.removeSuffix("." + it.ending) to it } }
+                    .groupBy({ it.first }, { it.second })
+            }
+            there.forEach { (id, has) -> if (id !in kinds) kinds[id] = has.toSet() }
+        }
+    }
+
+    fun has(id: String, kind: ArtKind) = kind in kinds[id].orEmpty()
+    fun any(id: String) = kinds[id].orEmpty().isNotEmpty()
+    /** Whether the game has more than its main cover, so that the space it is shown in matters. */
+    fun varied(id: String) = kinds[id].orEmpty().any { it != ArtKind.Box }
+
+    private fun first(id: String, vararg order: ArtKind) = kinds[id].orEmpty().let { has -> order.firstOrNull { it in has } } ?: ArtKind.Box
+
+    /** The picture for a space this many times as wide as it is tall; the main cover where that isn't known or one console is shown. */
+    fun fitting(id: String, space: Float = 0f) = when {
+        space <= 0f -> first(id, ArtKind.Box, ArtKind.Portrait, ArtKind.Wide)
+        space > 1.1f -> first(id, ArtKind.Wide, ArtKind.Box, ArtKind.Portrait)
+        else -> first(id, ArtKind.Portrait, ArtKind.Box, ArtKind.Wide)
+    }
+
+    /** The picture that leads the game's page. */
+    fun leading(id: String) = when (Prefs.coverStyle) {
+        CoverStyle.Automatic, CoverStyle.Wide -> fitting(id, 2f)
+        CoverStyle.Box -> fitting(id)
+        CoverStyle.Tall -> fitting(id, 0.6f)
+    }
 
     /** The cover at about this many pixels on its longer side; null while it loads or when there is none. */
     @Composable
-    fun cover(game: Game, pixels: Int): ImageBitmap? {
+    fun cover(game: Game, pixels: Int, kind: ArtKind = fitting(game.id)): ImageBitmap? {
         val size = when { pixels <= 400 -> 400; pixels <= 900 -> 900; else -> 2000 }
-        val key = "${game.id}/${revisions[game.id] ?: 0}/$size"
+        val start = "${game.id}/${kind.ending}/${revisions[game.id] ?: 0}"
+        val key = "$start/$size"
         var image by remember(key) { mutableStateOf(memory.get(key)) }
         LaunchedEffect(key) {
-            if (image == null) image = decode(game.id, key, size)
-            if (image == null) lookUp(game)
+            if (image == null) image = decode(file(game.id, kind), key, size)
+            // The main cover is looked for even when only another shape was chosen.
+            val missing = if (kind == ArtKind.Box) image == null else withContext(Dispatchers.IO) { !file(game.id).exists() }
+            if (missing) lookUp(game)
         }
         // Another size of it does until this one is ready, rather than a moment without a cover.
-        return image ?: listOf(900, 400, 2000).firstNotNullOfOrNull { memory.get("${game.id}/${revisions[game.id] ?: 0}/$it") }
+        return image ?: listOf(900, 400, 2000).firstNotNullOfOrNull { memory.get("$start/$it") }
     }
 
-    private suspend fun decode(id: String, key: String, size: Int): ImageBitmap? = decoding.withPermit {
+    private suspend fun decode(file: File, key: String, size: Int): ImageBitmap? = decoding.withPermit {
         memory.get(key) ?: withContext(Dispatchers.IO) {
-            val file = file(id)
             if (!file.exists()) return@withContext null
             runCatching {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
@@ -107,7 +159,7 @@ object Art {
     private val enlarging = Semaphore(1)
     private val heroRevisions = mutableStateMapOf<String, Int>()
 
-    fun heroFile(id: String) = File(folder, "$id.hero")
+    fun heroFile(id: String) = file(id, ArtKind.Banner)
 
     /**
      * The game's art for a whole screen: wide art made for it when there is some, otherwise its cover enlarged with care,
@@ -206,6 +258,7 @@ object Art {
             val found = fetching.withPermit {
                 withContext(Dispatchers.IO) {
                     val none = File(folder, "${game.id}.nohero")
+                    if (removed(game.id).exists()) return@withContext false
                     if (none.exists() && System.currentTimeMillis() - none.lastModified() < 7 * DAY) return@withContext false
                     try {
                         val data = wideArt(game.title)
@@ -213,18 +266,8 @@ object Art {
                             none.writeText("")
                             return@withContext false
                         }
-                        // Kept no larger than a screen shows, in a form that opens quickly.
-                        val picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data))) { decoder, info, _ ->
-                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                            val scale = min(1f, 1240f / info.size.height)
-                            val w = max(1, (info.size.width * scale).toInt())
-                            val h = max(1, (info.size.height * scale).toInt())
-                            decoder.setTargetSize(w, h)
-                            val kept = min(w, (h * 2.6f).toInt().coerceAtLeast(1))
-                            decoder.crop = android.graphics.Rect((w - kept) / 2, 0, (w - kept) / 2 + kept, h)
-                        }
-                        val part = File(folder, "${game.id}.heropart")
-                        part.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 92, it) } && part.renameTo(heroFile(game.id))
+                        // The player may have chosen one, or removed them all, while this was on its way.
+                        !heroFile(game.id).exists() && !removed(game.id).exists() && keepHero(game.id, data)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (error: Exception) {
@@ -235,6 +278,21 @@ object Art {
             }
             if (found) heroRevisions[game.id] = (heroRevisions[game.id] ?: 0) + 1
         }
+    }
+
+    /** Kept no larger than a screen shows, in a form that opens quickly. */
+    private fun keepHero(id: String, data: ByteArray): Boolean {
+        val picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data))) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val scale = min(1f, 1240f / info.size.height)
+            val w = max(1, (info.size.width * scale).toInt())
+            val h = max(1, (info.size.height * scale).toInt())
+            decoder.setTargetSize(w, h)
+            val kept = min(w, (h * 2.6f).toInt().coerceAtLeast(1))
+            decoder.crop = android.graphics.Rect((w - kept) / 2, 0, (w - kept) / 2 + kept, h)
+        }
+        val part = File(folder, "$id.heropart")
+        return part.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 92, it) } && part.renameTo(heroFile(id))
     }
 
     private fun wideArt(title: String): ByteArray? {
@@ -253,12 +311,12 @@ object Art {
      * price of drawing one small picture. `wide` takes them from the wide art behind Cinema, when there is some.
      */
     @Composable
-    fun field(game: Game, wide: Boolean = false): ImageBitmap? {
+    fun field(game: Game, wide: Boolean = false, kind: ArtKind = fitting(game.id)): ImageBitmap? {
         val hero = wide && remember(game.id, heroRevisions[game.id]) { heroFile(game.id).exists() }
-        val key = "${game.id}/${revisions[game.id] ?: 0}/${file(game.id).exists()}" + if (hero) "/hero${heroRevisions[game.id] ?: 0}" else ""
+        val key = "${game.id}/${kind.ending}/${revisions[game.id] ?: 0}/${file(game.id, kind).exists()}" + if (hero) "/hero${heroRevisions[game.id] ?: 0}" else ""
         var image by remember(key) { mutableStateOf(fields.get(key)) }
         LaunchedEffect(key) {
-            if (image == null) image = withContext(Dispatchers.IO) { soften(game, if (hero) heroFile(game.id) else file(game.id)) }.also { fields.put(key, it) }
+            if (image == null) image = withContext(Dispatchers.IO) { soften(game, if (hero) heroFile(game.id) else file(game.id, kind)) }.also { fields.put(key, it) }
         }
         return image
     }
@@ -330,34 +388,89 @@ object Art {
 
     // ---- Choosing and finding covers ------------------------------------------------------------------------------
 
-    private fun changed(id: String) { revisions[id] = (revisions[id] ?: 0) + 1 }
+    private fun changed(id: String, kind: ArtKind = ArtKind.Box) {
+        kinds[id] = shapes.filter { file(id, it).exists() }.toSet()
+        if (kind == ArtKind.Banner) heroRevisions[id] = (heroRevisions[id] ?: 0) + 1 else revisions[id] = (revisions[id] ?: 0) + 1
+    }
 
     /** A picture of the player's own. A copy is kept, so it stays when the picture is deleted. */
-    fun choose(game: Game, picture: Uri) {
+    fun choose(game: Game, picture: Uri, kind: ArtKind = ArtKind.Box) {
         KestrelApp.scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val part = File(folder, "${game.id}.part")
-                    KestrelApp.context.contentResolver.openInputStream(picture)!!.use { from -> part.outputStream().use(from::copyTo) }
-                    check(valid(part))
-                    part.renameTo(file(game.id))
-                }.getOrDefault(false)
+                runCatching { put(game.id, KestrelApp.context.contentResolver.openInputStream(picture)!!.use { it.readBytes() }, kind) }.getOrDefault(false)
             }
-            if (ok) changed(game.id)
+            if (ok) changed(game.id, kind)
+            App.notice = if (ok) "That's its ${kind.caption.lowercase()} now." else "That picture couldn't be used. Try another."
         }
     }
 
-    /** Finds a game's cover by itself again. The one it has stays until there is another. */
-    fun lookAgain(game: Game) {
+    /** Takes every picture of the game's away, and leaves it without until the player asks for one. */
+    fun remove(game: Game) {
+        KestrelApp.scope.launch {
+            withContext(Dispatchers.IO) {
+                clear(game.id)
+                removed(game.id).writeText("")
+            }
+            forget(game.id)
+            App.notice = "Its artwork was removed."
+        }
+    }
+
+    private fun clear(id: String) {
+        ArtKind.entries.forEach { file(id, it).delete() }
+        for (mark in listOf("nohero", "nowide", "noportrait")) File(folder, "$id.$mark").delete()
+    }
+
+    private fun forget(id: String) {
+        heroAsked.remove(id)
+        ArtKind.entries.forEach { fetched.remove("$id/$it") }
+        changed(id)
+        changed(id, ArtKind.Banner)
+    }
+
+    /** Gives up the player's own choices for what is found automatically. Nothing is lost when that can't be asked. */
+    fun reset(game: Game) = lookAgain(game, true)
+
+    private val fetched = mutableSetOf<String>()
+
+    /** Looks for one shape of picture the player would like to see, when the game has none. */
+    fun fetch(game: Game, kind: ArtKind) {
+        if (!catalog || !Prefs.onlineCovers || kind == ArtKind.Box || has(game.id, kind) || !fetched.add("${game.id}/$kind")) return
+        KestrelApp.scope.launch {
+            val found = fetching.withPermit {
+                withContext(Dispatchers.IO) {
+                    val none = File(folder, "${game.id}.no${kind.ending}")
+                    if (file(game.id, kind).exists() || removed(game.id).exists()) return@withContext false
+                    if (none.exists() && System.currentTimeMillis() - none.lastModified() < 7 * DAY) return@withContext false
+                    try {
+                        val data = catalogCover(game.title, kind)
+                        if (data == null) none.writeText("")
+                        data != null && !file(game.id, kind).exists() && !removed(game.id).exists() && put(game.id, data, kind)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (error: Exception) {
+                        Log.w("kestrel-art", "no ${kind.ending} art for now", error)
+                        false
+                    }
+                }
+            }
+            if (found) changed(game.id, kind)
+        }
+    }
+
+    /** Finds a game's cover by itself again. The one it has stays until there is another; `all` gives up the other shapes too. */
+    fun lookAgain(game: Game, all: Boolean = false) {
         if (searching(game.id)) return
         KestrelApp.scope.launch {
             working[game.id] = true
             try {
                 val data = withContext(Dispatchers.IO) { find(game) }
-                if (data != null && put(game.id, data)) {
-                    heroFile(game.id).delete()
-                    File(folder, "${game.id}.nohero").delete()
-                    heroAsked.remove(game.id)
+                if (all) {
+                    withContext(Dispatchers.IO) { clear(game.id); removed(game.id).delete() }
+                    val found = data != null && put(game.id, data)
+                    forget(game.id)
+                    App.notice = if (found) "Its automatic artwork is back." else "No automatic artwork was found for it."
+                } else if (data != null && put(game.id, data)) {
                     changed(game.id)
                     App.notice = "Found a cover."
                 } else App.notice = "No cover was found under this game's name."
@@ -376,10 +489,14 @@ object Art {
     private val working = mutableStateMapOf<String, Boolean>()
     fun searching(id: String) = id in working
 
-    private suspend fun put(id: String, data: ByteArray): Boolean = withContext(Dispatchers.IO) {
-        val part = File(folder, "$id.part")
-        part.writeBytes(data)
-        valid(part) && part.renameTo(file(id))
+    private suspend fun put(id: String, data: ByteArray, kind: ArtKind = ArtKind.Box): Boolean = withContext(Dispatchers.IO) {
+        val ok = if (kind == ArtKind.Banner) runCatching { keepHero(id, data) }.getOrDefault(false) else {
+            val part = File(folder, "$id.${kind.ending}part")
+            part.writeBytes(data)
+            (valid(part) && part.renameTo(file(id, kind))).also { if (!it) part.delete() }
+        }
+        if (ok) removed(id).delete()
+        ok
     }
 
     // ---- Covers to choose from -----------------------------------------------------------------------------------
@@ -389,11 +506,12 @@ object Art {
 
     class Choice(val name: String, val from: String, val preview: () -> ByteArray?, val whole: () -> ByteArray?)
     /** What was found, and which places couldn't be asked. */
-    class Choices(val covers: List<Choice>, val silent: List<String>)
+    class Choices(val covers: List<Choice>, val silent: List<String>, /** The right shape was nowhere, so these have others. */ val otherShapes: Boolean = false)
 
-    suspend fun search(system: GameSystem, name: String): Choices = withContext(Dispatchers.IO) {
+    suspend fun search(system: GameSystem, name: String, kind: ArtKind = ArtKind.Box): Choices = withContext(Dispatchers.IO) {
         val wanted = key(name)
         val silent = mutableListOf<String>()
+        var other = false
         suspend fun asking(place: String, ask: suspend () -> List<Choice>): List<Choice> = try {
             ask()
         } catch (e: CancellationException) {
@@ -404,19 +522,23 @@ object Art {
             emptyList()
         }
         if (wanted.length < 2) return@withContext Choices(emptyList(), silent)
-        val boxes = if (system.coverCollection.isEmpty()) emptyList() else asking("The box art collection") {
+        val boxes = if (kind != ArtKind.Box || system.coverCollection.isEmpty()) emptyList() else asking("The box art collection") {
             fun distance(key: String) = when { key == wanted -> 0; key.startsWith(wanted) -> 1; wanted.length >= 4 && wanted in key -> 2; key.length >= 4 && wanted.startsWith(key) -> 3; else -> 9 }
             listing(system).map { it.first to distance(it.second) }.filter { it.second < 9 }.sortedWith(compareBy({ it.second }, { it.first.length })).take(18)
                 .map { (box, _) -> Choice(box, "Box art", { picture(system, box) }, { picture(system, box) }) }
         }
-        val more = if (!catalog) emptyList() else asking("SteamGridDB") {
+        // Box scans come from the collection; where it has none, upright art does instead.
+        val more = if (!catalog || boxes.isNotEmpty()) emptyList() else asking("SteamGridDB") {
             val found = ask("search/autocomplete/" + path(name))
             val game = found.firstOrNull { key(it.word("name").orEmpty()) == wanted } ?: found.firstOrNull()
-            game?.let { grids(it.word("id")!!) }.orEmpty().take(18).map { grid ->
+            val shaped = game?.let { pictures(it.word("id")!!, kind) }.orEmpty()
+            val some = if (shaped.isNotEmpty() || game == null || kind == ArtKind.Banner) shaped
+                else ask("grids/game/${game.word("id")}?$CALM").also { other = it.isNotEmpty() }
+            some.take(18).map { grid ->
                 Choice(game?.word("name").orEmpty(), "SteamGridDB", { (grid.word("thumb") ?: grid.word("url"))?.let { get(it) } }, { grid.word("url")?.let { get(it) } })
             }
         }
-        Choices(boxes + more, silent)
+        Choices(boxes + more, silent, other)
     }
 
     suspend fun preview(choice: Choice): ImageBitmap? = fetching.withPermit {
@@ -432,9 +554,9 @@ object Art {
         }
     }
 
-    suspend fun use(game: Game, choice: Choice): Boolean {
-        val ok = runCatching { withContext(Dispatchers.IO) { choice.whole() }?.let { put(game.id, it) } }.getOrNull() == true
-        if (ok) changed(game.id)
+    suspend fun use(game: Game, choice: Choice, kind: ArtKind = ArtKind.Box): Boolean {
+        val ok = runCatching { withContext(Dispatchers.IO) { choice.whole() }?.let { put(game.id, it, kind) } }.getOrNull() == true
+        if (ok) changed(game.id, kind)
         return ok
     }
 
@@ -443,16 +565,23 @@ object Art {
     private fun ask(path: String): List<JsonObject> = get("https://www.steamgriddb.com/api/v2/$path", BuildConfig.STEAMGRIDDB_KEY)
         ?.let { Json.parseToJsonElement(String(it)).jsonObject["data"]?.jsonArray?.map { item -> item.jsonObject } }.orEmpty()
 
-    /** Upright covers, or any shape when there are none. */
-    private fun grids(id: String): List<JsonObject> = ask("grids/game/$id?dimensions=600x900&types=static&nsfw=false&humor=false")
-        .ifEmpty { ask("grids/game/$id?types=static&nsfw=false&humor=false") }
+    private const val CALM = "types=static&nsfw=false&humor=false"
+
+    /** SteamGridDB's pictures of one shape, the most liked first. */
+    private fun pictures(id: String, kind: ArtKind): List<JsonObject> = when (kind) {
+        ArtKind.Wide -> ask("grids/game/$id?dimensions=920x430,460x215&$CALM")
+        ArtKind.Banner -> ask("heroes/game/$id?$CALM")
+        ArtKind.Portrait, ArtKind.Box -> ask("grids/game/$id?dimensions=600x900&$CALM")
+    }
 
     /** SteamGridDB's favourite, for a game it knows by exactly this name. */
-    private fun catalogCover(title: String): ByteArray? {
+    private fun catalogCover(title: String, kind: ArtKind = ArtKind.Box): ByteArray? {
         val wanted = key(title)
         if (!catalog || wanted.isEmpty()) return null
         val game = ask("search/autocomplete/" + path(title)).firstOrNull { key(it.word("name").orEmpty()) == wanted } ?: return null
-        return grids(game.word("id") ?: return null).firstOrNull()?.word("url")?.let { get(it) }
+        val id = game.word("id") ?: return null
+        // A main cover of any shape is better than none.
+        return pictures(id, kind).ifEmpty { if (kind == ArtKind.Box) ask("grids/game/$id?$CALM") else emptyList() }.firstOrNull()?.word("url")?.let { get(it) }
     }
 
     private fun valid(file: File) = runCatching {
@@ -485,7 +614,7 @@ object Art {
                 var stopped = true
                 try {
                     val games = Library.games
-                    val waiting = ArrayDeque(withContext(Dispatchers.IO) { games.filter { !file(it.id).exists() } })
+                    val waiting = ArrayDeque(withContext(Dispatchers.IO) { games.filter { !file(it.id).exists() && !removed(it.id).exists() } })
                     total = waiting.size
                     List(4) {
                         launch {
@@ -540,6 +669,7 @@ object Art {
                 withContext(Dispatchers.IO) {
                     // Another mark once there is a second place to ask, so games without one are looked up there too.
                     val none = File(folder, game.id + if (catalog) ".none2" else ".none")
+                    if (removed(game.id).exists()) return@withContext false
                     // Not found last time: ask again after a week, not at every start.
                     if (none.exists() && System.currentTimeMillis() - none.lastModified() < 7 * DAY) return@withContext false
                     try {
@@ -549,9 +679,8 @@ object Art {
                             none.writeText("")
                             return@withContext false
                         }
-                        val part = File(folder, "${game.id}.part")
-                        part.writeBytes(data)
-                        valid(part) && part.renameTo(file(game.id))
+                        // The player may have chosen one, or removed them all, while this was on its way.
+                        !file(game.id).exists() && !removed(game.id).exists() && put(game.id, data)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (error: Exception) {

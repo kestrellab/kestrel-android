@@ -402,7 +402,7 @@ private fun Spines(games: List<Game>, position: () -> Float, current: Int, scale
     Layout(content = {
         games.forEachIndexed { index, game ->
             key(game.id) {
-                val shape = Art.cover(game, 900)?.let { it.width.toFloat() / it.height }
+                val shape = Art.cover(game, 900, Art.fitting(game.id, if (opened.height > 0) opened.width.toFloat() / opened.height else 0f))?.let { it.width.toFloat() / it.height }
                 val space = with(LocalDensity.current) { 18.dp.toPx() }
                 val buttons = with(LocalDensity.current) { 220.dp.toPx() }
                 val book = { OpenBook(opened, shape, space, buttons) }

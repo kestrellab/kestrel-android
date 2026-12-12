@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import com.samgoldsteinm.kestrellab.library.ArtKind
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import android.net.Uri
@@ -70,8 +71,8 @@ private fun open(picker: () -> Unit) {
 }
 
 @Composable
-fun rememberCoverPicker(game: Game): () -> Unit {
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? -> uri?.let { Art.choose(game, it) } }
+fun rememberCoverPicker(game: Game, kind: ArtKind): () -> Unit {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? -> uri?.let { Art.choose(game, it, kind) } }
     return { open { launcher.launch("image/*") } }
 }
 
@@ -79,7 +80,6 @@ fun rememberCoverPicker(game: Game): () -> Unit {
 fun GameMenu(game: Game, close: () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
-    val cover = rememberCoverPicker(game)
 
     @Composable
     fun entry(text: String, action: () -> Unit) = DropdownMenuItem({ Txt(text, 15f, weight = 600) }, action)
@@ -88,7 +88,7 @@ fun GameMenu(game: Game, close: () -> Unit) {
         entry("Play") { close(); Session.play(game) }
         entry("Game page") { close(); App.open(Page.GameDetails(game.id)) }
         entry(if (game.favorite) "Remove favorite" else "Favorite") { close(); Library.toggleFavorite(game.id) }
-        entry("Choose a cover") { cover(); close() }
+        entry("Artwork") { close(); App.open(Page.Covers(game.id)) }
         entry("Rename") { renaming = true }
         entry("Remove from library") { removing = true }
     }

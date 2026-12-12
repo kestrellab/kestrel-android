@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab
 
+import com.samgoldsteinm.kestrellab.library.CoverStyle
 import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.getValue
@@ -132,6 +133,7 @@ object Prefs {
     var touchGrid by flag("layout.touch", false)
     var controllerGrid by flag("layout.controller", true)
     var onlineCovers by flag("covers.online", true)
+    var coverStyle by choice("detail.coverStyle", CoverStyle.Automatic)
     var autoManuals by flag("manuals.automatic", false)
     var music by flag("music.on", false)
     var musicLevel by number("music.level", 0.5f)
