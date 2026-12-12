@@ -14,14 +14,14 @@ run() { # <what> <seconds>
     adb shell am force-stop $package
     adb shell am start -n $package/com.samgoldsteinm.kestrellab.MainActivity --es selftest "$1"
     timeout "$2" adb logcat -v raw -s KESTREL_TEST:I > "$out/$1.txt" &
-    local log=$! taken=0
-    for _ in $(seq "$2"); do
+    local log=$! taken=0 end=$((SECONDS + $2)) began=$SECONDS
+    while [ $SECONDS -lt $end ]; do
         while read -r name; do
             adb exec-out screencap -p < /dev/null > "$out/$name.png"
             taken=$((taken + 1))
         done < <(grep '^SHOT' "$out/$1.txt" 2>/dev/null | tail -n +$((taken + 1)) | cut -d' ' -f2)
         grep -q '^DONE' "$out/$1.txt" && break
-        adb shell pidof $package > /dev/null < /dev/null || { echo "FAIL the app stopped" >> "$out/$1.txt"; break; }
+        [ $SECONDS -lt $((began + 30)) ] || adb shell pidof $package > /dev/null < /dev/null || { echo "FAIL the app stopped" >> "$out/$1.txt"; break; }
         sleep 0.5
     done
     kill $log 2>/dev/null
