@@ -293,6 +293,7 @@ object SelfTest {
         check("its saves too", TestPhone.listedSave(otherThere.key)?.contentEquals(second) == true && TestPhone.heldSave(otherThere.key) == null && Share.older == listOf("Test iPhone"), Share.older)
         check("and what it sends is added by itself", wait(20) { Library.games.any { it.title == "Plain Comet" } }, Share.problem)
         App.open(Page.Wifi); shot("30-wifi-automatic"); App.back()
+        check("a transfer's speed is known once it is over", wait(30) { !Share.moving && Share.lastMoved != null }, Share.lastMoved)
         Share.addByItself(false)
         Library.games.firstOrNull { it.title == "Plain Comet" }?.let { Library.remove(it.id) }
         saveOf(other).delete()

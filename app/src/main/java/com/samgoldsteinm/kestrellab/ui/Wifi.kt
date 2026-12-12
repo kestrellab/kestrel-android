@@ -20,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.Page
@@ -42,10 +41,9 @@ fun WifiScreen() {
     var emptying by remember { mutableStateOf(false) }
     var warning by remember { mutableStateOf(false) }
     // Sharing needs the app open, so the screen stays on while this page is.
-    val view = LocalView.current
     DisposableEffect(Unit) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false; Share.endCode() }
+        Share.watching = true
+        onDispose { Share.watching = false; Share.endCode() }
     }
     SettingsPage("Share with iPhone") {
         Card("Wi-Fi sharing", "Works while Kestrel Lab is open on this device. Both devices have to be on the same Wi-Fi; nothing goes through the internet.") {
@@ -55,6 +53,10 @@ fun WifiScreen() {
                     CircularProgressIndicator(Modifier.size(16.dp), color = colours.v, strokeWidth = 2.dp)
                     Txt(it, 13f, weight = 600)
                 }
+            }
+            if (Share.on) Share.lastMoved?.let { (bytes, seconds) ->
+                Txt("Last transfer: ${Formatter.formatShortFileSize(context, bytes)} in ${if (seconds < 60) "${seconds.toInt().coerceAtLeast(1)} s" else "${(seconds / 60).toInt()} min ${(seconds % 60).toInt()} s"}, " +
+                    "${"%.1f".format(bytes / 1e6 / seconds)} MB/s", 13f, weight = 500, colour = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 8.dp))
             }
             Share.problem?.let { Txt(it, 13f, weight = 600, colour = colours.rose, modifier = Modifier.padding(vertical = 8.dp)) }
         }

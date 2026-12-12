@@ -3,6 +3,8 @@ package com.samgoldsteinm.kestrellab.sync
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.util.Base64
 import android.util.Log
 import java.io.BufferedInputStream
@@ -48,6 +50,50 @@ class WifiServer(private val context: Context, private val root: File, name: Str
     private var announced: NsdManager.RegistrationListener? = null
     private val open = mutableSetOf<Socket>()
 
+    // ---- While something is on its way ----------------------------------------------------------------------------
+
+    /** Without it the Wi-Fi sleeps between packets. From Android 14 the older kind is only another name for the newer one. */
+    @Suppress("DEPRECATION")
+    private val awake = (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+        .createWifiLock(if (Build.VERSION.SDK_INT >= 34) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF, "kestrel:sync").apply { setReferenceCounted(false) }
+    private val traffic = Any()
+    private var active = 0
+    private var began = 0L
+    private var last = 0L
+    private var moved = 0L
+    private var closed = false
+
+    private fun <T> busy(work: () -> T): T {
+        synchronized(traffic) {
+            active++
+            if (began == 0L && !closed) {
+                began = System.nanoTime()
+                last = began
+                moved = 0
+                runCatching { awake.acquire() }.onFailure { Log.w(TAG, "no Wi-Fi lock", it) }
+                Share.moving = true
+                thread(name = "wifi-sync-idle") { do Thread.sleep(1000) while (!rested()) }
+            }
+        }
+        try { return work() } finally { synchronized(traffic) { active--; last = System.nanoTime() } }
+    }
+
+    private fun count(bytes: Long) = synchronized(traffic) { moved += bytes }
+
+    /** Ten quiet seconds end it: an iPhone reads its own files in between. */
+    private fun rested(): Boolean = synchronized(traffic) {
+        if (!closed && (active > 0 || System.nanoTime() - last < 10_000_000_000)) return false
+        val seconds = (last - began) / 1e9
+        if (moved > 1_000_000 && seconds > 0) {
+            Log.i(TAG, "%d bytes in %.1f s, %.1f MB/s".format(moved, seconds, moved / 1e6 / seconds))
+            Share.moved(moved, seconds)
+        }
+        began = 0
+        runCatching { awake.release() }
+        Share.moving = false
+        true
+    }
+
     init {
         socket.reuseAddress = true
         socket.bind(InetSocketAddress(PORT))
@@ -60,6 +106,7 @@ class WifiServer(private val context: Context, private val root: File, name: Str
 
     fun stop() {
         runCatching { socket.close() }
+        synchronized(traffic) { closed = true }
         synchronized(open) { open.forEach { runCatching { it.close() } } }
         announced?.let { runCatching { nsd.unregisterService(it) } }
     }
@@ -89,7 +136,7 @@ class WifiServer(private val context: Context, private val root: File, name: Str
                     client.tcpNoDelay = true
                     client.soTimeout = 60_000
                     val input = BufferedInputStream(client.getInputStream(), 1 shl 16)
-                    while (true) answer(Request.read(input) ?: break, input, client.getOutputStream())
+                    while (true) { val request = Request.read(input) ?: break; busy { answer(request, input, client.getOutputStream()) } }
                 } catch (_: IOException) {
                 } catch (error: Exception) {
                     Log.w(TAG, "a request failed", error)
@@ -153,8 +200,9 @@ class WifiServer(private val context: Context, private val root: File, name: Str
             if (request.length > 0) {
                 val file = File(root, ".upload-" + UUID.randomUUID()).also { staged = it }
                 val hash = MessageDigest.getInstance("SHA-256")
+                val from = System.nanoTime()
                 file.outputStream().use { out ->
-                    val buffer = ByteArray(1 shl 16)
+                    val buffer = ByteArray(1 shl 18)
                     var left = request.length
                     while (left > 0) {
                         val read = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
@@ -165,6 +213,8 @@ class WifiServer(private val context: Context, private val root: File, name: Str
                     }
                 }
                 body = hash.digest()
+                count(request.length)
+                if (request.length > 1_000_000) Log.i(TAG, "received %d bytes at %.1f MB/s".format(request.length, request.length * 1e3 / (System.nanoTime() - from)))
             }
             if (!genuine(request, key, body)) return reply(403)
             request.headers["x-kestrel-progress"]?.let { Share.heard(phone, runCatching { URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }.getOrDefault("").take(200)) }
@@ -180,6 +230,7 @@ class WifiServer(private val context: Context, private val root: File, name: Str
                             output.write("HTTP/1.1 200 OK\r\nContent-Length: ${piece.size}\r\nContent-Type: application/octet-stream\r\n\r\n".toByteArray())
                             it.copyTo(output, 1 shl 18)
                             output.flush()
+                            count(piece.size)
                         }
                     }
                 }

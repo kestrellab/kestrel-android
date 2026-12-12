@@ -162,6 +162,17 @@ object Share {
         private set
     /** Asked of the other device: it comes by itself once that one has sent it. */
     val wants get() = memory.wants
+    /** Another device is sending or fetching. */
+    var moving by mutableStateOf(false)
+    /** The sharing page is open, waiting for one. */
+    var watching by mutableStateOf(false)
+    /** The screen stays on: once it goes off, Android stops the app and with it the transfer. */
+    val awake get() = on && (moving || watching || status != null)
+    /** How much the last transfer was, and how long it took. */
+    var lastMoved by mutableStateOf<Pair<Long, Double>?>(null)
+        private set
+    fun moved(bytes: Long, seconds: Double) { lastMoved = bytes to seconds }
+
     /** Devices whose version sends everything at once. While there is one, nothing can wait to be asked for. */
     var older by mutableStateOf<List<String>>(emptyList())
         private set
