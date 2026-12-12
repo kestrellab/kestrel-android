@@ -71,6 +71,13 @@ case "${1:-}" in
               args=(-DLIBRETRO=ON -DENABLE_VULKAN=OFF -DUSE_MGBA=ON -DENABLE_QT=OFF -DENABLE_TESTS=OFF -DENABLE_ANALYTICS=OFF
                     -DENABLE_AUTOUPDATE=OFF -DUSE_DISCORD_PRESENCE=OFF -DUSE_RETRO_ACHIEVEMENTS=OFF -DENCODE_FRAMEDUMPS=OFF
                     -DUSE_UPNP=OFF -DUSE_SYSTEM_LIBS=OFF) ;;
+  # 3DS at the iPhone's revision, drawing with OpenGL ES (its Android libretro build), with its CPU recompiler. No
+  # built-in key blob: the player's own aes_keys.txt only.
+  azahar)     url=https://github.com/azahar-emu/azahar;             rev=6f293a24daa292bd02b4ffee1a2adb5435e1ae00; build=cmake
+              license=license.txt
+              args=(-DENABLE_LIBRETRO=ON -DENABLE_OPENGL=ON -DENABLE_VULKAN=OFF -DENABLE_TESTS=OFF
+                    -DENABLE_BUILTIN_KEYBLOB=OFF -DENABLE_LTO=OFF -DCITRA_USE_PRECOMPILED_HEADERS=OFF
+                    -DCITRA_WARNINGS_AS_ERRORS=OFF) ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1
@@ -88,7 +95,7 @@ for lib in pthread rt; do "$tools/llvm-ar" rcs "$stubs/lib$lib.a"; done
 link="-static-libstdc++ -L$stubs -Wl,-z,max-page-size=16384"
 # Emulators that open discs themselves get cores/files.c, which lets them read the player's folder without a copy.
 files=
-case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin)
+case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin|azahar)
   "$tools/aarch64-linux-android$api-clang" -O2 -fPIC -c "$root/cores/files.c" -o "$root/build/files.o"
   files="$root/build/files.o"
   for call in fopen fopen64 open open64 __open_2 stat stat64 lstat access; do files="$files -Wl,--wrap=$call"; done ;;
