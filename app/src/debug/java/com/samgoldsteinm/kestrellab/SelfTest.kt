@@ -263,6 +263,7 @@ object SelfTest {
         leave()
         App.open(Page.GameDetails(Library.games.first { it.fileName == "selftest.nes" }.id)); shot("20-game-page"); App.back()
         App.open(Page.GameDetails(known.id)); shot("21-game-page-cover"); App.back()
+        App.open(Page.Covers(known.id)); delay(12000); shot("21-artwork-found"); App.back()
     }
 
     /** A stand-in for the iPhone, written from its side of the rules: it finds this device, pairs, sends, and fetches. */
