@@ -43,13 +43,13 @@ enum class PictureShape(val label: String, val detail: String, val ratio: Float)
     Fill("Fill screen", "Pulled out to the whole screen, whatever its shape.", -1f),
 }
 
-/** How the picture fills its space while the touch buttons show. The DS's two screens keep their own layout. */
+/** How the picture fills its space while the touch buttons show. The DS's and 3DS's two screens keep their own layout. */
 enum class TouchPicture(val label: String, val detail: String) {
     Fit("Fit", "The whole picture in its own shape, with bars where it doesn't reach."),
     Fill("Fill", "Fills the space; the picture's edges are cut off."),
     Stretch("Stretch", "Fills the space; the picture is pulled out of shape.");
 
-    companion object { fun supports(system: GameSystem) = system != Ds }
+    companion object { fun supports(system: GameSystem) = !system.twoScreens }
 }
 
 /** How much sound is kept ready ahead of the speaker. */
@@ -87,6 +87,7 @@ enum class GameLanguage(val label: String, private val code: String) {
             Psp -> "ppsspp_language" to entries.associateWith { it.name }
             Wii -> "dolphin_language" to mapOf(English to "1", Japanese to "0", German to "2", French to "3", Spanish to "4", Italian to "5")
             GameCube -> "dolphin_language" to mapOf(English to "1", German to "2", French to "3", Spanish to "4", Italian to "5")
+            N3ds -> "citra_language_value" to entries.associateWith { it.name }
             else -> null
         }
 
@@ -108,11 +109,12 @@ object Resolution {
     private val known = mapOf(N64 to ("mupen64plus-43screensize" to listOf("320x240", "640x480", "960x720", "1280x960")),
         Dreamcast to ("reicast_internal_resolution" to listOf("640x480", "1280x960", "1920x1440")),
         Psp to ("ppsspp_internal_resolution" to listOf("480x272", "960x544", "1440x816")),
-        GameCube to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")), Wii to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")))
+        GameCube to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")), Wii to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")),
+        N3ds to ("citra_resolution_factor" to listOf("1", "2", "3")))
 
     fun choices(system: GameSystem): List<String> = known[system]?.second.orEmpty()
-    /** These two count in multiples of the console's own. */
-    fun label(choice: String) = choice.toIntOrNull()?.let { "${640 * it}x${528 * it}" } ?: choice
+    /** GameCube, Wii and 3DS count in multiples of the console's own: for the 3DS, of its top screen. */
+    fun label(system: GameSystem, choice: String) = choice.toIntOrNull()?.let { if (system == N3ds) "${400 * it}x${240 * it}" else "${640 * it}x${528 * it}" } ?: choice
     /** What a game starts with when nothing else is chosen. */
     fun usual(system: GameSystem): String? = known[system]?.let { system.options()[it.first] }
     fun options(system: GameSystem, own: String?): Map<String, String> =

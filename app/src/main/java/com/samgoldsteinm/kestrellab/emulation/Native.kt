@@ -24,6 +24,8 @@ object Native {
     /** What each player's two motors should do, eight bits each, player 1's strong one lowest. */
     external fun rumble(): Long
     external fun run(on: Boolean)
+    /** An option changed while the game runs. Only some emulators look at one again. */
+    external fun option(key: String, value: String)
     external fun reset()
     external fun speed(value: Float)
     external fun volume(value: Float)

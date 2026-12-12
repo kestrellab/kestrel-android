@@ -501,6 +501,34 @@ def gamecube(wii: bool = False) -> bytes:
     return bytes(head) + body
 
 
+def n3ds() -> bytes:
+    """3DS program (3DSX): asks the system's graphics service to fill both screens with blue. Expected middle pixel: blue."""
+    import struct
+    base = 0x00100000
+    calls, name, fill, end = 33 * 4, 58 * 4, 60 * 4, 61 * 4
+    def near(register, at, to):  # ADR: from two instructions on
+        assert 0 <= to - at * 4 - 8 < 256
+        return 0xE28F0000 | register << 12 | to - at * 4 - 8
+    code = [0xEE1D4F70, 0xE2844080, near(1, 2, name), 0xEF00002D, 0xE1A05001, near(6, 5, calls)]  # r4: where requests go; r5 = "srv:"
+    for i in range(5):
+        code += [0xE8B6008F, 0xE884008F, 0xE1A00005, 0xEF000032]  # LDMIA r6!,{r0-r3,r7}; STMIA r4,{...}; MOV r0,r5; send it
+        if i == 1:
+            code.append(0xE594500C)                               # LDR r5,[r4,#12]: the graphics service, from here on
+    loop = len(code)
+    code += [0xE3A00401, 0xE3A01000, 0xEF00000A, 0xEA000000 | loop - (loop + 3) - 2 & 0xFFFFFF]  # sleep a frame, for ever
+    body = struct.pack(f"<{len(code)}I", *code).ljust(calls, b"\0")
+    assert len(body) == calls
+    body += struct.pack("<5I", 0x00010002, 0x20, 0, 0, 0)                                       # RegisterClient
+    body += struct.pack("<I8s2I", 0x00050100, b"gsp::Gpu", 8, 0)                                # GetServiceHandle
+    body += struct.pack("<5I", 0x00160042, 0, 0, 0xFFFF8001, 0)                                 # AcquireRight, for this program
+    for register in (0x202204, 0x202A04):                                                       # WriteHWRegs: each screen's fill
+        body += struct.pack("<5I", 0x00010082, register, 4, 4 << 14 | 2, base + fill)
+    body += b"srv:\0\0\0\0" + struct.pack("<I", 0x01FF0000)                                    # on, and blue
+    assert len(body) == end
+    body = body.ljust(0x1000, b"\0")
+    return struct.pack("<4sHHII4I", b"3DSX", 32, 8, 0, 0, len(body), 0, 0, 0) + bytes(24) + body
+
+
 def psp_program() -> bytes:
     """PSP ELF: fills a 512x272 picture in video memory with blue and shows it, through three of the system's display
     calls. Expected middle pixel: blue."""
@@ -615,7 +643,7 @@ MORE = {
     "selftest.p8": lambda: b"pico-8 cartridge // http://www.pico-8.com\nversion 41\n__lua__\nfunction _draw()\n cls(12)\nend\n",
     "selftest.tic": tic, "selftest.wasm": wasm4, "selftest.uw8": lambda: wasm(b"upd", b"", 4), "selftest.gtr": gametank,
     "selftest.nx": lambda: b"#1:MAIN PROGRAM\nCLS\nDO\nWAIT VBL\nLOOP\n", "selftest.hex": lambda: b":02000000FFCF30\n:00000001FF\n",
-    "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc, "PSP/selftest.iso": psp_disc, "selftest.dol": gamecube, "Wii/selftest.dol": lambda: gamecube(True),
+    "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc, "PSP/selftest.iso": psp_disc, "selftest.dol": gamecube, "Wii/selftest.dol": lambda: gamecube(True), "selftest.3dsx": n3ds,
     "Discs/selftest.cue": lambda: cue("track01.bin", "MODE1/2048"), "Discs/track01.bin": saturn_disc, "mpr-17933.bin": saturn_bios,
     "GD/selftest.gdi": lambda: b"3\n1 0 4 2048 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.bin 0\n",
     "GD/track01.bin": lambda: bytes(2048 * 300), "GD/track02.raw": lambda: bytes(2352 * 300), "GD/track03.bin": dreamcast_disc,

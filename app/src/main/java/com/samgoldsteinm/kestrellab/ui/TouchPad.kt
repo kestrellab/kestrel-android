@@ -105,6 +105,7 @@ private val shoulderR = Pad.R to "R"
 
 /** Each from its emulator's own input code, the same as the iPhone and Windows apps name them. */
 private fun faces(system: GameSystem, wii: WiiController? = null): Faces = when (system) {
+    GameSystem.N3ds -> Faces(diamond, left = shoulderL, right = shoulderR, stick = Stick.First)
     GameSystem.GameCube -> Faces(diamond, select = null, left = Pad.L2 to "L", right = Pad.R2 to "R", right2 = Pad.R to "Z", stick = Stick.First, second = true)
     GameSystem.Wii -> when (wii) {
         WiiController.Sideways -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = "−", start = "+", left = Pad.Y to "B", right = Pad.X to "A", right2 = Pad.R2 to "SHAKE")

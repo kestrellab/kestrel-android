@@ -7,12 +7,13 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 
-/** Games on discs: which console one belongs to, and the files beside it. A disc is always read where it is. */
+/** Games on discs, and 3DS cards, which are as big: which console one belongs to, and the files beside it. A disc is always read where it is. */
 object Discs {
-    val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol")
+    private val cards = setOf("3ds", "cci", "cxi", "3dsx", "zcci", "zcxi", "z3dsx")
+    val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol") + cards
 
-    /** The consoles whose games come on discs and that this version plays. */
-    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii)
+    /** The consoles whose games are read where they are, and that this version plays. */
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds)
 
     sealed interface Kind
     class Plays(val system: GameSystem) : Kind
@@ -47,6 +48,7 @@ object Discs {
         val named = forFolder(folder)
         return when (name.substringAfterLast('.').lowercase()) {
             "gdi", "cdi" -> Plays(GameSystem.Dreamcast)
+            in cards -> Plays(GameSystem.N3ds)
             "pbp" -> {
                 // Sony's own PlayStation downloads and PSP programs share this ending; the data part says which.
                 val inside = channel(uri) { file ->
@@ -87,6 +89,7 @@ object Discs {
     /** Which console a disc is for as far as its ending and its folder say, for one that would have to be downloaded to look inside. */
     fun byName(extension: String, folder: String): Kind = when (extension) {
         "cdi" -> Plays(GameSystem.Dreamcast)
+        in cards -> Plays(GameSystem.N3ds)
         "wbfs", "wad" -> Plays(GameSystem.Wii)
         "cso", "pbp" -> forFolder(folder) ?: Plays(GameSystem.Psp)
         "dol" -> forFolder(folder) ?: Plays(GameSystem.GameCube)

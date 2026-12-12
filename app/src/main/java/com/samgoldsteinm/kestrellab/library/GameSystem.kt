@@ -1,7 +1,9 @@
 package com.samgoldsteinm.kestrellab.library
 
+import android.app.ActivityManager
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.samgoldsteinm.kestrellab.KestrelApp
 
 /** A console's place on the iPhone app's colour arc, from teal to rose. */
 private fun arc(place: Float) = 0.47f + 0.48f * place / 17f
@@ -85,6 +87,10 @@ enum class GameSystem(
             "ppsspp_frameskip" to "Off")),
     Wii("wii", "Wii", "WII", "dolphin", emptySet(), 0.71f, arc(9f), "Nintendo_-_Wii", 2006,
         mapOf("dolphin_cpu_core" to "4", "dolphin_dsp_hle" to "enabled", "dolphin_renderer" to "Hardware", "dolphin_efb_scale" to "1", "dolphin_osd_enabled" to "disabled", "dolphin_ir_pitch" to "35")),
+    N3ds("n3ds", "Nintendo 3DS", "3DS", "azahar", emptySet(), 1.1f, arc(11f), "Nintendo_-_Nintendo_3DS", 2011,
+        // Sideways the touch screen goes beside the top one (Session.applyArea), half its size.
+        mapOf("citra_resolution_factor" to "2", "citra_use_cpu_jit" to "enabled", "citra_use_hw_shader" to "enabled", "citra_use_disk_shader_cache" to "enabled",
+            "citra_layout_option" to "default", "citra_large_screen_proportion" to "2.00", "citra_analog_function" to "c_stick")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),
@@ -104,6 +110,8 @@ enum class GameSystem(
         Atari5200 -> mapOf("a5200_bios" to if (SystemFiles.has("5200.rom")) "official" else "internal")
         MasterSystem -> if (SystemFiles.has("bios.sms")) mapOf("gearsystem_bios_sms" to "Enabled") else emptyMap()
         GameGear -> if (SystemFiles.has("bios.gg")) mapOf("gearsystem_bios_gg" to "Enabled") else emptyMap()
+        // It draws with a newer OpenGL ES than some devices have; those get its slow renderer.
+        N3ds -> mapOf("citra_graphics_api" to if (KestrelApp.context.getSystemService(ActivityManager::class.java).deviceConfigurationInfo.reqGlEsVersion >= 0x30002) "OpenGL" else "Software")
         else -> emptyMap()
     }
 
@@ -111,10 +119,13 @@ enum class GameSystem(
     val ownFolder: Boolean get() = core !in setOf("mesen", "mesens", "mgba", "clownmdemu")
 
     /** States big enough that keeping one is felt: no rewinding, and the place is kept only on leaving. As on the iPhone. */
-    val bigStates: Boolean get() = this == N64 || this == Saturn || this == Dreamcast || this == Psp || this == Jaguar || this == GameCube || this == Wii
+    val bigStates: Boolean get() = this == N64 || this == Saturn || this == Dreamcast || this == Psp || this == Jaguar || this == GameCube || this == Wii || this == N3ds
+
+    /** Two screens, the lower one for touching. */
+    val twoScreens: Boolean get() = this == Ds || this == N3ds
 
     /** Has a stick of its own: a controller's stick is then the stick, not another way to press the d-pad. */
-    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp || this == GameCube || this == Wii
+    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp || this == GameCube || this == Wii || this == N3ds
 
     /** The controller the console is told it has, in libretro's numbers: for PlayStation, the one with sticks. */
     val controller: Int? get() = if (this == Ps1) (2 shl 8) or 5 else null
@@ -149,7 +160,7 @@ enum class GameSystem(
         }
 
         /** Games of consoles that are coming later: counted when a folder is added, so nothing goes missing silently. */
-        val comingLater = setOf("3ds", "cci", "cia", "xci", "nsp", "wua", "wux", "vpk", "32x", "fds", "d64", "adf", "tap", "tzx")
+        val comingLater = setOf("cia", "xci", "nsp", "wua", "wux", "vpk", "32x", "fds", "d64", "adf", "tap", "tzx")
 
         private fun hsb(h: Float, s: Float, v: Float) = Color.hsv(((h % 1f) + 1f) % 1f * 360f, s, v)
     }

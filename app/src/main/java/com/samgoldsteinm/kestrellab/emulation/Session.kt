@@ -423,7 +423,9 @@ object Session {
         val own = GameSettings[game]
         val touch = if (touching) own.touchPicture(game.system) else TouchPicture.Fit
         val unlit = game.system in setOf(GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance)
+        // Upright one 3DS screen is above the other; sideways the touch screen is beside the top one.
+        if (game.system == GameSystem.N3ds) Native.option("citra_layout_option", if (area.width() > area.height()) "large_screen" else "default")
         Native.viewport(area.left, area.top, area.right, area.bottom, own.smooth(), if (touch == TouchPicture.Stretch) -1f else own.shape.ratio,
-            touch == TouchPicture.Fill, own.effect(game.system).ordinal, unlit, game.system == GameSystem.Ds)
+            touch == TouchPicture.Fill, own.effect(game.system).ordinal, unlit, game.system.twoScreens)
     }
 }

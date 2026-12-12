@@ -127,7 +127,7 @@ fun Player(game: Game) {
         // Upright, the picture takes the top and the buttons the rest. Sideways it has the whole height.
         val picture = if (upright && touch) Rect(left, top, size.width - right, top +
             // Two screens, one above the other, get more of the height.
-            if (game.system == GameSystem.Ds) minOf((size.height - top) * 3 / 5, size.width * 3 / 2) else minOf((size.height - top) * 11 / 20, size.width * 9 / 10))
+            if (game.system.twoScreens) minOf((size.height - top) * 3 / 5, if (game.system == GameSystem.N3ds) size.width * 6 / 5 else size.width * 3 / 2) else minOf((size.height - top) * 11 / 20, size.width * 9 / 10))
         else Rect(left, if (upright) top else 0, size.width - right, size.height)
         SideEffect { Session.area(picture, touch) }
 
@@ -149,7 +149,7 @@ fun Player(game: Game) {
                         density.density, Prefs.padSize, Session.wii)
                 }
                 TouchPad(layout)
-            } else if (game.system == GameSystem.Ds) {
+            } else if (game.system.twoScreens) {
                 TouchPad(null)
             }
             if (touch) {

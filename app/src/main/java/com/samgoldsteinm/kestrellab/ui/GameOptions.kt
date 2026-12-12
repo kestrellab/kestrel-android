@@ -89,8 +89,8 @@ fun GameSettingsRows(game: Game) {
         if (Pads.connected) "No effect while a controller is connected" else "") { GameSettings.change(game) { copy(touchPicture = it) } }
     if (ScreenEffect.supports(system)) PickRow("Screen effect", following(ScreenEffect.default(system), effectOptions()), own.effect) { GameSettings.change(game) { copy(effect = it) } }
     val sharpness = Resolution.choices(system)
-    if (sharpness.isNotEmpty()) PickRow("Resolution", listOf(Option<String?>(null, "Default (${Resolution.label(Resolution.usual(system).orEmpty())})")) + sharpness.mapIndexed { index, it ->
-            Option(it, Resolution.label(it), if (index == 0) "The console's own" else if (index >= 2) "Heavy. If the game slows down, pick a lower one" else "") },
+    if (sharpness.isNotEmpty()) PickRow("Resolution", listOf(Option<String?>(null, "Default (${Resolution.label(system, Resolution.usual(system).orEmpty())})")) + sharpness.mapIndexed { index, it ->
+            Option(it, Resolution.label(system, it), if (index == 0) "The console's own" else if (index >= 2) "Heavy. If the game slows down, pick a lower one" else "") },
         own.resolution, "Used the next time this game starts") { GameSettings.change(game) { copy(resolution = it) } }
     if (system == GameSystem.Wii) PickRow("Wii controller", listOf(Option<WiiController?>(null, "Automatic", "The one this game is known for")) +
             WiiController.entries.map { Option(it, it.label, it.detail) }, own.wii, "Used the next time this game starts") { GameSettings.change(game) { copy(wii = it) } }

@@ -1267,7 +1267,7 @@ private:
             game.size = request.data.size();
         }
         game.path = request.path.c_str();
-        if (!core.load_game(&game)) return "This game could not be started. The file may be damaged or incomplete.";
+        if (!core.load_game(&game)) return refused();
         loaded = true;
         const auto chosen = request.options.find("kestrel_device");
         const unsigned device = chosen == request.options.end() ? RETRO_DEVICE_JOYPAD : unsigned(std::stoul(chosen->second));
@@ -1276,8 +1276,11 @@ private:
         core.get_system_av_info(&av);
         apply(av);
         if (uses3d) {
+            said.clear();
             graphics.context_reset();
             drawing = true;
+            // The 3DS emulator opens the game only now, and speaks only when it couldn't.
+            if (request.core.find("azahar") != std::string::npos && !said.empty()) return refused();
         }
         void *memory = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
         const size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
@@ -1289,6 +1292,13 @@ private:
         }
         LOG("started %s at %.3f fps, %.0f Hz", coreName.c_str(), fps, av.timing.sample_rate);
         return "";
+    }
+
+    // Why the game didn't start, as far as the emulator says.
+    std::string refused() const {
+        if (said.find("crypted") != std::string::npos) return "This game is encrypted, the way it left the console, and can't be opened like that. A decrypted copy can.";
+        if (said.find("GBA Virtual Console") != std::string::npos) return "This is a Game Boy Advance game packed for the 3DS, which the 3DS emulator can't play.";
+        return "This game could not be started. The file may be damaged or incomplete.";
     }
 
     void describe() {
@@ -1310,7 +1320,9 @@ private:
     }
 
     void apply(const retro_system_av_info &av) {
-        if (uses3d) picture.makeTarget(av.geometry.max_width, av.geometry.max_height);
+        // The 3DS emulator moves its screens about while it draws: the picture has room for every arrangement from the start.
+        const bool moving = request.core.find("azahar") != std::string::npos;
+        if (uses3d) picture.makeTarget(std::max(av.geometry.max_width, moving ? 1920u : 0u), std::max(av.geometry.max_height, moving ? 1440u : 0u));
         geometry(av.geometry);
         fps = av.timing.fps > 1 ? av.timing.fps : 60;
         picture.rate(fps);
@@ -1500,7 +1512,7 @@ private:
                 item->value = found == h.values.end() ? nullptr : found->second.c_str();
                 return item->value != nullptr;
             }
-            case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *static_cast<bool *>(data) = false; return true;
+            case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *static_cast<bool *>(data) = h.changed; h.changed = false; return true;
             case RETRO_ENVIRONMENT_SET_GEOMETRY: h.geometry(*static_cast<const retro_game_geometry *>(data)); return true;
             case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: h.apply(*static_cast<const retro_system_av_info *>(data)); return true;
             case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: if (data) *static_cast<int *>(data) = 3; return true;
@@ -1540,7 +1552,13 @@ private:
             case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS:
             case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
             case RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO:
-            case RETRO_ENVIRONMENT_SET_MESSAGE: return true;
+                return true;
+            case RETRO_ENVIRONMENT_SET_MESSAGE:
+                if (auto *message = static_cast<const retro_message *>(data); message && message->msg) {
+                    h.said = message->msg;
+                    LOG("the emulator says: %s", message->msg);
+                }
+                return true;
             default: return false;
         }
     }
@@ -1548,6 +1566,8 @@ private:
     Request request;
     std::map<std::string, std::string> values;
     std::string folder, name, extension, problem, copied;
+    std::string said;     // the last thing the emulator had to say
+    bool changed = false; // an option, since the emulator last asked
     retro_game_info_ext extended{};
     retro_pixel_format format = RETRO_PIXEL_FORMAT_0RGB1555;
     std::vector<uint8_t> battery, kept, spare;
@@ -1703,6 +1723,16 @@ JNI(void, viewport)(JNIEnv *, jobject, jint left, jint top, jint right, jint bot
 
 JNI(void, run)(JNIEnv *, jobject, jboolean on) { if (auto host = game()) host->run(on); }
 JNI(void, reset)(JNIEnv *, jobject) { if (auto host = game()) host->call([&host] { host->core.reset(); }); }
+JNI(void, option)(JNIEnv *env, jobject, jstring key, jstring value) {
+    auto host = game();
+    if (!host) return;
+    host->call([name = text(env, key), next = text(env, value), &host] {
+        auto &now = host->values[name];
+        if (now == next) return;
+        now = next;
+        host->changed = true;
+    });
+}
 JNI(void, speed)(JNIEnv *, jobject, jfloat value) { if (auto host = game()) host->speed = value; }
 JNI(void, volume)(JNIEnv *, jobject, jfloat value) { if (auto host = game()) host->sound.volume = value; }
 JNI(void, latency)(JNIEnv *, jobject, jint value) { if (auto host = game()) host->call([value, &host] { host->sound.latency(value); }); }

@@ -1,5 +1,5 @@
-- PlayStation, Nintendo 64, Sega Saturn, Dreamcast, PSP, GameCube and Wii. Discs are read where they are, and Saturn needs your own system file.
-- Resolution, in a Nintendo 64, Dreamcast, PSP, GameCube or Wii game's settings.
+- PlayStation, Nintendo 64, Sega Saturn, Dreamcast, PSP, GameCube, Wii and 3DS. Discs are read where they are, and Saturn needs your own system file.
+- Resolution, in a Nintendo 64, Dreamcast, PSP, GameCube, Wii or 3DS game's settings.
 - Artwork: choose a wide, tall, box or banner picture for each game, pick which one leads its page, go back to the automatic ones or remove them all.
 - Looking for games is much faster, above all in a Google Drive folder: files already known aren't opened again, and most are recognised by name without downloading them.
 - Phones as controllers: scan a code in Settings, under Controls, and another phone becomes a controller, with no app needed.
