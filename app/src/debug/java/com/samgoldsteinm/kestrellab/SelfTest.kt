@@ -549,18 +549,28 @@ object SelfTest {
         @Volatile var joiner = ""
         @Volatile var steady = ""
         private var start: ByteArray? = null
+        private var ends: ByteArray? = null
+        private var halfway: ByteArray? = null
+        /** Where the joiner's state is not the host's: straight after taking it, halfway and at the end. */
+        @Volatile var apart = ""
+
+        private fun compare(what: String, one: ByteArray?, other: ByteArray?) {
+            if (one == null || other == null || one.size != other.size) { apart += " $what: ${one?.size} and ${other?.size} bytes;"; return }
+            val at = one.indices.filter { one[it] != other[it] }
+            if (at.isNotEmpty()) apart += " $what: ${at.size} of ${one.size} bytes, " + at.take(12).joinToString(" ") { "$it:%02x/%02x".format(one[it], other[it]) } + " … ${at.last()};"
+        }
 
         private fun print() = Native.state()?.let { state -> java.security.MessageDigest.getInstance("SHA-1").digest(state).take(8).joinToString("") { "%02x".format(it) } } ?: "none"
 
         override fun before(): Int {
             if (!open) return 0
             when (frame) {
-                30 -> { start = Native.state(); start?.let(Native::takeState) }
-                90 -> steady = print()
-                150 -> host = print()
-                180 -> start?.let { Native.takeState(it); Native.runQuietly(); Native.takeState(it) }
-                240 -> steady += " " + print()
-                300 -> joiner = print()
+                30 -> { start = Native.state(); start?.let(Native::takeState); compare("taken", start, Native.state()) }
+                90 -> { steady = print(); halfway = Native.state() }
+                150 -> { host = print(); ends = Native.state() }
+                180 -> start?.let { Native.takeState(it); Native.runQuietly(); Native.takeState(it); compare("joined", it, Native.state()) }
+                240 -> { steady += " " + print(); compare("halfway", halfway, Native.state()) }
+                300 -> { compare("end", ends, Native.state()); joiner = print() }
             }
             return if (frame % 50 == 7) 2 else 1
         }
@@ -591,6 +601,7 @@ object SelfTest {
         val done = wait(60) { room.joiner.isNotEmpty() }
         check("$name plays in a room", done, "${room.frame} frames, ${told.size} options")
         say("$name in step: ${room.host == room.joiner} (${room.host} ${room.joiner}; halfway ${room.steady})")
+        if (room.apart.isNotEmpty()) say("$name in step, apart:${room.apart}")
         Session.pause()
         val from = room.frame
         check("$name plays on behind the menu", wait(5) { room.frame > from + 10 })

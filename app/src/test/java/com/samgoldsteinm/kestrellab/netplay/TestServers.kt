@@ -85,7 +85,7 @@ internal class TestLobby(private val iceServers: JsonArray = JsonArray(emptyList
     private fun said(me: Guest, message: JsonObject) {
         when (message.text("t")) {
             "hello" -> {
-                check(message.text("app") == "kestrel-android" && message.text("v") == "1")
+                check(message.text("app") in setOf("kestrel-android", "kestrel-windows") && message.text("v") == "1")
                 val host = others(me).firstOrNull() ?: me
                 me.name = message.text("name")
                 me.send(buildJsonObject { put("t", "joined"); put("you", me.id); put("host", host.id); put("players", buildJsonArray {}); put("iceServers", iceServers) })

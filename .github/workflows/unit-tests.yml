@@ -4,7 +4,7 @@ name: unit tests
 on:
   push:
     branches: [iphone/netplay, more-consoles]
-    paths: ['app/src/**', 'app/build.gradle.kts', '.github/workflows/unit-tests.yml']
+    paths: ['app/src/**', 'app/build.gradle.kts', 'tools/netplay-windows/**', '.github/workflows/unit-tests.yml']
   workflow_dispatch:
 
 permissions:
@@ -27,7 +27,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.14.3
+      # The other player in two of the tests is Kestrel Lab for Windows' own online play.
+      - uses: actions/checkout@v4
+        with:
+          repository: kestrellab/kestrel-windows
+          path: windows
+          sparse-checkout: src/Kestrel/Netplay
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish tools/netplay-windows -c Release -p:Windows=$GITHUB_WORKSPACE/windows -o $RUNNER_TEMP/player
       - run: gradle :app:testDebugUnitTest --stacktrace
+        env:
+          KESTREL_WINDOWS_PLAYER: ${{ runner.temp }}/player/player.dll
+          KESTREL_LIVE: ${{ contains(github.event.head_commit.message, '[live]') }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
