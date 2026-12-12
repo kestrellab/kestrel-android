@@ -143,7 +143,7 @@ case "$build" in
       -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
       -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$api -DANDROID_STL=c++_static \
       -DCMAKE_SHARED_LINKER_FLAGS="$link $files" -DCMAKE_MODULE_LINKER_FLAGS="$link $files" ${args[@]+"${args[@]}"}
-    cmake --build "$work" --target "${target:-${core}_libretro}" -j "$jobs"
+    cmake --build "$work" --target "${target:-${core}_libretro}" -j "$jobs" -- -k 0 # every error at once
     built=$(find "$work" "$src" -name '*libretro*.so' | head -1) ;;
 esac
 [[ -n "$built" ]] || { echo "error: no library was built for $core" >&2; exit 1; }

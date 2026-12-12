@@ -1,0 +1,14 @@
+Kestrel Lab: include what is used, which the Android NDK's C++ library insists on.
+
+diff --git a/Source/Core/DiscIO/VolumeWad.cpp b/Source/Core/DiscIO/VolumeWad.cpp
+index 974592f..1f55d16 100644
+--- a/Source/Core/DiscIO/VolumeWad.cpp
++++ b/Source/Core/DiscIO/VolumeWad.cpp
+@@ -21,6 +21,7 @@
+ #include "Common/StringUtil.h"
+ #include "Core/IOS/IOSC.h"
+ #include "DiscIO/Blob.h"
++#include "DiscIO/Blob.h"
+ #include "DiscIO/Enums.h"
+ #include "DiscIO/Volume.h"
+ #include "DiscIO/WiiSaveBanner.h"
