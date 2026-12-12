@@ -1,0 +1,44 @@
+name: try cores
+
+# Builds the later cores on their own, on branches: a core joins build.yml's app once it is known to work.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['cores/**', '.github/workflows/cores.yml']
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    outputs:
+      cores: ${{ steps.list.outputs.cores }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: echo "cores=$(bash cores/build-more.sh list)" >> "$GITHUB_OUTPUT"
+  core:
+    name: ${{ matrix.core }}
+    needs: list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ${{ fromJson(needs.list.outputs.cores) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build from source
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+          command -v ninja || sudo apt-get install -y ninja-build
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          bash cores/build-more.sh ${{ matrix.core }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-${{ matrix.core }}
+          path: build/cores/${{ matrix.core }}/

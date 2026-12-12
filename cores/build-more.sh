@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Builds one of the later libretro cores for 64-bit ARM Android from its source, at the revision the iPhone and Windows
+# apps pin, with their patches. Kept apart from build-core.sh so adding a core here never rebuilds the first ones.
+# Usage: cores/build-more.sh <core>, or "list" for every core as a JSON array. Needs ANDROID_NDK_HOME.
+# Output: build/cores/<core>/lib<core>_libretro.so, with its licence and source link.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+jobs=${JOBS:-$(nproc)}
+if [[ "${1:-}" == list ]]; then
+  sed -n 's/^  \([a-z0-9_]*\)) *url=.*/"\1"/p' "$0" | paste -sd, - | sed 's/.*/[&]/'
+  exit
+fi
+# build: ndk (the core's own jni/Android.mk, with its ARM recompilers and assembly), make (its libretro makefile) or cmake.
+build=make dir=. makefile= license= target= modules=all
+args=()
+case "${1:-}" in
+  # Consoles and handhelds.
+  gearsystem) url=https://github.com/drhelius/Gearsystem;           rev=82c7ed2319afab047633a9df4a72b18ac03fe1df; dir=platforms/libretro ;;
+  gearcoleco) url=https://github.com/drhelius/Gearcoleco;           rev=cc4bea36410d185f97a706f78caf0a96b2d59095; dir=platforms/libretro ;;
+  mednafen_pce_fast) url=https://github.com/libretro/beetle-pce-fast-libretro; rev=2e08e70fdb558ad865b738d48ffab5b03c4716e7 ;;
+  mednafen_supergrafx) url=https://github.com/libretro/beetle-supergrafx-libretro; rev=9c11dcd213a79d57d2c86313971631af801f2cdc ;;
+  mednafen_vb) url=https://github.com/libretro/beetle-vb-libretro;  rev=3d8052cfee21bf3987545edc684c37f150155d4f ;;
+  mednafen_ngp) url=https://github.com/libretro/beetle-ngp-libretro; rev=a50d5ac288a81f2104ddf43195a4efdd15c72227 ;;
+  mednafen_wswan) url=https://github.com/libretro/beetle-wswan-libretro; rev=4b01295838ea89e3f1355bbe4cb5cf98aa6108cd ;;
+  mednafen_pcfx) url=https://github.com/libretro/beetle-pcfx-libretro; rev=c1650bad5fbdcc3c3ccd45e29e3983e1ccf16cff ;;
+  stella)     url=https://github.com/stella-emu/stella;             rev=f8fa2f1f10d4495a2fee99ca7a2eb2bf92c247af; dir=src/os/libretro ;;
+  handy)      url=https://github.com/libretro/libretro-handy;       rev=bc55d462f0b2d6b073ea93dc552ebd73cec60fd1; license=lynx/license.txt ;;
+  virtualjaguar) url=https://github.com/libretro/virtualjaguar-libretro; rev=cf21e71681b244439e17762811c52b12cd534c64 ;;
+  prosystem)  url=https://github.com/libretro/prosystem-libretro;   rev=8a88014287c7a01cd568067e5a557d0a2b2a051f ;;
+  a5200)      url=https://github.com/libretro/a5200;                rev=40c6f2f1ad4a3145b328d5baaf010fae6c7e752b ;;
+  freeintv)   url=https://github.com/libretro/FreeIntv;             rev=23fdc03330c31dc7c866ef216a74baf25e4095e5 ;;
+  pokemini)   url=https://github.com/libretro/PokeMini;             rev=132111b76343559860532a1ccc094f93f1ed5650; makefile=Makefile.libretro ;;
+  vecx)       url=https://github.com/libretro/libretro-vecx;        rev=dccff5402a16d1ea7c112095a8e42632bf149506; makefile=Makefile.libretro; args=(HAS_GPU=0) ;;
+  gw)         url=https://github.com/libretro/gw-libretro;          rev=91d599b951e7bfe7e040347f58667cba20074adc; makefile=Makefile.libretro ;;
+  o2em)       url=https://github.com/libretro/libretro-o2em;        rev=679d6fec04963f6e70a7ec217e3d0ebb1fe472fc ;;
+  freechaf)   url=https://github.com/libretro/FreeChaF;             rev=76c7a84f1f7e80f3e6f2bba96fe100cb24e99124 ;;
+  potator)    url=https://github.com/libretro/potator;              rev=227c5f6f3ce74d32e9002ce24c1420288559a860; dir=platform/libretro ;;
+  sameduck)   url=https://github.com/libretro/sameduck;             rev=040e19c379f00dae10afe0eb0c1b2b019b985bbe; dir=libretro ;;
+  jollycv)    url=https://github.com/libretro/jollycv;              rev=2790d59c7194d29e83f8603ffd7e9da17f11575e; dir=libretro ;;
+  vemulator)  url=https://github.com/libretro/vemulator-libretro;   rev=27a062f6ae532e5028e4fb54f523cc689e78146a ;;
+  emuscv)     url=https://gitlab.com/MaaaX-EmuSCV/libretro-emuscv;  rev=33900ce24f45c429b533fdae7844e04d64a9a1b9; makefile=Makefile.libretro; license=licence.txt ;;
+  geolith)    url=https://github.com/libretro/geolith-libretro;     rev=b165a0dfbfcb3b048f6da3f61cbeab2cc57f9a43; dir=libretro ;;
+  # Fantasy consoles and homebrew machines.
+  uzem)       url=https://github.com/libretro/libretro-uzem;        rev=d991ee94547c8294abc1c4cb73d63116aa58b5bc; makefile=Makefile.libretro; license=avr8.cpp ;;
+  fake08)     url=https://github.com/jtothebell/fake-08;            rev=814991a2571ad3970e386cef48f3b148aa1c27b9; dir=platform/libretro ;;
+  lowresnx)   url=https://github.com/timoinutilis/lowres-nx;        rev=12aeb1690108c5fe3f404475d59f86a12a21949d; dir=platform/LibRetro ;;
+  jaxe)       url=https://github.com/kurtjd/jaxe;                   rev=c767afd785e01a15bcd575a2d93b737add82b675; makefile=Makefile.libretro ;;
+  gametank)   url=https://github.com/SundownerSport/gametank-libretro; rev=b9d0436ba70786912e9ef2dda9b3b3ee8e1c3c13 ;;
+  uw8)        url=https://github.com/libretro/uw8-libretro;         rev=1a64f4bde9662cb3dc04214d2b9f8ead19c85f0a; license=UNLICENSE ;;
+  arduous)    url=https://github.com/libretro/arduous;              rev=831b83e67ad46e8c86b8165649ff81bc6fc6c157; build=cmake; args=(-DWERROR=OFF) ;;
+  wasm4)      url=https://github.com/aduros/wasm4;                  rev=a79314df03c7c859239f81a3958152c09c3aeaf9; dir=runtimes/native; build=cmake; args=(-DLIBRETRO=ON -DWASM_BACKEND=wasm3) ;;
+  tic80)      url=https://github.com/nesbox/TIC-80;                 rev=f0b6a95eb1c1ae8d522ec9468cadb810abdd4f3a; build=cmake
+              args=(-DBUILD_PLAYER=OFF -DBUILD_SOKOL=OFF -DBUILD_SDL=OFF -DBUILD_DEMO_CARTS=OFF -DBUILD_LIBRETRO=ON
+                    -DBUILD_WITH_MRUBY=OFF -DBUILD_TOOLS=OFF -DBUILD_STATIC=ON) ;;
+  # Recompilers and the graphics chip.
+  melonds)    url=https://github.com/libretro/melonDS;              rev=4081e8358e66f1ea11879560be6b813dfeaab75a; build=ndk ;;
+  pcsx_rearmed) url=https://github.com/libretro/pcsx_rearmed;       rev=7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e; build=ndk ;;
+  mupen64plus_next) url=https://github.com/libretro/mupen64plus-libretro-nx; rev=15bada85906593376e8fd697f1b0b3af3a20f512; build=ndk; dir=libretro ;;
+  mednafen_saturn) url=https://github.com/libretro/beetle-saturn-libretro; rev=673f3e5bd5f410bb8a824f27fb591c904e365fcf ;;
+  flycast)    url=https://github.com/flyinghead/flycast;            rev=105342d53fc181493cd372c8f1ebf5c49621ed1a; build=cmake
+              args=(-DLIBRETRO=ON -DUSE_OPENGL=ON -DUSE_GLES=ON -DUSE_VULKAN=OFF -DUSE_BREAKPAD=OFF -DUSE_HOST_LIBZIP=OFF
+                    -DUSE_LUA=OFF -DUSE_OPENMP=OFF -DENABLE_CTEST=OFF) ;;
+  *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
+esac
+core=$1
+src="$root/build/src-$core"
+out="$root/build/cores/$core"
+work="$root/build/work-$core"
+mkdir -p "$out" "$work"
+
+tools="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+api=29
+# Android keeps threads and timers in libc, so makefiles asking for these libraries get empty ones.
+stubs="$root/build/stubs"
+mkdir -p "$stubs"
+for lib in pthread rt; do "$tools/llvm-ar" rcs "$stubs/lib$lib.a"; done
+link="-static-libstdc++ -L$stubs -Wl,-z,max-page-size=16384"
+
+if [[ ! -d "$src/.git" ]]; then
+  git init -q "$src"
+  git -C "$src" remote add origin "$url.git"
+fi
+git -C "$src" fetch -q --depth=1 origin "$rev"
+git -C "$src" -c advice.detachedHead=false checkout -q --detach "$rev"
+if [[ $core == flycast ]]; then
+  git -C "$src" submodule update -q --init --recursive --depth 1 -- core/deps/libchdr core/deps/asio core/deps/libjuice \
+    core/deps/tinygettext core/deps/xbyak core/deps/vixl core/deps/rcheevos 2>/dev/null \
+    || git -C "$src" submodule update -q --init --recursive --depth 1
+else
+  git -C "$src" submodule update -q --init --recursive --depth 1 2>/dev/null || git -C "$src" submodule update -q --init --recursive
+fi
+for patch in "$root"/cores/patches/"$core"-*.patch; do
+  [[ -f "$patch" ]] || continue
+  if ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
+    echo "Applying $(basename "$patch")"
+    git -C "$src" apply "$patch"
+  fi
+done
+
+built=
+case "$build" in
+  ndk)
+    "$ANDROID_NDK_HOME/ndk-build" -C "$src/$dir/jni" -j"$jobs" APP_ABI=arm64-v8a APP_PLATFORM=android-$api \
+      APP_STL=c++_static NDK_DEBUG=0 NDK_OUT="$work/obj" NDK_LIBS_OUT="$work/libs" ${args[@]+"${args[@]}"}
+    built=$(find "$work/libs" -name '*.so' ! -name 'libc++*' | head -1) ;;
+  make)
+    [[ -n $makefile ]] && args=(-f "$makefile" ${args[@]+"${args[@]}"})
+    # The link settings ride with the compilers: LDFLAGS on make's command line would replace the makefile's own.
+    make -C "$src/$dir" -j"$jobs" platform=unix ARCH=arm64 \
+      CC="$tools/aarch64-linux-android$api-clang -Qunused-arguments $link" \
+      CXX="$tools/aarch64-linux-android$api-clang++ -Qunused-arguments $link" \
+      AR="$tools/llvm-ar" ${args[@]+"${args[@]}"}
+    built=$(find "$src/$dir" -maxdepth 2 -name '*libretro*.so' | head -1) ;;
+  cmake)
+    cmake -S "$src/$dir" -B "$work" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+      -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+      -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$api -DANDROID_STL=c++_static \
+      -DCMAKE_SHARED_LINKER_FLAGS="$link" -DCMAKE_MODULE_LINKER_FLAGS="$link" ${args[@]+"${args[@]}"}
+    cmake --build "$work" --target "${target:-${core}_libretro}" -j "$jobs"
+    built=$(find "$work" "$src/build" -name '*libretro*.so' 2>/dev/null | head -1) ;;
+esac
+[[ -n "$built" ]] || { echo "error: no library was built for $core" >&2; exit 1; }
+library="$out/lib${core}_libretro.so"
+"$tools/llvm-strip" --strip-unneeded -o "$library" "$built"
+for candidate in $license LICENSE LICENSE.md LICENSE.MD LICENSE.txt LICENCE.txt COPYING License.txt licence.txt UNLICENSE; do
+  if [[ -f "$src/$candidate" ]]; then cp "$src/$candidate" "$out/${core}_libretro.LICENSE.txt"; break; fi
+done
+[[ -f "$out/${core}_libretro.LICENSE.txt" ]] || { echo "error: no licence found for $core" >&2; exit 1; }
+echo "$url/tree/$rev" > "$out/${core}_libretro.SOURCE.txt"
+
+# The library must be arm64, export the libretro calls, and need nothing but Android's own libraries.
+"$tools/llvm-readelf" -h "$library" | grep -q AArch64
+"$tools/llvm-nm" -D --defined-only "$library" | grep ' retro_run$' > /dev/null
+needed=$("$tools/llvm-readelf" -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+echo "Needs: $needed"
+for lib in $needed; do
+  case $lib in libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so|libEGL.so|libGLESv3.so|libGLESv2.so) ;;
+    *) echo "error: needs $lib" >&2; exit 1 ;; esac
+done
+ls -la "$out"
