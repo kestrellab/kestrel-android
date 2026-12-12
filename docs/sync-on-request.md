@@ -67,7 +67,7 @@ Today a device uploads everything it syncs before the others can see any of it. 
 8. Forgetting or renaming a device removes its old `offers.json`, `wants.json` and `saves.json` with its catalog.
 9. A want is answered the next time a holder syncs. Until then the item says "Waiting for <device>".
 
-10. (Agreed with Windows 2026-12-12, waiting for the iPhone; built on Android.) What a player chooses to send is sent without
+10. (Agreed by all three on 2026-12-12; built on Android.) What a player chooses to send is sent without
     being asked for, and the others add it by themselves. `offers.json` says which with an optional
     `"sends": { "games": [<game key>], "bios": { "<path>": "<sha256>" } }`: only what was picked on purpose, never what is merely
     there to choose from. The files are uploaded and in the catalog as usual. Older readers skip the field.
@@ -83,6 +83,10 @@ Today a device uploads everything it syncs before the others can see any of it. 
 
 ## Where each app stands
 
+- A device that is paired and has no catalog yet: Android uploads what was chosen until its first list arrives. The iPhone
+  does that only while no other device has a catalog; otherwise it holds files back, and uploads them on the next sync if
+  that list comes without the field. Both fit rule 1.
+- The iPhone's switches for what may be offered start on and never go in `sends`; sending is a separate action there.
 - Windows and iPhone, from their chats reading the code: unknown files in `Devices/` are left alone. A device that wants a
   listed game whose files are missing stops with an error, which is why rule 2 stands.
 - Both Wi-Fi servers (Android, Windows) take any safe name for `PUT` and `DELETE`, the new files included. From reading
