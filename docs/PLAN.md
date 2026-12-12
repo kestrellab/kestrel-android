@@ -48,7 +48,10 @@ and how far the work is. It is kept up to date with each build.
 | Game translation | To do: needs an on-device text reader with a free licence |
 | Online play by room code | Being built, ahead of the big consoles: `docs/netplay.md` on `iphone/netplay-doc` is the design |
 | DS and Wii online through community servers | To do |
-| Sync with iPhone and Windows | To do (docs/sync-format.md there): a folder, and Wi-Fi |
+| Sync over Wi-Fi with an iPhone | Written: docs/sync-on-request.md |
+| Google Drive sync | To do, after online play. The iPhone's way: the player signs in, and the library is in Drive's private app folder (`drive.appdata`), so it needs an Android client ID in the same Google project |
+| Adding games from Google Drive | To do with it, as on the iPhone and Windows: read only, and only the games the player picks |
+| OneDrive sync | To do with it. No Kestrel app signs in to OneDrive yet. Its app folder (`Apps/Kestrel Lab`) asks for the least and is an ordinary folder that Windows mirrors. Needs a Microsoft app registration |
 
 ### Consoles, in the order they will be added
 
