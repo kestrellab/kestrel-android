@@ -61,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +91,7 @@ import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
+import kotlinx.coroutines.delay
 
 /** The game, full screen, with the touch buttons when no controller is connected. */
 @Composable
@@ -123,7 +125,7 @@ fun Player(game: Game) {
             // Two screens, one above the other, get more of the height.
             if (game.system == GameSystem.Ds) minOf((size.height - top) * 3 / 5, size.width * 3 / 2) else minOf((size.height - top) * 11 / 20, size.width * 9 / 10))
         else Rect(left, if (upright) top else 0, size.width - right, size.height)
-        SideEffect { Session.area(picture) }
+        SideEffect { Session.area(picture, touch) }
 
         AndroidView({ context ->
             SurfaceView(context).apply {
@@ -154,6 +156,13 @@ fun Player(game: Game) {
                     Alignment.Center) { Icon(Icons.Rounded.Menu, "Menu", Modifier.size(20.dp), Color.White) }
             }
         }
+        if (Session.stage == Session.Stage.Playing && !Session.paused) {
+            // Beside the menu button where there is one, faint enough to forget.
+            val at = with(density) {
+                if (upright) Modifier.offset(x = left.toDp() + 14.dp, y = top.toDp() + 8.dp) else Modifier.offset(x = left.toDp() + if (touch) 66.dp else 16.dp, y = 14.dp)
+            }
+            Readout(at)
+        }
         AnimatedVisibility(Session.stage == Session.Stage.Loading, enter = fadeIn(tween(0)), exit = fadeOut(tween(220))) { Loading(game) }
         if (Session.stage == Session.Stage.Failed) Failed(game)
         AnimatedVisibility(Session.paused && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
@@ -163,6 +172,29 @@ fun Player(game: Game) {
         }
     }
 }
+
+/** The time, the frame rate and the speed, whichever the player wants to see. */
+@Composable
+private fun Readout(modifier: Modifier) {
+    Row(modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        if (Prefs.showClock) {
+            val context = LocalContext.current
+            val time by produceState("") {
+                while (true) {
+                    value = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date())
+                    delay(5000)
+                }
+            }
+            Txt(time, 12f, weight = 600, colour = Color.White.copy(alpha = 0.4f), lines = 1)
+        }
+        if (Prefs.showRate && Session.rate > 0) Badge("${Math.round(Session.rate)} fps")
+        if (Session.speed != 1f) Badge("${Session.speed.toInt()}×")
+    }
+}
+
+@Composable
+private fun Badge(text: String) =
+    Box(Modifier.background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(horizontal = 9.dp, vertical = 4.dp)) { Txt(text, 12f, lines = 1) }
 
 /** The kestrel over the game's own colours while the game opens. */
 @Composable
@@ -271,7 +303,7 @@ private fun PauseCard(game: Game) {
                     ActionRow { Action(Icons.Rounded.Close, "Exit game", Modifier.weight(1f), destructive = true) { Session.leave() } }
                 }
                 Panel.Saves -> SavesPanel(saves) { panel = Panel.Actions }
-                Panel.Settings -> SettingsPanel { panel = Panel.Actions }
+                Panel.Settings -> SettingsPanel(game) { panel = Panel.Actions }
             }
         }
 
@@ -332,9 +364,10 @@ private fun SavesPanel(saves: List<SaveState>, back: () -> Unit) {
 }
 
 @Composable
-private fun SettingsPanel(back: () -> Unit) {
+private fun SettingsPanel(game: Game, back: () -> Unit) {
     PanelHeading("Game settings", back)
-    SwitchRow("Smooth picture", "Softens the pixels instead of keeping them sharp.", Prefs.smoothPicture) { Prefs.smoothPicture = it; Session.applyArea() }
+    GameSettingsRows(game)
+    Txt("For every game", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(top = 10.dp))
     SwitchRow("Vibration", "A small tap for each touch button.", Prefs.vibration) { Prefs.vibration = it }
     SliderRow("Touch buttons", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
     SliderRow("Touch button size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }

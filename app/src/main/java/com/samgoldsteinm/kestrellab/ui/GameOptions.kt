@@ -1,0 +1,188 @@
+package com.samgoldsteinm.kestrellab.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.samgoldsteinm.kestrellab.App
+import com.samgoldsteinm.kestrellab.Page
+import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.emulation.GameLanguage
+import com.samgoldsteinm.kestrellab.emulation.GameSettings
+import com.samgoldsteinm.kestrellab.emulation.Mapping
+import com.samgoldsteinm.kestrellab.emulation.Mappings
+import com.samgoldsteinm.kestrellab.emulation.PadSource
+import com.samgoldsteinm.kestrellab.emulation.Pads
+import com.samgoldsteinm.kestrellab.emulation.PictureShape
+import com.samgoldsteinm.kestrellab.emulation.RunAhead
+import com.samgoldsteinm.kestrellab.emulation.ScreenEffect
+import com.samgoldsteinm.kestrellab.emulation.SoundLatency
+import com.samgoldsteinm.kestrellab.emulation.TouchPicture
+import com.samgoldsteinm.kestrellab.library.Game
+import com.samgoldsteinm.kestrellab.library.GameSystem
+import com.samgoldsteinm.kestrellab.library.Library
+
+class Option<out T>(val value: T, val label: String, val detail: String = "")
+
+/** A setting with several choices: its name, what is chosen now, and the list when it is pressed. */
+@Composable
+fun <T> PickRow(title: String, options: List<Option<T>>, chosen: T, detail: String = "", pick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f) { open = true }.padding(vertical = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Txt(title, 15f, weight = 600)
+            if (detail.isNotEmpty()) Txt(detail, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+        }
+        Txt(options.firstOrNull { it.value == chosen }?.label ?: "", 14f, weight = 600, colour = colours.v, lines = 1)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), Color.White.copy(alpha = 0.5f))
+    }
+    if (open) AlertDialog({ open = false }, { TextButton({ open = false }) { Txt("Cancel", 15f) } },
+        title = { Txt(title, 20f, weight = 800) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                options.forEach { option -> ChoiceRow(option.label, option.detail, option.value == chosen) { open = false; pick(option.value) } }
+            }
+        })
+}
+
+fun effectOptions() = ScreenEffect.entries.map { Option(it, it.label, it.detail) }
+fun latencyOptions() = SoundLatency.entries.map { Option(it, it.label, it.detail) }
+fun aheadOptions() = RunAhead.entries.map { Option(it, it.label) }
+fun touchPictureOptions() = TouchPicture.entries.map { Option(it, it.label, it.detail) }
+fun languageOptions() = listOf(Option<GameLanguage?>(null, "Automatic", "This device's language, where the console has it")) +
+    GameLanguage.entries.map { Option(it, it.label) }
+
+/** The same choices with Settings' own first, so a game can follow it or not. */
+private fun <T> following(default: T, options: List<Option<T>>): List<Option<T?>> =
+    listOf(Option<T?>(null, "Default (${options.first { it.value == default }.label})")) + options.map { Option<T?>(it.value, it.label, it.detail) }
+
+/** Everything one game can have its own way: the same rows on its page and in the pause card. */
+@Composable
+fun GameSettingsRows(game: Game) {
+    val own = GameSettings[game]
+    val system = game.system
+    PickRow("Aspect ratio", PictureShape.entries.map { Option(it, it.label, it.detail) }, own.shape) { GameSettings.change(game) { copy(shape = it) } }
+    if (TouchPicture.supports(system)) PickRow("Picture with touch buttons", following(Prefs.touchPicture, touchPictureOptions()), own.touchPicture,
+        if (Pads.connected) "No effect while a controller is connected" else "") { GameSettings.change(game) { copy(touchPicture = it) } }
+    if (ScreenEffect.supports(system)) PickRow("Screen effect", following(ScreenEffect.default(system), effectOptions()), own.effect) { GameSettings.change(game) { copy(effect = it) } }
+    SwitchRow("Smooth picture", if (own.effect(system) != ScreenEffect.None) "No effect while a screen effect is on." else "Softens the pixels instead of keeping them sharp.",
+        own.smooth()) { GameSettings.change(game) { copy(smooth = if (it == Prefs.smoothPicture) null else it) } }
+    if (system in RunAhead.systems) PickRow("Run-ahead", following(Prefs.runAhead, aheadOptions()), own.runAhead, "Less lag between a press and the picture") { GameSettings.change(game) { copy(runAhead = it) } }
+    PickRow("Sound delay", following(Prefs.latency, latencyOptions()), own.latency) { GameSettings.change(game) { copy(latency = it) } }
+    val languages = GameLanguage.choices(system)
+    if (languages.isNotEmpty()) PickRow("Game language", listOf(Option<GameLanguage?>(null, "Default (${GameLanguage.used(system, null).label})")) + languages.map { Option(it, it.label) },
+        own.language, "Used the next time this game starts, if the game has it") { GameSettings.change(game) { copy(language = it) } }
+    HoldRow(game)
+    PickRow("Controller buttons", listOf(Option<String?>(null, "Console's own (${Mappings.chosen(system)?.name ?: "Standard"})")) + Mappings.of(system).map { Option(it.id, it.name) },
+        own.mapping) { GameSettings.change(game) { copy(mapping = it) } }
+    SwitchRow("Rumble", if (Prefs.rumble) "Shakes the controller when the game does. Used the next time the game resumes." else "Rumble is off for every game in Settings.",
+        own.rumble) { GameSettings.change(game) { copy(rumble = it) } }
+}
+
+/** Which touch buttons stay pressed after a tap: several can. */
+@Composable
+private fun HoldRow(game: Game) {
+    var open by remember { mutableStateOf(false) }
+    val hold = GameSettings[game].hold
+    val buttons = consoleButtons(game.system)
+    val names = buttons.filter { it.first and hold != 0 }.joinToString { it.second }
+    LinkRow("Hold buttons", if (names.isEmpty()) "A tap keeps a touch button pressed; another lets it go" else "Held by a tap: $names") { open = true }
+    if (open) AlertDialog({ open = false }, { TextButton({ open = false }) { Txt("Done", 15f, colour = colours.v) } },
+        title = { Txt("Hold buttons", 20f, weight = 800) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                buttons.forEach { (button, name) -> ChoiceRow(name, "", hold and button != 0) { GameSettings.change(game) { copy(hold = hold xor button) } } }
+            }
+        })
+}
+
+@Composable
+fun GameSettingsScreen(id: String) {
+    val game = Library.games.firstOrNull { it.id == id } ?: return
+    SettingsPage("Game settings") {
+        Card(game.title, "These are for this game only. Anything left at its default follows Settings.") { GameSettingsRows(game) }
+        if (GameSettings[game] != com.samgoldsteinm.kestrellab.emulation.GameChoices())
+            Card("Start over") { LinkRow("Put everything back to its default") { GameSettings.change(game) { com.samgoldsteinm.kestrellab.emulation.GameChoices() } } }
+    }
+}
+
+// ---- Controller buttons ----------------------------------------------------------------------------------------------
+
+@Composable
+fun MappingScreen(system: GameSystem?, mapping: String?) {
+    val one = Mappings.find(mapping)
+    when {
+        one != null -> MappingEditor(one)
+        system != null -> SettingsPage("${system.label} buttons", { Pill("New") { App.open(Page.Mapping(system.id, Mappings.add(system).id)) } }) {
+            val used = Mappings.chosen(system)
+            Card("Used for ${system.label} games", "A game can have its own, in its Game settings.") {
+                ChoiceRow("Standard", "Each button does the job of the one in the same place", used == null) { Mappings.use(system, null) }
+                Mappings.of(system).forEach { item -> ChoiceRow(item.name, "", used == item) { Mappings.use(system, item) } }
+            }
+            if (Mappings.of(system).isNotEmpty()) Card("Change") {
+                Mappings.of(system).forEach { item -> LinkRow(item.name) { App.open(Page.Mapping(system.id, item.id)) } }
+            }
+        }
+        else -> SettingsPage("Controller buttons") {
+            Txt("Give the buttons of your controller other jobs, for one console or one game. The d-pad, the sticks and Start keep theirs.", 14f, weight = 500,
+                colour = Color.White.copy(alpha = 0.75f))
+            Card("Consoles") {
+                val mine = Library.systems
+                (mine + GameSystem.entries.filter { it !in mine }).forEach { item ->
+                    LinkRow(item.label, Mappings.chosen(item)?.name ?: "Standard") { App.open(Page.Mapping(item.id)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MappingEditor(mapping: Mapping) {
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val jobs = listOf(Option(0, "Nothing")) + consoleButtons(mapping.system).map { Option(it.first, it.second) }
+    SettingsPage(mapping.name) {
+        Card("${mapping.system.label}: what each button does") {
+            PadSource.entries.forEach { source ->
+                PickRow(source.label, jobs, mapping.job(source)) { job -> Mappings.update(mapping.copy(jobs = mapping.jobs + (source to job))) }
+            }
+        }
+        Card("This mapping") {
+            LinkRow("Rename") { renaming = true }
+            LinkRow("Put every button back") { Mappings.update(mapping.copy(jobs = emptyMap())) }
+            LinkRow("Delete") { deleting = true }
+        }
+    }
+    if (renaming) {
+        var name by remember { mutableStateOf(mapping.name) }
+        AlertDialog({ renaming = false }, { TextButton({ if (name.isNotBlank()) Mappings.update(mapping.copy(name = name.trim())); renaming = false }) { Txt("Rename", 15f, colour = colours.v) } },
+            dismissButton = { TextButton({ renaming = false }) { Txt("Cancel", 15f) } },
+            title = { Txt("Rename", 20f, weight = 800) },
+            text = { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = TextStyle(fontFamily = Rounded, fontSize = 16.sp)) })
+    }
+    if (deleting) Ask("Delete ${mapping.name}?", "Games that used it go back to the console's own buttons.", "Delete", { deleting = false }) {
+        App.back()
+        Mappings.delete(mapping)
+    }
+}

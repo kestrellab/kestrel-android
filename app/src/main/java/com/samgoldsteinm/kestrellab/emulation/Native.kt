@@ -11,7 +11,18 @@ object Native {
                        content: String, options: Array<String>): String?
     external fun stop()
     external fun surface(surface: Surface?)
-    external fun viewport(left: Int, top: Int, right: Int, bottom: Int, smooth: Boolean)
+    external fun viewport(left: Int, top: Int, right: Int, bottom: Int, smooth: Boolean,
+                          shape: Float, cover: Boolean, effect: Int, unlit: Boolean, twoScreens: Boolean)
+    /** Milliseconds of sound kept ready; 0 is automatic. */
+    external fun latency(value: Int)
+    /** Frames played ahead out of sight. */
+    external fun ahead(value: Int)
+    /** Since the last call: 1 run-ahead went from two frames to one, 2 it was too slow, 3 and 4 the game can't use it. */
+    external fun aheadNews(): Int
+    /** Whether going back to a state and playing on gives the same game: 1 yes, 0 no, -1 no states. */
+    external fun exact(frames: Int): Int
+    /** What each player's two motors should do, eight bits each, player 1's strong one lowest. */
+    external fun rumble(): Long
     external fun run(on: Boolean)
     external fun reset()
     external fun speed(value: Float)

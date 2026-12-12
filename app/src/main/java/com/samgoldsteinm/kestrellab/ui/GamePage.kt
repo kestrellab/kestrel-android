@@ -11,6 +11,7 @@ import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Schedule
@@ -64,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.App
+import com.samgoldsteinm.kestrellab.Page
 import com.samgoldsteinm.kestrellab.emulation.SaveState
 import com.samgoldsteinm.kestrellab.emulation.SaveStates
 import com.samgoldsteinm.kestrellab.emulation.Session
@@ -152,6 +154,7 @@ fun GamePage(id: String) {
                         if (game.favorite) "Yes" else "No", if (game.favorite) p.v else Color.White) { Library.toggleFavorite(game.id) }
                     GlassTile(Icons.Outlined.DeleteOutline, "Remove", Modifier.weight(1f), if (game.isCopy) "Its saves stay" else "The file stays", p.rose) { removing = true }
                 }
+                GlassTile(Icons.Outlined.Tune, "Game settings", Modifier.fillMaxWidth(), "Picture, sound, language and buttons, for this game") { App.open(Page.GameSettings(game.id)) }
                 if (Share.on) (game.id in Share.sending).let { sent ->
                     GlassTile(Icons.Outlined.PhoneIphone, "Send to iPhone", Modifier.fillMaxWidth(),
                         if (sent) "Shared: it arrives the next time the iPhone syncs" else "Off", if (sent) p.v else Color.White) { Share.send(listOf(game), !sent) }

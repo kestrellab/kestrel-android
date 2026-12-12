@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import com.samgoldsteinm.kestrellab.KestrelApp
+import com.samgoldsteinm.kestrellab.library.GameSystem
 import kotlin.math.abs
 
 /** The controller's buttons as libretro numbers them: by position, so the lower face button is always B. */
@@ -42,6 +43,28 @@ object Pads {
 
     private val held = linkedMapOf<Int, Held>()
     private var touch = 0
+    /** Touch buttons that a tap keeps pressed, and the ones kept pressed now. */
+    private var hold = 0
+    var latched by mutableStateOf(0)
+        private set
+    private var jobs: List<Pair<Int, Int>> = emptyList()
+
+    /** The console's own mapping and held buttons, set as a game starts and whenever they change. */
+    fun use(system: GameSystem, mapping: Mapping?, hold: Int) {
+        jobs = PadSource.entries.map { it.bit to (mapping?.job(it) ?: it.standard(system)) }
+        this.hold = hold
+        latched = latched and hold
+    }
+
+    /** What the buttons pressed on a controller mean to the game. */
+    fun meaning(pressed: Int): Int {
+        var result = pressed and (Pad.START or Pad.UP or Pad.DOWN or Pad.LEFT or Pad.RIGHT)
+        for ((bit, job) in jobs) if (pressed and bit != 0) result = result or job
+        return result
+    }
+
+    /** The controller a player holds, if any. */
+    fun device(player: Int): InputDevice? = held.entries.firstOrNull { it.value.port == player }?.let { InputDevice.getDevice(it.key) }?.takeIf(::isController)
 
     /** True while a controller is connected: the touch buttons make way for the picture. */
     var connected by mutableStateOf(false)
@@ -148,6 +171,7 @@ object Pads {
     /** The touch buttons, always player 1's. */
     fun touch(buttons: Int) {
         if (buttons == touch) return
+        latched = latched xor (buttons and touch.inv() and hold)
         touch = buttons
         send(held.values.firstOrNull { it.port == 0 })
     }
@@ -157,13 +181,14 @@ object Pads {
 
     private fun send(pad: Held?) {
         val port = pad?.port ?: 0
-        val buttons = (pad?.keys ?: 0) or (pad?.sticks ?: 0) or if (port == 0) touch else 0
+        val buttons = meaning((pad?.keys ?: 0) or (pad?.sticks ?: 0)) or if (port == 0) (touch and hold.inv()) or latched else 0
         Native.input(port, buttons, pad?.axes?.get(0) ?: 0, pad?.axes?.get(1) ?: 0, pad?.axes?.get(2) ?: 0, pad?.axes?.get(3) ?: 0)
     }
 
     /** Lets go of everything: nothing stays pressed while the menu is open or when the next game starts. */
     fun release() {
         touch = 0
+        latched = 0
         held.values.forEach { it.keys = 0; it.sticks = 0; it.axes.fill(0) }
         point(null)
         for (port in 0..3) Native.input(port, 0, 0, 0, 0, 0)

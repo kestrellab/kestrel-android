@@ -37,9 +37,11 @@ and how far the work is. It is kept up to date with each build.
 | --- | --- |
 | Pause card | Sound, save, load, saves, speed, restart, exit and a few settings written. The rest comes with each feature |
 | Touch buttons, skins, moving buttons | One built-in set with size and opacity. Editing and skins: to do |
-| Controllers, remapping, several players | Standard Android controllers. Remapping screen: to do |
+| Controllers, remapping, several players | Standard Android controllers, with mappings for a console or a game, rumble and held touch buttons |
 | Save states, resume | Written. Each records its core; another core refuses it with a sentence |
-| Rewind and its timeline, cheats, run-ahead, screen effects, picture adjust, core options, frame rate | To do (step 5) |
+| Run-ahead, screen effects, sound delay, language, per-game settings, clock, frame rate | Written. To do: the effects' live preview in Settings, and the offer to turn one off when a game slows |
+| Rewind and its timeline, cheats, picture adjust, core options | To do (step 5) |
+| Settings still to port | Artwork in one go, save backup and import, manuals, menu music, welcome and what's new, Kestrel Labs |
 | Core choice per console and game | To do, after the first core of each console |
 | RetroAchievements | To do: rcheevos at the iPhone's revision |
 | Picture in Picture, playing on a TV | Android's own picture-in-picture and second display: to do |

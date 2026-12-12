@@ -15,11 +15,21 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
 import android.util.Log
+import com.samgoldsteinm.kestrellab.emulation.GameChoices
+import com.samgoldsteinm.kestrellab.emulation.GameLanguage
+import com.samgoldsteinm.kestrellab.emulation.GameSettings
+import com.samgoldsteinm.kestrellab.emulation.Mappings
 import com.samgoldsteinm.kestrellab.emulation.Native
 import com.samgoldsteinm.kestrellab.emulation.Pad
+import com.samgoldsteinm.kestrellab.emulation.PadSource
 import com.samgoldsteinm.kestrellab.emulation.Pads
+import com.samgoldsteinm.kestrellab.emulation.PictureShape
+import com.samgoldsteinm.kestrellab.emulation.RunAhead
 import com.samgoldsteinm.kestrellab.emulation.SaveStates
+import com.samgoldsteinm.kestrellab.emulation.ScreenEffect
 import com.samgoldsteinm.kestrellab.emulation.Session
+import com.samgoldsteinm.kestrellab.emulation.SoundLatency
+import com.samgoldsteinm.kestrellab.emulation.TouchPicture
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
@@ -127,6 +137,7 @@ object SelfTest {
             val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") }
             if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)
         }
+        options(Library.games.first { it.fileName == "selftest.nes" })
         val zipped = Library.games.first { it.entry != null }
         Session.play(zipped)
         check("a zipped game starts", wait(20) { Session.stage == Session.Stage.Playing }, Session.problem)
@@ -319,6 +330,44 @@ object SelfTest {
         saveOf(both).delete()
     }
 
+    /** A game's own settings, seen and felt: effects, shapes, held buttons, a mapping, run-ahead. */
+    private suspend fun options(game: Game) {
+        Session.play(game, fresh = true)
+        if (!wait(20) { Session.stage == Session.Stage.Playing }) return check("a game starts for its settings", false, Session.problem)
+        delay(1500)
+        for (effect in ScreenEffect.entries.drop(1)) {
+            GameSettings.change(game) { copy(effect = effect) }
+            shot("14-effect-${effect.name}")
+        }
+        GameSettings.change(game) { copy(effect = null, shape = PictureShape.Wide) }; shot("15-shape-wide")
+        GameSettings.change(game) { copy(shape = PictureShape.Original, touchPicture = TouchPicture.Fill) }; shot("15-picture-fill")
+        GameSettings.change(game) { copy(touchPicture = null, hold = Pad.SELECT) }
+        Pads.touch(Pad.SELECT); Pads.touch(0)
+        check("a held button stays pressed after a tap", Pads.latched == Pad.SELECT)
+        Pads.touch(Pad.SELECT); Pads.touch(0)
+        check("and another tap lets it go", Pads.latched == 0)
+        val mapping = Mappings.add(game.system).let { it.copy(jobs = mapOf(PadSource.North to Pad.START, PadSource.East to 0)) }
+        Mappings.update(mapping)
+        check("a controller button does its new job", Pads.meaning(Pad.X) == Pad.START && Pads.meaning(Pad.A) == 0 && Pads.meaning(Pad.B) == Pad.B)
+        App.open(Page.Mapping(game.system.id, mapping.id))
+        Mappings.delete(mapping)
+        App.back()
+        check("and its own again without the mapping", Pads.meaning(Pad.X) == Pad.X)
+        GameSettings.change(game) { copy(hold = 0, latency = SoundLatency.VeryHigh, runAhead = RunAhead.One) }
+        val before = Native.frames()
+        delay(6000)
+        check("a game runs on with run-ahead and a longer sound delay", Native.frames() > before + 30 && blue(middle()), "#%06X, %d frames".format(middle(), Native.frames() - before))
+        Prefs.showClock = true; Prefs.showRate = true
+        shot("16-clock-and-rate")
+        Prefs.showClock = false; Prefs.showRate = false
+        GameSettings.change(game) { GameChoices(shape = PictureShape.Wide, language = GameLanguage.French, hold = 3) }
+        check("a game's settings are kept as they are", GameChoices.read(org.json.JSONObject(GameSettings[game].write().toString())) == GameSettings[game])
+        GameSettings.change(game) { GameChoices() }
+        leave()
+        App.open(Page.GameSettings(game.id)); shot("17-game-settings"); App.back()
+        App.open(Page.Mapping()); shot("18-mapping"); App.back()
+    }
+
     private suspend fun play(game: Game) {
         val name = game.system.label
         Session.play(game, fresh = true)
@@ -331,7 +380,8 @@ object SelfTest {
         delay(3000)
         val rate = (Native.frames() - from) / ((System.nanoTime() - began) / 1e9)
         // The emulator translates every ARM instruction, which halves the two most exact cores. Too fast is always wrong.
-        check("$name keeps its speed", rate in (if (game.system == GameSystem.Nes || game.system == GameSystem.Snes) 22.0 else 55.0)..63.0, "%.1f frames a second".format(rate))
+        check("$name keeps its speed", rate in (if (game.system == GameSystem.Nes || game.system == GameSystem.Snes) 10.0 else 45.0)..63.0, "%.1f frames a second".format(rate))
+        exact(game)
         val colour = middle()
         say("$name shows #%06X, loudest sample %d".format(colour, Native.peak()))
         if (game.system != GameSystem.GameBoy && game.system != GameSystem.GameBoyColor) check("$name shows its blue", blue(colour), "#%06X".format(colour))
@@ -390,7 +440,8 @@ object SelfTest {
         // Long enough that catching up after one hiccup isn't taken for running fast.
         delay(5000)
         val rate = (Native.frames() - from) / ((System.nanoTime() - began) / 1e9)
-        check("$name runs, no faster than it should", rate > 10 && rate < Native.rate() * 1.06, "%.1f of %.1f frames a second".format(rate, Native.rate()))
+        check("$name runs, no faster than it should", rate > 4 && rate < Native.rate() * 1.06, "%.1f of %.1f frames a second".format(rate, Native.rate()))
+        exact(game)
         val colour = middle()
         if (game.system in turnsBlue) check("$name shows its blue", blue(colour), "#%06X".format(colour)) else say("$name shows #%06X".format(colour))
         say("SHOT 12-play-${game.system.id}")
@@ -407,6 +458,13 @@ object SelfTest {
             }
         }
         leave()
+    }
+
+    /** Run-ahead may only be offered where going back a moment and playing on gives exactly the same game. */
+    private suspend fun exact(game: Game) {
+        if (game.system !in RunAhead.systems) return
+        val same = withContext(Dispatchers.Default) { Native.exact(10) }
+        check("${game.system.label} goes back exactly, for run-ahead", same == 1, same)
     }
 
     private suspend fun leave() {

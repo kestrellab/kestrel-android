@@ -16,6 +16,9 @@ import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.SystemFiles
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,6 +43,11 @@ object Session {
     private val lock = Mutex()
     private var surface: Surface? = null
     private var area = Rect()
+    private var touching = false
+    /** Frames the game made in the last second, for the player who wants to see it. */
+    var rate by mutableFloatStateOf(0f)
+        private set
+    private var watch: Job? = null
     private var since = 0L
     private var foreground = true
 
@@ -70,7 +78,7 @@ object Session {
                     val content = File(context.cacheDir, "Playing").apply { deleteRecursively(); mkdirs() }
                     // The emulator tells a CreatiVision game from a ColecoVision one by this, whatever the player's file is called.
                     val ending = if (game.system == GameSystem.CreatiVision) "crv" else game.extension
-                    val options = game.system.options().flatMap { listOf(it.key, it.value) }.toTypedArray()
+                    val options = (game.system.options() + GameLanguage.options(game.system, GameSettings[game].language)).flatMap { listOf(it.key, it.value) }.toTypedArray()
                     Native.start("lib${game.system.core}_libretro.so", data, "${saves.path}/${game.id}.$ending", system.path,
                         own.path, "${saves.path}/${game.id}.sav", content.path, options)?.let { return@withContext it }
                     val state = from ?: if (fresh || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
@@ -89,8 +97,8 @@ object Session {
                 stage = Stage.Playing
                 Native.volume(Prefs.volume)
                 surface?.let(Native::surface)
-                applyArea()
-                if (foreground && !paused) Native.run(true) else paused = true
+                applySettings()
+                if (foreground && !paused) go() else paused = true
             }
         }
     }
@@ -116,22 +124,64 @@ object Session {
         if (paused || App.playing == null) return
         paused = true
         Pads.release()
-        if (stage == Stage.Playing) Native.run(false)
+        if (stage == Stage.Playing) halt()
         countTime()
+    }
+
+    private fun go() {
+        Native.run(true)
+        val game = App.playing ?: return
+        if (Prefs.rumble && GameSettings[game].rumble) Rumble.start()
+        watch?.cancel()
+        watch = KestrelApp.scope.launch {
+            var frames = Native.frames()
+            var time = System.nanoTime()
+            while (isActive) {
+                delay(1000)
+                val now = Native.frames()
+                val at = System.nanoTime()
+                rate = (now - frames) * 1e9f / (at - time)
+                frames = now
+                time = at
+                when (Native.aheadNews()) {
+                    1 -> App.notice = "Run-ahead set to 1 frame: 2 frames slowed the game down."
+                    2 -> App.notice = "Run-ahead is off for now: it slowed the game down."
+                    3, 4 -> App.notice = "Run-ahead is off: this game can't use it."
+                }
+            }
+        }
+    }
+
+    private fun halt() {
+        Native.run(false)
+        Rumble.stop()
+        watch?.cancel()
+        rate = 0f
+    }
+
+    /** Puts Settings and the game's own choices into effect, also while it runs. The language needs a new start. */
+    fun applySettings() {
+        val game = App.playing ?: return
+        if (stage != Stage.Playing) return
+        val own = GameSettings[game]
+        Native.latency(own.latency().milliseconds)
+        Native.ahead(own.ahead(game.system).ordinal)
+        Pads.use(game.system, Mappings.active(game), own.hold)
+        applyArea()
     }
 
     fun resume() {
         if (!paused || stage != Stage.Playing) return
         paused = false
         since = System.currentTimeMillis()
-        Native.run(true)
+        go()
     }
 
     /** Ends the game, keeping where it was. */
     fun leave() {
         val game = App.playing ?: return
         val running = stage == Stage.Playing
-        if (running) Native.run(false)
+        if (running) halt()
         countTime()
         App.playing = null
         Pads.release()
@@ -209,13 +259,20 @@ object Session {
     }
 
     /** Where the picture may be, in pixels. */
-    fun area(next: Rect) {
-        if (next == area) return
+    fun area(next: Rect, touch: Boolean) {
+        if (next == area && touch == touching) return
         area = Rect(next)
+        touching = touch
         applyArea()
     }
 
     fun applyArea() {
-        if (stage == Stage.Playing) Native.viewport(area.left, area.top, area.right, area.bottom, Prefs.smoothPicture)
+        val game = App.playing ?: return
+        if (stage != Stage.Playing) return
+        val own = GameSettings[game]
+        val touch = if (touching) own.touchPicture(game.system) else TouchPicture.Fit
+        val unlit = game.system in setOf(GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance)
+        Native.viewport(area.left, area.top, area.right, area.bottom, own.smooth(), if (touch == TouchPicture.Stretch) -1f else own.shape.ratio,
+            touch == TouchPicture.Fill, own.effect(game.system).ordinal, unlit, game.system == GameSystem.Ds)
     }
 }

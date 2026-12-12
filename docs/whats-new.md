@@ -4,3 +4,10 @@
 - Play time adds up across your devices when you share with an iPhone.
 - A note when a VPN is on, because it can slow sharing down a lot.
 - Clearer names for the files waiting to be added or sent.
+- Screen effects: an LCD grid, a CRT and scanlines, with one default for handhelds and one for TV consoles.
+- Each game has its own settings, on its page and in the pause menu: shape, effect, run-ahead, sound delay, language, held buttons, controller buttons.
+- Run-ahead, to hide a game's own lag on the lighter consoles, and a choice of sound delay.
+- Give a controller's buttons other jobs, for a console or one game.
+- Controllers rumble with games that rumble, with a strength to choose.
+- The picture can fill the space above or behind the touch buttons.
+- Show the time and the frame rate while playing.

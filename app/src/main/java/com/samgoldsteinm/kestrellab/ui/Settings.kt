@@ -107,7 +107,7 @@ fun LinkRow(title: String, detail: String = "", action: () -> Unit) {
 }
 
 @Composable
-private fun ChoiceRow(title: String, detail: String, picked: Boolean, action: () -> Unit) {
+fun ChoiceRow(title: String, detail: String, picked: Boolean, action: () -> Unit) {
     Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f, action = action).padding(vertical = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Txt(title, 15f, weight = 600)
@@ -144,12 +144,27 @@ fun SettingsScreen() {
                     SwitchRow("Console grid by touch", "", Prefs.touchGrid) { Prefs.touchGrid = it }
                     SwitchRow("Console grid with a controller", "", Prefs.controllerGrid) { Prefs.controllerGrid = it }
                 }
-                Card("Picture") {
-                    SwitchRow("Smooth picture", "Softens the pixels instead of keeping them sharp.", Prefs.smoothPicture) { Prefs.smoothPicture = it }
+                Card("Picture", "The defaults for every game. A game can have its own, on its page or in the pause menu.") {
+                    PickRow("Screen effect, handhelds", effectOptions(), Prefs.handheldEffect, "Game Boy, Game Boy Advance, DS, Game Gear and the like") { Prefs.handheldEffect = it }
+                    PickRow("Screen effect, TV consoles", effectOptions(), Prefs.televisionEffect, "NES, Super NES, Genesis, Atari and the like") { Prefs.televisionEffect = it }
+                    PickRow("Picture with touch buttons", touchPictureOptions(), Prefs.touchPicture, "Only while the touch buttons show. Not for DS games.") { Prefs.touchPicture = it }
+                    SwitchRow("Smooth picture", "Softens the pixels instead of keeping them sharp. Not used with a screen effect.", Prefs.smoothPicture) { Prefs.smoothPicture = it }
+                }
+                Card("While playing") {
+                    SwitchRow("Show the time", "Small and faint, in the top corner.", Prefs.showClock) { Prefs.showClock = it }
+                    SwitchRow("Show the frame rate", "How many frames the game makes each second.", Prefs.showRate) { Prefs.showRate = it }
                 }
             }
-            SettingsPart.Playing -> Card("Playing") {
-                SwitchRow("Continue where you left off", "Play returns to the moment you stopped. “Start again” is on the game's page.", Prefs.resumeGames) { Prefs.resumeGames = it }
+            SettingsPart.Playing -> {
+                Card("Playing") {
+                    SwitchRow("Continue where you left off", "Play returns to the moment you stopped. “Start again” is on the game's page.", Prefs.resumeGames) { Prefs.resumeGames = it }
+                    PickRow("Game language", languageOptions(), Prefs.language, "For consoles that had a language setting: DS, Neo Geo Pocket, WonderSwan") { Prefs.language = it }
+                }
+                Card("Response", "Run-ahead plays a frame or two ahead out of sight to hide a game's own lag. It takes more power, works on the lighter consoles, " +
+                    "and steps back by itself when a game can't keep up. A shorter sound delay answers sooner; a longer one stops crackling.") {
+                    PickRow("Run-ahead", aheadOptions(), Prefs.runAhead) { Prefs.runAhead = it }
+                    PickRow("Sound delay", latencyOptions(), Prefs.latency) { Prefs.latency = it }
+                }
             }
             SettingsPart.Library -> {
                 Card("Games", "The games stay where they are. Kestrel Lab can only read the folders you choose, and never changes them.") {
@@ -168,10 +183,17 @@ fun SettingsScreen() {
                     SwitchRow("Find box art online", "Covers for games without one, and wide art for Cinema.", Prefs.onlineCovers) { Prefs.onlineCovers = it }
                 }
             }
-            SettingsPart.Controls -> Card("Touch buttons", "A controller needs no setting up: connect it and play.") {
+            SettingsPart.Controls -> {
+                Card("Controllers", "A controller needs no setting up: connect it and play.") {
+                    LinkRow("Controller buttons", "Give them other jobs, for a console or one game") { App.open(Page.Mapping()) }
+                    SwitchRow("Rumble", "Shakes the controller when the game does, or taps this device gently without one.", Prefs.rumble) { Prefs.rumble = it }
+                    if (Prefs.rumble) SliderRow("Rumble strength", "${(Prefs.rumbleStrength * 100).toInt()}%", Prefs.rumbleStrength, 0.1f..1f) { Prefs.rumbleStrength = it }
+                }
+                Card("Touch buttons") {
                 SliderRow("How clearly they show", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
                 SliderRow("Size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }
                 SwitchRow("Vibration", "A small tap for each button.", Prefs.vibration) { Prefs.vibration = it }
+                }
             }
             SettingsPart.Data -> Card("Your iPhone", "Both devices have to be on the same Wi-Fi. Nothing goes through the internet.") {
                 LinkRow("Share with iPhone", if (Share.on) "On: games and saves go both ways" else "Send games and saves between this device and Kestrel Lab on an iPhone") { App.open(Page.Wifi) }
@@ -314,7 +336,7 @@ fun Licences() {
                 "The iPhone app it follows is based on Texel by hernan0078 (github.com/hernan0078/Texel), also GPL-3.0.\n\n" +
                 "The consoles are played by Mesen (NES) and Mesen-S (Super NES) by Sour, mGBA (Game Boy, Game Boy Color, Game Boy Advance) by Vicki Pfau, " +
                 "and ClownMDEmu (Genesis) by Clownacy; and by Stella (Atari 2600), a5200 (Atari 5200), ProSystem (Atari 7800), Handy (Atari Lynx), Virtual Jaguar (Atari Jaguar), Gearsystem (Master System, Game Gear, SG-1000), Gearcoleco (ColecoVision), Beetle PCE Fast (PC Engine), Beetle SuperGrafx (SuperGrafx), Beetle VB (Virtual Boy), Beetle NeoPop (Neo Geo Pocket), Beetle WonderSwan (WonderSwan), Geolith (Neo Geo), melonDS (Nintendo DS), PokeMini (Pokémon Mini), FreeIntv (Intellivision), vecx (Vectrex), gw-libretro (Game & Watch), O2EM (Odyssey² and Videopac), FreeChaF (Channel F), Potator (Supervision), SameDuck (Mega Duck), JollyCV (CreatiVision, My Vision), EmuSCV (Super Cassette Vision), VeMUlator (VMU), Uzem (Uzebox), fake-08 (PICO-8), TIC-80 (TIC-80), WASM-4 (WASM-4), LowRes NX (LowRes NX), Arduous (Arduboy), JAXE (CHIP-8), MicroW8 (MicroW8), GameTank (GameTank). The Vectrex system ROM comes with vecx, as its owners allow. Each is built from its published source at a fixed version. Box art comes from the " +
-                "libretro-thumbnails community. The text is set in Nunito.\n\nNone of them endorse this app. Console names belong to their owners.",
+                "libretro-thumbnails community. The screen effects are Greg Hogan's zfast LCD and CRT shaders and Timothy Lottes's public domain CRT shader, from the libretro shader collections, as adapted by Texel. The text is set in Nunito.\n\nNone of them endorse this app. Console names belong to their owners.",
                 14f, weight = 500, modifier = Modifier.padding(vertical = 8.dp))
         }
         Card("Licence texts") {

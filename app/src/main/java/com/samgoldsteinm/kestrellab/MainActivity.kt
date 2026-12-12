@@ -45,10 +45,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.Session
+import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.ui.ConsoleGrid
 import com.samgoldsteinm.kestrellab.ui.GamePage
+import com.samgoldsteinm.kestrellab.ui.GameSettingsScreen
+import com.samgoldsteinm.kestrellab.ui.MappingScreen
 import com.samgoldsteinm.kestrellab.ui.GridState
 import com.samgoldsteinm.kestrellab.ui.Home
 import com.samgoldsteinm.kestrellab.ui.HomeDesign
@@ -167,6 +170,8 @@ private fun Root() {
                         Page.HomeDesign -> HomeDesign()
                         Page.Icons -> IconsScreen()
                         Page.Licences -> Licences()
+                        is Page.GameSettings -> GameSettingsScreen(page.id)
+                        is Page.Mapping -> MappingScreen(page.system?.let(GameSystem::of), page.mapping)
                         Page.SystemFiles -> SystemFilesScreen()
                         Page.Wifi -> WifiScreen()
                         is Page.WifiGet -> WifiGetScreen(page.system)

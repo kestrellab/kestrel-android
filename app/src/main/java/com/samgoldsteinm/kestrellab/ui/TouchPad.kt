@@ -129,6 +129,15 @@ private fun faces(system: GameSystem): Faces = when (system) {
     else -> Faces(twoKeys)
 }
 
+/** The console's own buttons, with the names printed on them: what a controller's buttons and held buttons can be. */
+fun consoleButtons(system: GameSystem): List<Pair<Int, String>> {
+    val faces = faces(system)
+    val switches = if (system != GameSystem.Atari2600) emptyList() else listOf(Pad.L to "Left difficulty A", Pad.L2 to "Left difficulty B",
+        Pad.R to "Right difficulty A", Pad.R2 to "Right difficulty B", Pad.L3 to "Colour", Pad.R3 to "Black and white")
+    return (faces.main + listOfNotNull(faces.left, faces.right) + faces.extra + switches +
+        listOfNotNull(faces.select?.let { Pad.SELECT to it }, faces.start?.let { Pad.START to it })).distinctBy { it.first }
+}
+
 /**
  * `top` is where the buttons' part of the screen begins: the whole height sideways, the part under the picture upright.
  * Sideways the buttons sit where thumbs rest, a little under the middle, at the same distance from the edges on a phone
@@ -256,7 +265,7 @@ fun TouchPad(layout: TouchLayout?) {
         }
         val lettering = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 0.5f * px), 2f * px)
         for (key in layout.keys) {
-            val on = held and key.button != 0
+            val on = (held or Pads.latched) and key.button != 0
             val half = if (key.pill) key.r * 1.9f else key.r
             val corner = Offset(key.x - half, key.y - key.r)
             val size = Size(half * 2, key.r * 2)

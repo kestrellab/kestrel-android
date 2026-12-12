@@ -7,7 +7,14 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import com.samgoldsteinm.kestrellab.emulation.GameLanguage
+import com.samgoldsteinm.kestrellab.emulation.GameSettings
+import com.samgoldsteinm.kestrellab.emulation.Mappings
+import com.samgoldsteinm.kestrellab.emulation.RunAhead
+import com.samgoldsteinm.kestrellab.emulation.ScreenEffect
 import com.samgoldsteinm.kestrellab.emulation.Session
+import com.samgoldsteinm.kestrellab.emulation.SoundLatency
+import com.samgoldsteinm.kestrellab.emulation.TouchPicture
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
@@ -28,7 +35,7 @@ class KestrelApp : Application() {
         super.onCreate()
         context = this
         // Made here, before any screen: Compose state first made inside a screen can't be read elsewhere until it's done.
-        listOf(App, Prefs, Library, Art, Session, SystemFiles, Share).hashCode()
+        listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share).hashCode()
     }
 
     companion object {
@@ -60,6 +67,9 @@ sealed interface Page {
     data class GameDetails(val id: String) : Page
     data object Settings : Page
     data object HomeDesign : Page
+    data class GameSettings(val id: String) : Page
+    /** The consoles, one console's mappings, or one mapping. */
+    data class Mapping(val system: String? = null, val mapping: String? = null) : Page
     data object Icons : Page
     data object Licences : Page
     data object SystemFiles : Page
@@ -92,6 +102,10 @@ object Prefs {
         { store.getString(key, null).let { saved -> enumValues<E>().firstOrNull { it.name == saved } } ?: default },
         { value -> store.edit { putString(key, value.name) } })
 
+    private inline fun <reified E : Enum<E>> maybe(key: String) = Setting<E?>(
+        { store.getString(key, null).let { saved -> enumValues<E>().firstOrNull { it.name == saved } } },
+        { value -> store.edit { putString(key, value?.name) } })
+
     var palette by choice("appearance.palette", Palette.Neon)
     var tiles by choice("home.tileStyle", TileStyle.Plain)
     var deck by choice("home.landscapeStyle", DeckStyle.Spotlight)
@@ -102,6 +116,17 @@ object Prefs {
     var onlineCovers by flag("covers.online", true)
 
     var smoothPicture by flag("picture.smooth", false)
+    var handheldEffect by choice("screenEffect.handheld", ScreenEffect.None)
+    var televisionEffect by choice("screenEffect.tv", ScreenEffect.None)
+    var touchPicture by choice("touchPicture.default", TouchPicture.Fit)
+    var showClock by flag("play.clock", false)
+    var showRate by flag("play.frameRate", false)
+    var latency by choice("sound.latency", SoundLatency.Automatic)
+    var runAhead by choice("runAhead.frames", RunAhead.Off)
+    /** Null follows the device's own language. */
+    var language by maybe<GameLanguage>("gameLanguage")
+    var rumble by flag("controllerRumble", true)
+    var rumbleStrength by number("controllerRumble.strength", 1f)
     var padOpacity by number("touch.opacity", 0.75f)
     var padSize by number("touch.size", 1f)
     var vibration by flag("touch.vibration", true)
