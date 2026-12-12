@@ -814,7 +814,7 @@ object SelfTest {
         App.reading = null; delay(700)
         App.open(Page.Manual(first.id)); shot("42-manual-page"); App.back(); delay(700)
         App.open(Page.Manuals); shot("42-manuals"); App.back()
-        if (!ScreenScraper.ready) return say("ScreenScraper was not asked: this build has no login")
+        if (!ScreenScraper.ready) { say("ScreenScraper was not asked: this build has no login"); return }
         val found = runCatching { ScreenScraper.look(known) }
         // What it said, never the address it was asked at.
         val trouble = found.getOrNull()?.failure?.trouble ?: (found.exceptionOrNull() as? ScreenScraper.Failure)?.trouble

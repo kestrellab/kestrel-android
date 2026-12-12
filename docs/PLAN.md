@@ -48,7 +48,7 @@ and how far the work is. It is kept up to date with each build.
 | RetroAchievements | To do: rcheevos at the iPhone's revision |
 | Picture in Picture, playing on a TV | Android's own picture-in-picture and second display: to do |
 | Game translation | To do: needs an on-device text reader with a free licence |
-| Online play by room code | Written: `netplay/` (the iPhone session's), `emulation/OnlinePlay.kt`, `ui/Online.kt`; docs/netplay.md is the design. Not yet tried between real devices |
+| Online play by room code | Written: `netplay/` (the iPhone session's), `emulation/OnlinePlay.kt`, `ui/Online.kt`; docs/netplay.md is the design. The owner has played Super Mario Bros. online with it; other games and consoles are not yet tried on real devices |
 | Covers from SteamGridDB, and a search by name | Written: after the box art collection. Needs the STEAMGRIDDB_KEY secret |
 | Game manuals, with a search online | Written: the player's own PDF, CBZ or pictures, and ScreenScraper, with the SCREENSCRAPER_DEV_ID and SCREENSCRAPER_DEV_PASSWORD secrets and, if they like, the player's own login |
 | DS and Wii online through community servers | To do |
