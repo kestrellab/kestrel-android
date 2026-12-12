@@ -90,8 +90,8 @@ fun WifiScreen() {
                 LinkRow("Choose what to send to your iPhone", if (count + files == 0) "None yet" else amount(count, files)) { App.open(Page.WifiSend()) }
             }
             val space by produceState(0L, Share.status, Share.offers) { value = withContext(Dispatchers.IO) { Share.space() } }
-            Card("Space", "What your iPhone sent that isn't in your library, and saves on their way. Nothing in your library is kept twice, apart from big games inside a zip that you send.") {
-                LinkRow("Delete the shared copies", Formatter.formatShortFileSize(context, space)) { emptying = true }
+            Card("Files waiting to be added or sent", "What your iPhone sent that you haven't added yet, and what is on its way to it. Clearing them doesn't touch your library, your saves or your iPhone.") {
+                LinkRow("Clear the waiting files", Formatter.formatShortFileSize(context, space)) { emptying = true }
             }
         }
     }
@@ -104,7 +104,7 @@ fun WifiScreen() {
     forgetting?.let { phone ->
         Ask("Forget ${phone.name}?", "It can't connect until it is paired again. Games and saves already on this device stay.", "Forget", { forgetting = null }) { Share.forget(phone) }
     }
-    if (emptying) Ask("Delete the shared copies?", "Your games and saves stay on both devices. Your iPhone has to be disconnected in its Cloud Sync settings and paired again.", "Delete",
+    if (emptying) Ask("Clear the waiting files?", "Your library and saves stay on both devices. Games your iPhone sent that you haven't added yet are deleted from this one, and have to be sent again. Your iPhone has to be disconnected in its Cloud Sync settings and paired again.", "Clear",
         { emptying = false }) { Share.empty() }
 }
 

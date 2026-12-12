@@ -350,7 +350,7 @@ object Share {
                 picked = emptySet()
                 conflicts = emptyList()
             }
-            App.notice = "The shared copies are gone. Your games and saves are still here."
+            App.notice = "The waiting files are cleared. Your library and saves are still here."
         }
     }
 
