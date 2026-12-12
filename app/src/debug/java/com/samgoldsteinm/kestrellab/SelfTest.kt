@@ -811,10 +811,10 @@ object SelfTest {
             }.getOrDefault("")
         }
         check("a phone gets the controller page", "200 OK" in page && "</html>" in page, page.length)
-        val wrong = TestPhone(if (PhonePads.code == "000000") "111111" else "000000")
+        val wrong = TestPad(if (PhonePads.code == "000000") "111111" else "000000")
         check("a wrong code is refused", wait(10) { wrong.said.any { "denied" in it } }, wrong.said.toList())
         wrong.close()
-        val phone = TestPhone(PhonePads.code)
+        val phone = TestPad(PhonePads.code)
         check("a phone joins as player 1", wait(10) { phone.said.any { "welcome" in it && "\"player\":1" in it } }, phone.said.toList())
         phone.held = 1 shl 6; delay(500); phone.held = 0
         check("its Start button opens the quick menu", wait(5) { App.quickMenu })
@@ -838,7 +838,7 @@ object SelfTest {
         check("the door closes", wait(5) { !PhonePads.running })
     }
 
-    private class TestPhone(code: String) {
+    private class TestPad(code: String) {
         val said = java.util.concurrent.CopyOnWriteArrayList<String>()
         @Volatile var held = 0
         @Volatile var silent = false
