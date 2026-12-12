@@ -164,7 +164,7 @@ object SelfTest {
             shot("02-home-${deck.name}")
         }
         // The row as a wheel: a gentle swipe, then a fast one, then back.
-        for (deck in listOf(DeckStyle.Spotlight, DeckStyle.Stacks)) {
+        for (deck in listOf(DeckStyle.Spotlight, DeckStyle.Stacks, DeckStyle.Spines)) {
             Prefs.deck = deck; delay(2500)
             flick(-0.15f, 14); shot("02-wheel-${deck.name}-gentle")
             flick(-0.5f, 8); shot("02-wheel-${deck.name}-fast")

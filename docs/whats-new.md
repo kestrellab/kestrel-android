@@ -1,6 +1,7 @@
 - The row of games turns like a wheel: a gentle swipe moves one game, a fast one spins past several, and a touch stops it.
 - The colours behind it blend smoothly from game to game, and from console to console.
 - Book stacks: "Up next" sits lower, and the words no longer run into the covers.
+- Spines: the other games stay where they are while one closes and the next opens.
 - Find covers: search online under any name, see what there is and pick one. It shows when it is looking.
 - A game keeps the cover it has until another is found.
 - SteamGridDB is asked for a cover when the box art collection has none.

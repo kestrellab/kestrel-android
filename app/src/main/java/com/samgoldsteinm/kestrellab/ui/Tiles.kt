@@ -191,12 +191,12 @@ fun GameTile(game: Game, style: TileStyle, aspect: Float, mixed: Boolean, showsN
     }
 }
 
-/** A card on the "Jump back in" deck: the art, a lit edge, and a dark layer for cards further back. */
+/** A card on the "Jump back in" deck: the art, a lit edge, and a dark layer for cards further back. `inside` lays out the art alone. */
 @Composable
-fun DeckArt(game: Game, radius: Dp, modifier: Modifier = Modifier, pixels: Int = 900, dim: () -> Float = { 0f }) {
+fun DeckArt(game: Game, radius: Dp, modifier: Modifier = Modifier, pixels: Int = 900, inside: Modifier = Modifier, dim: () -> Float = { 0f }) {
     GameArt(game, modifier.clip(RoundedCornerShape(radius)).border(1.dp, edge(0.38f, 0.06f), RoundedCornerShape(radius)).drawWithContent {
         drawContent()
         val dark = dim()
         if (dark > 0f) drawRect(Color.Black, alpha = dark.coerceAtMost(1f))
-    }, pixels = pixels, star = false)
+    }.then(inside), pixels = pixels, star = false)
 }

@@ -24,6 +24,28 @@ class WheelTest {
         assertEquals("its beginning", 0, landing(1f, 0.6f, -14f, 10))
     }
 
+    /** Opening the next book must leave the books either side of the two where they are, when all of them fit. */
+    @Test fun booksStandStill() {
+        val before = shelf(7, 2f, 44f, 8f, 520f, 900f)
+        for (step in 0..20) {
+            val now = shelf(7, 2f + step / 20f, 44f, 8f, 520f, 900f)
+            for (i in listOf(0, 1, 2, 4, 5, 6)) assertEquals("book $i at $step", before[i].first, now[i].first, 0.01f)
+        }
+        assertEquals("the last one's right edge", 520f + 6 * 52f, before.last().let { it.first + it.second }, 0.01f)
+    }
+
+    @Test fun aLongShelfSlidesOneWayAndShowsTheOpenBook() {
+        var last = shelf(10, 0f, 44f, 8f, 448f, 760f)
+        for (step in 1..180) {
+            val at = step / 20f
+            val now = shelf(10, at, 44f, 8f, 448f, 760f)
+            val still = now.indices.filter { kotlin.math.abs(it - at) > 1.1f }
+            for (i in still) assertTrue("book $i at $at", now[i].first <= last[i].first + 0.01f && last[i].first - now[i].first < 1f)
+            if (step % 20 == 0) now[step / 20].let { (x, width) -> assertTrue("open at $at: $x", x >= -0.01f && x + width <= 760.01f) }
+            last = now
+        }
+    }
+
     /** What each picture adds to the background once all are drawn. */
     private fun seen(alphas: List<Float>) = alphas.indices.map { i -> alphas[i] * alphas.drop(i + 1).fold(1f) { left, a -> left * (1 - a) } }
 
