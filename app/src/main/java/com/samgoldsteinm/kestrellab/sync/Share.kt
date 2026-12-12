@@ -38,11 +38,22 @@ data class Phone(val id: String, val name: String, val key: String)
 /** A save changed on two devices without either knowing of the other: the player says which to keep. */
 class Conflict(val game: String, val title: String, val versions: List<Revision>)
 
-/** A game another device has put in the folder. */
-class Offer(val key: String, val game: SharedGame) {
-    val system = GameSystem.of(game.system)
-    /** One file, for a console this version plays. */
-    val playable get() = system != null && game.files.size == 1
+/** A game another device has put in the folder, or one of the player's system files from it. */
+class Offer(val key: String, val system: String, val title: String, val files: Map<String, Blob>, val game: SharedGame?, val here: Boolean) {
+    val size = files.values.sumOf { it.size }
+    val console = GameSystem.of(system)
+    /** One file, for a console this version plays. Any other game is kept until a version can. */
+    val playable get() = game != null && console != null && files.size == 1
+}
+
+/** A game brought here before this version can play it. */
+@Serializable
+data class Kept(val key: String, val system: String, val title: String, val launch: String, val folder: String, val files: Int)
+
+/** One of the player's system files on this device, or a set of them that only works whole. */
+class Held(val id: String, val paths: List<String>, val size: Long) {
+    val system = Consoles.of(id)
+    val title = Consoles.title(id)
 }
 
 /**
@@ -61,10 +72,11 @@ object Share {
         val id: String = UUID.randomUUID().toString().uppercase(),
         val phones: List<Phone> = emptyList(),
         val sending: Set<String> = emptySet(),
-        /** The player's BIOS and system files go both ways too. */
-        val system: Boolean = true,
-        /** System files the player took out here: the iPhone's copy doesn't bring them back. */
-        val refused: Set<String> = emptySet(),
+        /** System files chosen to be sent. */
+        val sendingFiles: Set<String> = emptySet(),
+        /** System files from another device that this version doesn't know. */
+        val files: Set<String> = emptySet(),
+        val kept: List<Kept> = emptyList(),
         val prints: Map<String, Print> = emptyMap(),
         /** The version of each game's save this device last had in place. */
         val seen: Map<String, JsonObject> = emptyMap(),
@@ -88,16 +100,47 @@ object Share {
     val on get() = memory.on
     val phones get() = memory.phones
     val sending get() = memory.sending
-    val system get() = memory.system
-    /** The iPhone has system files for consoles this version doesn't play yet. */
-    var waiting by mutableStateOf(false)
+    val sendingFiles get() = memory.sendingFiles
+    val kept get() = memory.kept
+    /** What the player has marked to bring here. It stays marked from one console's page to the next. */
+    var picked by mutableStateOf<Set<String>>(emptySet())
         private set
     /** What this device has room for. */
     fun room(): Long = storage.usableSpace
 
-    fun shareSystem(on: Boolean) { remember { it.copy(system = on) }; sync() }
-    fun systemFileAdded(name: String) { if (name in memory.refused) remember { it.copy(refused = it.refused - name) }; sync() }
-    fun systemFileRemoved(name: String) { remember { it.copy(refused = it.refused + name) }; sync() }
+    fun pick(offers: Collection<Offer>, on: Boolean) {
+        val keys = offers.filter { !it.here }.map { it.key }.toSet()
+        picked = if (on) picked + keys else picked - keys
+    }
+
+    /** The player's system files on this device. */
+    fun held(): List<Held> = (SystemFiles.all.map { it.name }.filter(SystemFiles::has) + memory.files.filter { File(SystemFiles.folder, it).isFile }).distinct()
+        .groupBy(Consoles::group).map { (id, paths) -> Held(id, paths, paths.sumOf { File(SystemFiles.folder, it).length() }) }.sortedBy { it.title.lowercase() }
+
+    fun sendFiles(ids: Collection<String>, on: Boolean) {
+        remember { it.copy(sendingFiles = if (on) it.sendingFiles + ids else it.sendingFiles - ids.toSet()) }
+        sync()
+    }
+
+    /** Whether something brought here is deleted here: the rest is in the library or under System files. */
+    fun extra(key: String) = memory.kept.any { it.key == key } || memory.files.any { FILE + Consoles.group(it) == key }
+
+    fun discard(key: String) {
+        KestrelApp.scope.launch {
+            one.withLock {
+                withContext(Dispatchers.IO) {
+                    memory.kept.firstOrNull { it.key == key }?.let { Layout.inside(received, it.folder)?.deleteRecursively() }
+                    memory.files.filter { FILE + Consoles.group(it) == key }.forEach { Layout.inside(SystemFiles.folder, it)?.delete() }
+                    // The firmware's empty folders would pass for firmware.
+                    if (key == FILE + Consoles.FIRMWARE) File(SystemFiles.folder, Consoles.FIRMWARE).deleteRecursively()
+                }
+                remember { memory -> memory.copy(kept = memory.kept.filter { it.key != key }, files = memory.files.filter { FILE + Consoles.group(it) != key }.toSet(),
+                    sendingFiles = memory.sendingFiles.filter { FILE + it != key }.toSet()) }
+            }
+            sync()
+        }
+    }
+
     var code by mutableStateOf<String?>(null)
         private set
     private var codeUntil = 0L
@@ -210,8 +253,9 @@ object Share {
         KestrelApp.scope.launch {
             one.withLock {
                 withContext(Dispatchers.IO) { root.deleteRecursively(); root.mkdirs() }
-                remember { Memory(on = it.on, prints = it.prints, system = it.system, refused = it.refused) }
+                remember { Memory(on = it.on, prints = it.prints, files = it.files, kept = it.kept) }
                 offers = emptyList()
+                picked = emptySet()
                 conflicts = emptyList()
             }
             App.notice = "The shared copies are gone. Your games and saves are still here."
@@ -259,6 +303,7 @@ object Share {
             if (choice == null && one.isLocked) { again = true; return@launch }
             one.withLock {
                 var picked = choice
+                adopt()
                 do {
                     again = false
                     problem = try {
@@ -281,11 +326,19 @@ object Share {
         val files = root.walkTopDown().onEnter { it == root || !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }
             .map { it.relativeTo(root).path }.toMutableSet()
 
+        private val byHash = HashMap<String, MutableSet<String>>()
+        init { files.forEach(::note) }
+
+        private fun note(path: String) {
+            val whole = base(path)
+            Layout.hashIn(whole.substringAfterLast('/'))?.let { byHash.getOrPut(it) { sortedSetOf() } += whole }
+        }
+
         private fun base(path: String) = path.replace(Regex("""\.part-\d+$"""), "")
 
         /** A file by what is in it, once all its pieces are there. */
-        fun find(blob: Blob): List<File>? = files.filter { blob.hash in it && Layout.hashIn(base(it).substringAfterLast('/')) == blob.hash }.map(::base).distinct().sorted()
-            .map { path -> pieces(path, blob) }.firstOrNull { pieces -> pieces.all { it in files } }?.map { File(root, it) }
+        fun find(blob: Blob): List<File>? = byHash[blob.hash]?.map { path -> pieces(path, blob) }
+            ?.firstOrNull { pieces -> pieces.all { it in files } }?.map { File(root, it) }
 
         fun pieces(path: String, blob: Blob) = if (blob.parts == 1) listOf(path) else List(blob.parts) { "$path.part-$it" }
 
@@ -318,6 +371,7 @@ object Share {
                     val target = File(root, name).also { it.parentFile?.mkdirs() }
                     if (!staged[index].renameTo(target)) throw IOException("can't write $name")
                     files += name
+                    note(name)
                 }
             } finally {
                 staged.forEach { it.delete() }
@@ -346,6 +400,14 @@ object Share {
         val blob = fingerprint(Library.stream(game))
         remember { it.copy(prints = it.prints + (game.id to Print(game.size, blob.hash))) }
         return blob
+    }
+
+    /** System files are only read through again when they change. */
+    private val systemPrints = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Blob>>()
+    private fun systemPrint(file: File): Blob {
+        val date = file.lastModified()
+        systemPrints[file.path]?.let { (then, blob) -> if (then == date && blob.size == file.length()) return blob }
+        return fingerprint(file.inputStream()).also { systemPrints[file.path] = date to it }
     }
 
     private fun save(game: Game) = File(KestrelApp.context.filesDir, "Saves/${game.id}.sav")
@@ -415,18 +477,19 @@ object Share {
             game.files.values.forEach { blob -> folder.find(blob)?.forEach { it.delete() } }
         }
 
-        // The player's own system files.
+        // The player's own system files, the ones chosen to be sent.
         val listed = own.system.toMap()
         own.system.clear()
-        if (memory.system) for (file in SystemFiles.all.filter { SystemFiles.has(it.name) }) {
-            val local = File(SystemFiles.folder, file.name)
+        if (memory.sendingFiles.isNotEmpty()) for (path in held().filter { it.id in memory.sendingFiles }.flatMap { it.paths }) {
+            val local = File(SystemFiles.folder, path)
             try {
-                val blob = fingerprint(local.inputStream())
-                if (folder.find(blob) == null) folder.put(Layout.system(file.name, blob.hash), blob) { local.inputStream() }
-                own.system[file.name] = blob
+                val blob = systemPrint(local)
+                if (folder.find(blob) == null) folder.put(Layout.system(path, blob.hash), blob) { local.inputStream() }
+                own.system[path] = blob
             } catch (error: SyncProblem) {
                 note = error.message
-                listed[file.name]?.let { own.system[file.name] = it }
+                systemPrints.remove(local.path)
+                listed[path]?.let { own.system[path] = it }
             }
         }
 
@@ -487,26 +550,6 @@ object Share {
             File(root, "Devices").listFiles { it -> it.name.endsWith("[$me]") && it.name != target.parentFile?.name }?.forEach { it.deleteRecursively() }
         }
 
-        // System files this device doesn't have. One that is here already is never replaced.
-        var arrived = 0
-        var later = false
-        if (memory.system) for ((name, blob) in others.sortedBy { it.writer }.flatMap { it.system.entries }) {
-            val file = if ('/' in name) null else SystemFiles.named(name)
-            if (file == null) { later = true; continue }
-            if (SystemFiles.has(file.name) || file.name in memory.refused || folder.find(blob) == null) continue
-            try {
-                folder.fetch(blob, File(SystemFiles.folder, file.name))
-                arrived++
-            } catch (error: SyncProblem) {
-                note = error.message
-            }
-        }
-        waiting = later
-        if (arrived > 0) {
-            SystemFiles.arrived()
-            App.notice = "$arrived system ${if (arrived == 1) "file" else "files"} added from your iPhone."
-        }
-
         // What changed on the other devices.
         val open = mutableListOf<Conflict>()
         for ((key, game) in here) {
@@ -560,44 +603,119 @@ object Share {
         listed.values.filter { it.hash !in used }
             .forEach { blob -> folder.files.filter { it.startsWith("BIOS/") && blob.hash in it }.forEach { File(root, it).delete() } }
 
-        offers = others.flatMap { it.games.entries }.distinctBy { it.key }.filter { it.key !in here }
-            .map { Offer(it.key, it.value) }.filter { offer -> offer.game.files.values.all { folder.find(it) != null } }.sortedBy { it.game.title.lowercase() }
+        val kept = memory.kept.map { it.key }.toSet()
+        val theirs = others.flatMap { it.games.entries }.distinctBy { it.key }
+            .map { (key, game) -> Offer(key, game.system, game.title, game.files, game, key in here || key in kept) }
+        // A set of files is taken from one device whole: two versions of it would not work together.
+        val files = others.sortedBy { it.writer }.flatMap { it.system.entries.groupBy { entry -> Consoles.group(entry.key) }.entries }.distinctBy { it.key }
+            .map { (id, all) -> Offer(FILE + id, Consoles.of(id), Consoles.title(id), all.associate { it.key to it.value }, null, placed(id)) }
+        offers = (files + theirs).filter { it.files.isNotEmpty() && (it.here || it.files.values.all { blob -> folder.find(blob) != null }) }.sortedBy { it.title.lowercase() }
+        picked = picked.intersect(offers.filter { !it.here }.map { it.key }.toSet())
         conflicts = open
         note?.let { throw SyncProblem(it) }
     }
 
-    /** Puts received games in the library, as copies of this app's own. */
+    /** Where a system file from another device goes here: under the name this device knows it by. */
+    private fun place(path: String): File? {
+        val name = if ('/' in path) path else SystemFiles.named(path)?.name ?: path
+        return Layout.inside(SystemFiles.folder, name)
+    }
+
+    private fun placed(id: String) = if (id == Consoles.FIRMWARE) File(SystemFiles.folder, id).list()?.isNotEmpty() == true else place(id)?.exists() == true
+
+    /** Brings what the player chose to this device. Nothing already here is replaced. */
     fun receive(wanted: List<Offer>) {
         KestrelApp.scope.launch {
+            val failed = mutableListOf<String>()
+            val done = mutableListOf<String>()
             one.withLock {
-                problem = try {
-                    val folder = withContext(Dispatchers.IO) { Folder(root) }
-                    wanted.filter { it.playable }.forEachIndexed { index, offer ->
-                        say("Adding ${offer.game.title}" + if (wanted.size > 1) " (${index + 1} of ${wanted.size})" else "")
-                        val blob = offer.game.files.values.first()
-                        val target = withContext(Dispatchers.IO) {
-                            val plain = File(received, Layout.received(offer.game))
-                            // Two different games can have the same file name.
-                            val file = if (plain.exists() && fingerprint(plain.inputStream()) != blob) File(plain.parentFile, "${blob.hash.take(8)} ${plain.name}") else plain
-                            if (!file.exists()) folder.fetch(blob, file)
-                            file
-                        }
-                        Library.addReceived(target, offer.game.launch.substringAfterLast('/'), offer.game.title, offer.system!!)
+                val folder = withContext(Dispatchers.IO) { Folder(root) }
+                wanted.filter { !it.here }.forEachIndexed { index, offer ->
+                    say("Adding ${offer.title}" + if (wanted.size > 1) " (${index + 1} of ${wanted.size})" else "")
+                    try {
+                        if (offer.game == null) withContext(Dispatchers.IO) { install(folder, offer) }
+                        else if (offer.playable) addGame(folder, offer, offer.game)
+                        else withContext(Dispatchers.IO) { keep(folder, offer, offer.game) }
+                        picked = picked - offer.key
+                        done += offer.title
+                    } catch (error: SyncProblem) {
+                        failed += "${offer.title}: ${error.message}"
+                    } catch (error: Exception) {
+                        Log.w(TAG, "receive", error)
+                        failed += "${offer.title} couldn't be added. Sync again from the iPhone, then try once more."
                     }
-                    null
-                } catch (error: SyncProblem) {
-                    error.message
-                } catch (error: Exception) {
-                    Log.w(TAG, "receive", error)
-                    "That game couldn't be added. Sync again from the iPhone, then try once more."
                 }
                 say(null)
+                SystemFiles.arrived()
+            }
+            // What failed stays marked.
+            when {
+                failed.size == 1 -> App.notice = failed.first()
+                failed.isNotEmpty() -> App.notice = "${failed.size} couldn't be added and are still marked. ${failed.first()}"
+                done.size == 1 -> App.notice = "${done.first()} added."
+                done.isNotEmpty() -> App.notice = "${done.size} added."
             }
             // Their saves come with them.
             sync()
         }
     }
 
+    private suspend fun addGame(folder: Folder, offer: Offer, game: SharedGame) {
+        val blob = offer.files.values.first()
+        val target = withContext(Dispatchers.IO) {
+            val plain = File(received, Layout.received(game))
+            // Two different games can have the same file name.
+            val file = if (plain.exists() && fingerprint(plain.inputStream()) != blob) File(plain.parentFile, "${blob.hash.take(8)} ${plain.name}") else plain
+            if (!file.exists()) folder.fetch(blob, file)
+            file
+        }
+        Library.addReceived(target, game.launch.substringAfterLast('/'), game.title, offer.console!!)
+    }
+
+    private fun damaged() = SyncProblem("The list from the iPhone has a file name that can't be used here.")
+
+    /** All of a set, or none of it: it is put together beside its place and then moved there. */
+    private fun whole(folder: Folder, files: Map<String, Blob>, target: File) {
+        if (files.values.sumOf { it.size } > room() - (200L shl 20)) throw SyncProblem("There isn't enough space on this device.")
+        val staging = File(target.path + ".part")
+        staging.deleteRecursively()
+        try {
+            files.forEach { (path, blob) -> folder.fetch(blob, Layout.inside(staging, path) ?: throw damaged()) }
+            target.parentFile?.mkdirs()
+            target.deleteRecursively()
+            if (!staging.renameTo(target)) throw IOException("can't write $target")
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    private fun install(folder: Folder, offer: Offer) {
+        val id = offer.key.removePrefix(FILE)
+        if (placed(id)) return
+        if (id == Consoles.FIRMWARE) whole(folder, offer.files.mapKeys { it.key.removePrefix("$id/") }, File(SystemFiles.folder, id))
+        else folder.fetch(offer.files.values.first(), place(id) ?: throw damaged())
+        val new = offer.files.keys.filter { '/' in it || SystemFiles.named(it) == null }
+        if (new.isNotEmpty()) remember { it.copy(files = it.files + new) }
+    }
+
+    private fun keep(folder: Folder, offer: Offer, game: SharedGame) {
+        val place = Layout.kept(game, offer.key)
+        whole(folder, offer.files, Layout.inside(received, place) ?: throw damaged())
+        remember { it.copy(kept = it.kept.filter { old -> old.key != offer.key } + Kept(offer.key, game.system, game.title, game.launch, place, offer.files.size)) }
+    }
+
+    /** Games kept for a later version join the library once this one plays their console. */
+    private fun adopt() {
+        val ready = memory.kept.filter { GameSystem.of(it.system) != null && it.files == 1 }
+        if (ready.isEmpty()) return
+        ready.forEach { game ->
+            val file = Layout.inside(received, "${game.folder}/${game.launch}")?.takeIf { it.isFile } ?: return@forEach
+            Library.addReceived(file, game.launch.substringAfterLast('/'), game.title, GameSystem.of(game.system)!!)
+        }
+        remember { it.copy(kept = it.kept - ready.toSet()) }
+    }
+
+    const val FILE = "file:"
     private const val TAG = "kestrel-wifi"
     private const val BATTERY = "battery"
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

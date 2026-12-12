@@ -64,7 +64,9 @@ sealed interface Page {
     data object Licences : Page
     data object SystemFiles : Page
     data object Wifi : Page
-    data object WifiGames : Page
+    /** What to bring from the iPhone, or to send to it: the list of consoles, or one of them. */
+    data class WifiGet(val system: String? = null) : Page
+    data class WifiSend(val system: String? = null) : Page
 }
 
 /** The player's settings. Each is Compose state, so a change shows at once everywhere. */

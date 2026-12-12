@@ -1,6 +1,5 @@
 package com.samgoldsteinm.kestrellab.sync
 
-import com.samgoldsteinm.kestrellab.library.GameSystem
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -166,7 +165,7 @@ object Layout {
         return text.substring(0, end)
     }
 
-    private fun console(system: String) = clean(GameSystem.of(system)?.label ?: system, "Other")
+    private fun console(system: String) = clean(Consoles.label(system), "Other")
 
     fun game(game: SharedGame, file: String, hash: String): String {
         val ending = file.substringAfterLast('.', "").let { if (it.length in 1..12) "." + clean(it, "bin") else "" }
@@ -180,11 +179,16 @@ object Layout {
 
     /** One of the player's BIOS or system files. */
     fun system(file: String, hash: String): String {
-        val ending = file.substringAfterLast('.', "").let { if (it.isEmpty()) "" else "." + clean(it, "bin") }
-        return "BIOS/${clean(file.substringBeforeLast('.'), "File")} [$hash]$ending"
+        val name = file.substringAfterLast('/')
+        val ending = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else "." + clean(it, "bin") }
+        val folders = file.split('/').dropLast(1).joinToString("") { clean(it, "File") + "/" }
+        return "BIOS/$folders${clean(name.substringBeforeLast('.'), "File")} [$hash]$ending"
     }
 
     fun catalog(device: String, id: String) = "Devices/${clean(device, "Device")} [$id]/catalog.json"
+
+    /** The folder of a game no version here plays yet, or of one made of several files. */
+    fun kept(game: SharedGame, key: String) = "${console(game.system)}/${clean(game.title, "Untitled")} [${key.take(8)}]"
 
     /** The place a received game is kept, named as it was on the other device. */
     fun received(game: SharedGame): String {

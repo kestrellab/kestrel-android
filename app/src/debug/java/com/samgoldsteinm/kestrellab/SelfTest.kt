@@ -142,23 +142,42 @@ object SelfTest {
         val program = KestrelApp.context.assets.open("selftest/selftest.gb").use { it.readBytes() } + ByteArray(512)
         val save = ByteArray(8192) { (it * 7).toByte() }
         withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, save, 1) }
-        check("the phone's game is offered", wait(20) { Share.offers.any { it.game.title == "Pocket Comet" && it.playable } }, Share.problem)
+        check("the phone's game is offered", wait(20) { Share.offers.any { it.title == "Pocket Comet" && it.playable } }, Share.problem)
         App.back(); App.open(Page.Wifi); shot("23-wifi-offers"); App.back()
-        Share.receive(Share.offers.filter { it.game.title == "Pocket Comet" })
+        Share.receive(Share.offers.filter { it.title == "Pocket Comet" })
         check("and added", wait(20) { Library.games.any { it.title == "Pocket Comet" } }, Share.problem)
         val game = Library.games.firstOrNull { it.title == "Pocket Comet" } ?: return
         val file = File(KestrelApp.context.filesDir, "Saves/${game.id}.sav")
         check("its save comes with it", wait(20) { file.exists() && file.readBytes().contentEquals(save) }, Share.problem)
 
+        // System files wait to be chosen. What is marked on one console's page stays marked on the next.
         val own = File(SystemFiles.folder, "o2rom.bin").readBytes()
-        check("a system file it lacks comes too", wait(20) { SystemFiles.has("bios.gg") } && File(SystemFiles.folder, "bios.gg").readBytes().contentEquals(TestPhone.systemFiles["bios.gg"]!!), Share.problem)
-        check("one for a console it doesn't play waits", Share.waiting && !File(SystemFiles.folder, "pcsx2").exists())
-        check("this device's system files reach the phone", TestPhone.systemFile("o2rom.bin")?.contentEquals(own) == true)
-        SystemFiles.remove(SystemFiles.named("bios.gg")!!)
-        Share.sync()
-        delay(5000)
-        check("one the player removed stays away", !SystemFiles.has("bios.gg"))
+        delay(3000)
+        check("no system file comes by itself", !SystemFiles.has("bios.gg") && !File(SystemFiles.folder, "pcsx2").exists())
+        App.open(Page.WifiGet()); shot("26-wifi-consoles")
+        for (console in listOf("gameGear", "ps2", "nintendoSwitch")) {
+            App.open(Page.WifiGet(console)); delay(500)
+            Share.pick(Share.offers.filter { it.system == console }, true)
+            if (console == "ps2") shot("27-wifi-console")
+            App.back(); delay(500)
+        }
+        shot("28-wifi-marked"); App.back()
+        check("marks last from console to console", Share.picked.size == 4, Share.picked)
+        check("a system file already here isn't offered again", Share.offers.any { it.title == "o2rom.bin" && it.here })
+        Share.receive(Share.offers.filter { it.key in Share.picked })
+        fun same(path: String) = File(SystemFiles.folder, path).let { it.isFile && it.readBytes().contentEquals(TestPhone.systemFiles.getValue(path)) }
+        check("marked system files come", wait(20) { Share.picked.isEmpty() && same("bios.gg") }, App.notice)
+        check("one for a console it doesn't play too", same("pcsx2/bios/ps2.bin"))
+        check("firmware comes whole", same("${TestPhone.FIRMWARE}/a.nca/00") && same("${TestPhone.FIRMWARE}/b.nca/00"))
+        check("a game of several files is kept", Share.kept.singleOrNull()?.let { File(Share.received, it.folder).list()?.size == 2 } == true)
         check("and one already here isn't replaced", File(SystemFiles.folder, "o2rom.bin").readBytes().contentEquals(own))
+        check("nothing is sent unasked", TestPhone.systemFile("o2rom.bin") == null)
+        Share.sendFiles(listOf("o2rom.bin"), true)
+        check("a system file chosen here reaches the phone", wait(20) { TestPhone.systemFile("o2rom.bin")?.contentEquals(own) == true }, Share.problem)
+        Share.kept.firstOrNull()?.let { game ->
+            Share.discard(game.key)
+            check("a kept game can be deleted", wait(10) { Share.kept.isEmpty() && !File(Share.received, game.folder).exists() })
+        }
 
         // Played here, then fetched by the phone.
         val later = ByteArray(8192) { (it * 5).toByte() }
@@ -176,7 +195,7 @@ object SelfTest {
         val nes = Library.games.first { it.fileName == "selftest.nes" }
         Share.send(listOf(nes), true)
         check("a game chosen here reaches the phone whole", wait(20) { TestPhone.has(nes.title, Library.read(nes)) }, Share.problem)
-        App.open(Page.WifiGames); shot("25-wifi-games"); App.back()
+        App.open(Page.WifiSend(nes.system.id)); shot("25-wifi-games"); App.back()
         // The phone's newest save is here, and then its list goes: the older one listed here must not come back.
         val newest = ByteArray(8192) { (it * 11).toByte() }
         withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, newest, 3, after = true) }

@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.samgoldsteinm.kestrellab.KestrelApp
-import com.samgoldsteinm.kestrellab.sync.Share
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -73,7 +72,7 @@ object SystemFiles {
         } ?: return false
         val part = File(folder, file.name + ".part")
         part.writeBytes(data)
-        return part.renameTo(File(folder, file.name)).also { changed++; Share.systemFileAdded(file.name) }
+        return part.renameTo(File(folder, file.name)).also { changed++ }
     }
 
     /** Adds what it can of the files the player picked, and says what happened. */
@@ -97,7 +96,6 @@ object SystemFiles {
 
     fun remove(file: SystemFile) {
         File(folder, file.name).delete()
-        Share.systemFileRemoved(file.name)
         changed++
     }
 }

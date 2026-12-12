@@ -3,19 +3,10 @@ package com.samgoldsteinm.kestrellab.ui
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -60,9 +50,6 @@ fun WifiScreen() {
     SettingsPage("Share with iPhone") {
         Card("Wi-Fi sharing", "Works while Kestrel Lab is open on this device. Both devices have to be on the same Wi-Fi; nothing goes through the internet.") {
             SwitchRow("Share with my iPhone", "Games you choose, and in-game saves both ways. Save states stay on each device.", Share.on) { if (it) warning = true else Share.turn(false) }
-            if (Share.on) SwitchRow("BIOS and system files", "Your own files, both ways. One that is already on a device is never replaced.", Share.system) { Share.shareSystem(it) }
-            if (Share.on && Share.system && Share.waiting) Txt("Your iPhone also has files for consoles this version doesn't play yet. They stay with the shared copies until it does.", 12f,
-                weight = 500, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 6.dp))
             if (Share.on) Share.status?.let {
                 Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), color = colours.v, strokeWidth = 2.dp)
@@ -76,26 +63,19 @@ fun WifiScreen() {
             if (Share.conflicts.isNotEmpty()) Card("Choose a save", "These were played on both devices without syncing in between. The one you don't choose is replaced on both.") {
                 Share.conflicts.forEach { Versions(it) }
             }
-            Card("From your iPhone", "A game you add is copied to this device. Its saves come with it.") {
-                val ready = Share.offers.filter { it.playable }
-                val rest = Share.offers.size - ready.size
-                if (Share.offers.isEmpty()) Txt("Nothing new. Games your iPhone syncs show up here.", 14f, weight = 500, colour = Wafer.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 8.dp))
-                if (ready.size > 1) LinkRow("Add all ${ready.size}", Formatter.formatShortFileSize(context, ready.sumOf { it.game.size })) { Share.receive(ready) }
-                ready.forEach { offer ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Txt(offer.game.title, 15f, weight = 600, lines = 2)
-                            Txt("${offer.system?.label} · ${Formatter.formatShortFileSize(context, offer.game.size)}", 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
-                        }
-                        Pill("Add") { Share.receive(listOf(offer)) }
-                    }
-                }
-                if (rest > 0) Txt("$rest more ${if (rest == 1) "is" else "are"} for consoles this version doesn't play yet.", 13f, weight = 500,
-                    colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
+            Card("From your iPhone", "Nothing is added until you choose it. A game's saves come with it.") {
+                val new = Share.offers.count { !it.here }
+                LinkRow("Choose games and system files", when {
+                    Share.picked.isNotEmpty() -> "${Share.picked.size} marked"
+                    Share.offers.isEmpty() -> "What your iPhone syncs shows up here"
+                    new == 0 -> "Everything is on this device"
+                    else -> "$new to choose from"
+                }) { App.open(Page.WifiGet()) }
             }
-            Card("To your iPhone") {
+            Card("To your iPhone", "What you choose arrives the next time the iPhone syncs.") {
                 val count = Library.games.count { it.id in Share.sending }
-                LinkRow("Choose games to send", if (count == 0) "None yet" else if (count == 1) "1 game" else "$count games") { App.open(Page.WifiGames) }
+                val files = Share.sendingFiles.size
+                LinkRow("Choose games and system files", if (count + files == 0) "None yet" else amount(count, files)) { App.open(Page.WifiSend()) }
             }
             val space by produceState(0L, Share.status, Share.offers) { value = withContext(Dispatchers.IO) { Share.space() } }
             Card("Space", "Shared games are kept here for the other device to fetch, beside the ones in your library.") {
@@ -104,8 +84,9 @@ fun WifiScreen() {
         }
     }
     if (warning) Ask("Before you turn this on",
-        "Your iPhone sends its whole library here, with its BIOS and firmware files. That can be many gigabytes, and this device has " +
-            "${Formatter.formatShortFileSize(context, remember { Share.room() })} free. To send less, turn on Choose which games sync on the iPhone first.\n\n" +
+        "You choose what is added to this device. But your iPhone first sends a shared copy of everything it syncs, its BIOS and firmware files too. " +
+            "That can be many gigabytes, and this device has ${Formatter.formatShortFileSize(context, remember { Share.room() })} free. " +
+            "To send less, turn on Choose which games sync on the iPhone first.\n\n" +
             "In-game saves then update on both devices by themselves. If a game was played on both, you choose which save to keep, and the other one is replaced.\n\n" +
             "The iPhone has to be disconnected from iCloud or your PC first. Its games and saves stay.", "Turn on", { warning = false }) { Share.turn(true) }
     forgetting?.let { phone ->
@@ -155,33 +136,6 @@ private fun Versions(conflict: Conflict) {
                         weight = 500, colour = Wafer.copy(alpha = 0.6f))
                 }
                 Pill("Use this") { Share.choose(conflict, version) }
-            }
-        }
-    }
-}
-
-/** The library as a list, with a switch for each game. */
-@Composable
-fun WifiGamesScreen() {
-    val context = LocalContext.current
-    val games = remember(Library.data) { Library.games.sortedBy { it.title.lowercase() } }
-    Aurora()
-    Column(Modifier.fillMaxSize().windowInsetsPadding(barInsets()), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            GlassButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back") { App.back() }
-            Txt("Games to send", 24f, weight = 800, modifier = Modifier.weight(1f), lines = 1)
-        }
-        LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)) {
-            items(games, key = { it.id }) { game ->
-                val sent = game.id in Share.sending
-                Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f) { Share.send(listOf(game), !sent) }.padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    GameArt(game, Modifier.size(38.dp, 50.dp).clip(RoundedCornerShape(7.dp)), star = false)
-                    Column(Modifier.weight(1f)) {
-                        Txt(game.title, 15f, weight = 600, lines = 1)
-                        Txt("${game.system.label} · ${Formatter.formatShortFileSize(context, game.size)}", 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f), lines = 1)
-                    }
-                    KestrelSwitch(sent)
-                }
             }
         }
     }

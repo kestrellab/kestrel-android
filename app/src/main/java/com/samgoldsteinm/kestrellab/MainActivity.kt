@@ -63,7 +63,8 @@ import com.samgoldsteinm.kestrellab.ui.SettingsScreen
 import com.samgoldsteinm.kestrellab.ui.SystemFilesScreen
 import com.samgoldsteinm.kestrellab.ui.SwitchRow
 import com.samgoldsteinm.kestrellab.ui.Txt
-import com.samgoldsteinm.kestrellab.ui.WifiGamesScreen
+import com.samgoldsteinm.kestrellab.ui.WifiGetScreen
+import com.samgoldsteinm.kestrellab.ui.WifiSendScreen
 import com.samgoldsteinm.kestrellab.ui.WifiScreen
 import com.samgoldsteinm.kestrellab.ui.barInsets
 import com.samgoldsteinm.kestrellab.ui.colours
@@ -160,7 +161,8 @@ private fun Root() {
                         Page.Licences -> Licences()
                         Page.SystemFiles -> SystemFilesScreen()
                         Page.Wifi -> WifiScreen()
-                        Page.WifiGames -> WifiGamesScreen()
+                        is Page.WifiGet -> WifiGetScreen(page.system)
+                        is Page.WifiSend -> WifiSendScreen(page.system)
                     }
                 }
             }

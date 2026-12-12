@@ -79,8 +79,12 @@ object TestPhone {
     private fun keyOf(system: String, program: ByteArray) = hex(sha(system.toByteArray() + 0 + hex(sha(program)).toByteArray() + 0))
     private fun blob(data: ByteArray) = JSONObject(mapOf("hash" to hex(sha(data)), "size" to data.size))
 
-    /** Made-up bytes under real names: one this device lacks, one it has its own of, and one for a console it doesn't play. */
-    val systemFiles = mapOf("bios.gg" to ByteArray(1024) { 1 }, "o2rom.bin" to ByteArray(1024) { 2 }, "pcsx2/bios/ps2.bin" to ByteArray(1024) { 3 })
+    /** Made-up bytes under real names: one this device lacks, one it has its own of, one for a console it doesn't play, and a set. */
+    const val FIRMWARE = "Switch/bis/system/Contents/registered"
+    /** A game of two files, for a console this version doesn't play. */
+    private val disc = sortedMapOf("Disc Comet.bin" to ByteArray(4096) { 6 }, "Disc Comet.cue" to ByteArray(64) { 7 })
+    val systemFiles = mapOf("bios.gg" to ByteArray(1024) { 1 }, "o2rom.bin" to ByteArray(1024) { 2 }, "pcsx2/bios/ps2.bin" to ByteArray(1024) { 3 },
+        "$FIRMWARE/a.nca/00" to ByteArray(1024) { 4 }, "$FIRMWARE/b.nca/00" to ByteArray(1024) { 5 })
 
     /** A system file the other device lists, downloaded. */
     fun systemFile(name: String): ByteArray? = away {
@@ -96,11 +100,19 @@ object TestPhone {
 
         put("Games/Game Boy/$title [${hex(sha(program))}].gb", program)
         put("Saves/Game Boy/$title/Battery save - Test iPhone - 2026-12-11 10.0$turn [${hex(sha(save))}].sav", save)
-        for ((name, data) in systemFiles) put("BIOS/${name.substringBeforeLast('.')} [${hex(sha(data))}].${name.substringAfterLast('.')}", data)
+        for ((name, data) in systemFiles) {
+            val file = name.substringAfterLast('/')
+            val ending = if ('.' in file) "." + file.substringAfterLast('.') else ""
+            put("BIOS/${name.removeSuffix(ending)} [${hex(sha(data))}]$ending", data)
+        }
+        for ((name, data) in disc) put("Games/PlayStation 2/Disc Comet [${hex(sha(data))}].${name.substringAfterLast('.')}", data)
+        val discGame = JSONObject(mapOf("title" to "Disc Comet", "system" to "ps2", "launch" to "Disc Comet.cue", "files" to JSONObject(disc.mapValues { blob(it.value) })))
+        val parts = listOf("ps2") + disc.flatMap { (name, data) -> listOf(name, if (name.endsWith(".cue")) "launch" else "file", hex(sha(data))) }
+        val discKey = hex(sha(parts.fold(ByteArray(0)) { all, text -> all + text.toByteArray() + 0 }))
         val game = JSONObject(mapOf("title" to title, "system" to system, "launch" to launch, "files" to JSONObject(mapOf(launch to blob(program)))))
         val revision = JSONObject(mapOf("id" to UUID.randomUUID().toString().uppercase(), "writer" to ID, "deviceName" to "Test iPhone",
             "clock" to clock, "date" to 787_000_000.5 + turn, "files" to JSONObject(mapOf("sav" to blob(save)))))
-        val list = JSONObject(mapOf("format" to 2, "generation" to ++generation, "writer" to ID, "games" to JSONObject(mapOf(keyOf(system, program) to game)),
+        val list = JSONObject(mapOf("format" to 2, "generation" to ++generation, "writer" to ID, "games" to JSONObject(mapOf(keyOf(system, program) to game, discKey to discGame)),
             "saves" to JSONObject(mapOf(keyOf(system, program) to JSONObject(mapOf("battery" to revision)))),
             "extras" to JSONObject(mapOf("bios" to JSONObject(systemFiles.mapValues { blob(it.value) }), "manuals" to JSONObject(), "textures" to JSONObject()))))
         check(put("Devices/Test iPhone [$ID]/catalog.json", list.toString().toByteArray()) == 200)
