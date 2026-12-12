@@ -80,6 +80,7 @@ fun GamePage(id: String) {
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(barInsets())) {
         val wide = maxWidth > 620.dp
         val tall = maxHeight
+        val across = maxWidth
         val aspect = game.system.boxAspect
 
         @Composable
@@ -127,11 +128,11 @@ fun GamePage(id: String) {
             Spacer(Modifier.height(14.dp))
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                    art(minOf(maxWidth * 0.36f, (tall - 90.dp) * aspect, 420.dp))
+                    art(minOf(across * 0.36f, (tall - 90.dp) * aspect, 420.dp))
                     details(Modifier.weight(1f))
                 }
             } else {
-                art(minOf(maxWidth * 0.62f, 260.dp))
+                art(minOf(across * 0.62f, 260.dp))
                 Spacer(Modifier.height(20.dp))
                 details(Modifier.fillMaxWidth())
             }
