@@ -2,6 +2,8 @@ package com.samgoldsteinm.kestrellab.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,10 +49,14 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.BuildConfig
+import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.Page
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.SystemFile
+import com.samgoldsteinm.kestrellab.library.SystemFiles
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 const val SOURCE = "https://github.com/kestrellab/kestrel-android"
@@ -128,6 +134,7 @@ fun SettingsScreen() {
             LinkRow("Add a folder of games") { add.folder() }
             LinkRow("Add game files") { add.files() }
             if (Library.data.folders.isNotEmpty()) LinkRow("Look for new games", "Also done each time Kestrel Lab opens") { Library.rescan() }
+            LinkRow("System files", "Files from your own consoles, which some games need") { App.open(Page.SystemFiles) }
         }
         Card("Covers", "Only the game's name is sent, to the community's libretro-thumbnails collection on GitHub.") {
             SwitchRow("Find box art online", "For games that have no cover yet.", Prefs.onlineCovers) { Prefs.onlineCovers = it }
@@ -149,6 +156,38 @@ fun SettingsScreen() {
     removing?.let { folder ->
         Ask("Remove ${Library.folderName(folder)}?", "Its games leave the library. The files, saves and save states are kept.", "Remove",
             { removing = null }) { Library.removeFolder(folder) }
+    }
+}
+
+/** What each console can use from the player's own, and what is there already. */
+@Composable
+fun SystemFilesScreen() {
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) KestrelApp.scope.launch { App.notice = withContext(Dispatchers.IO) { SystemFiles.keep(uris) } }
+    }
+    var removing by remember { mutableStateOf<SystemFile?>(null) }
+    val have = remember(SystemFiles.changed) { SystemFiles.all.filter { SystemFiles.has(it.name) }.toSet() }
+    SettingsPage("System files", { Pill("Add files") { pick.launch(arrayOf("*/*")) } }) {
+        Txt("Some consoles had a small program of their own inside, and their games won't run without it. Kestrel Lab doesn't include or look for these " +
+            "files: they have to come from your own console. Any that sit in your games folders are picked up when the folder is added.",
+            14f, weight = 500, colour = Color.White.copy(alpha = 0.75f))
+        SystemFiles.all.groupBy { it.system }.forEach { (system, files) ->
+            Card(system.label) {
+                files.forEach { file ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(file.name, 15f, weight = 600)
+                            Txt(file.about, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+                        }
+                        if (file in have) Pill("Remove") { removing = file }
+                        else Txt(if (file.needed) "Needed" else "Optional", 13f, weight = 600, colour = if (file.needed) colours.rose else Wafer.copy(alpha = 0.6f))
+                    }
+                }
+            }
+        }
+    }
+    removing?.let { file ->
+        Ask("Remove ${file.name}?", "Kestrel Lab's copy is deleted. Your own file stays where it is.", "Remove", { removing = null }) { SystemFiles.remove(file) }
     }
 }
 
@@ -242,7 +281,7 @@ fun Licences() {
             Txt("Kestrel Lab is free software under the GNU General Public License, version 3. Its source code is at $SOURCE.\n\n" +
                 "The iPhone app it follows is based on Texel by hernan0078 (github.com/hernan0078/Texel), also GPL-3.0.\n\n" +
                 "The consoles are played by Mesen (NES) and Mesen-S (Super NES) by Sour, mGBA (Game Boy, Game Boy Color, Game Boy Advance) by Vicki Pfau, " +
-                "and ClownMDEmu (Genesis) by Clownacy. Each is built from its published source at a fixed version. Box art comes from the " +
+                "and ClownMDEmu (Genesis) by Clownacy; and by Stella (Atari 2600), a5200 (Atari 5200), ProSystem (Atari 7800), Handy (Atari Lynx), Virtual Jaguar (Atari Jaguar), Gearsystem (Master System, Game Gear, SG-1000), Gearcoleco (ColecoVision), Beetle PCE Fast (PC Engine), Beetle SuperGrafx (SuperGrafx), Beetle VB (Virtual Boy), Beetle NeoPop (Neo Geo Pocket), Beetle WonderSwan (WonderSwan), Geolith (Neo Geo), melonDS (Nintendo DS), PokeMini (Pokémon Mini), FreeIntv (Intellivision), vecx (Vectrex), gw-libretro (Game & Watch), O2EM (Odyssey² and Videopac), FreeChaF (Channel F), Potator (Supervision), SameDuck (Mega Duck), JollyCV (CreatiVision, My Vision), EmuSCV (Super Cassette Vision), VeMUlator (VMU), Uzem (Uzebox), fake-08 (PICO-8), TIC-80 (TIC-80), WASM-4 (WASM-4), LowRes NX (LowRes NX), Arduous (Arduboy), JAXE (CHIP-8), MicroW8 (MicroW8), GameTank (GameTank). The Vectrex system ROM comes with vecx, as its owners allow. Each is built from its published source at a fixed version. Box art comes from the " +
                 "libretro-thumbnails community. The text is set in Nunito.\n\nNone of them endorse this app. Console names belong to their owners.",
                 14f, weight = 500, modifier = Modifier.padding(vertical = 8.dp))
         }

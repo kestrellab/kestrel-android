@@ -231,6 +231,7 @@ object Art {
     private const val RAW = "https://raw.githubusercontent.com/libretro-thumbnails"
 
     private suspend fun find(game: Game): ByteArray? {
+        if (game.system.coverCollection.isEmpty()) return null
         val direct = game.originalName.map { if (it in "&*/:`<>?\\|\"") '_' else it }.joinToString("")
         picture(game.system, direct)?.let { return it }
         val name = bestMatch(game.title, listing(game.system)) ?: return null

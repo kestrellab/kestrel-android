@@ -92,6 +92,7 @@ import com.samgoldsteinm.kestrellab.emulation.SaveState
 import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
+import com.samgoldsteinm.kestrellab.library.GameSystem
 
 /** The game, full screen, with the touch buttons when no controller is connected. */
 @Composable
@@ -121,7 +122,9 @@ fun Player(game: Game) {
         val upright = size.height > size.width
         val touch = !Pads.connected
         // Upright, the picture takes the top and the buttons the rest. Sideways it has the whole height.
-        val picture = if (upright && touch) Rect(left, top, size.width - right, top + minOf((size.height - top) * 11 / 20, size.width * 9 / 10))
+        val picture = if (upright && touch) Rect(left, top, size.width - right, top +
+            // Two screens, one above the other, get more of the height.
+            if (game.system == GameSystem.Ds) minOf((size.height - top) * 3 / 5, size.width * 3 / 2) else minOf((size.height - top) * 11 / 20, size.width * 9 / 10))
         else Rect(left, if (upright) top else 0, size.width - right, size.height)
         SideEffect { Session.area(picture) }
 
@@ -142,7 +145,9 @@ fun Player(game: Game) {
                     touchLayout(game.system, size, left.toFloat(), right.toFloat(), if (upright) picture.bottom.toFloat() else 0f, bottom.toFloat(),
                         density.density, Prefs.padSize)
                 }
-                TouchPad(game.system, layout)
+                TouchPad(layout)
+            } else if (game.system == GameSystem.Ds) {
+                TouchPad(null)
             }
             if (touch) {
                 // The menu, out of the thumbs' way: in the top corner sideways, under the picture upright.
@@ -248,7 +253,7 @@ private fun PauseCard(game: Game) {
                     Txt("Game controls", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f))
                     val newest = saves.firstOrNull { !it.automatic }
                     ActionRow {
-                        Action(Icons.Rounded.Download, "Save state", Modifier.weight(1f)) { Session.save() }
+                        Action(Icons.Rounded.Download, "Save state", Modifier.weight(1f), enabled = game.system.states) { Session.save() }
                         Action(Icons.Rounded.Upload, "Load state", Modifier.weight(1f), enabled = newest != null) { newest?.let(Session::load) }
                         Action(Icons.Rounded.History, "Saves", Modifier.weight(1f), enabled = saves.isNotEmpty()) { panel = Panel.Saves }
                     }
@@ -260,6 +265,8 @@ private fun PauseCard(game: Game) {
                         Action(Icons.Rounded.Tune, "Game settings", Modifier.weight(1f)) { panel = Panel.Settings }
                         Action(Icons.Rounded.Refresh, "Restart", Modifier.weight(1f)) { Session.restart() }
                     }
+                    if (!game.system.states) Txt("This console's emulator can't keep save states. Saves made inside a game still work.", 12f, weight = 500,
+                        colour = Wafer.copy(alpha = 0.6f))
                     ActionRow { Action(Icons.Rounded.Close, "Exit game", Modifier.weight(1f), destructive = true) { Session.leave() } }
                 }
                 Panel.Saves -> SavesPanel(saves) { panel = Panel.Actions }

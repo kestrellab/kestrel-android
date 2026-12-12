@@ -151,6 +151,7 @@ private fun Root() {
                         Page.HomeDesign -> HomeDesign()
                         Page.Icons -> IconsScreen()
                         Page.Licences -> Licences()
+                        Page.SystemFiles -> SystemFilesScreen()
                     }
                 }
             }

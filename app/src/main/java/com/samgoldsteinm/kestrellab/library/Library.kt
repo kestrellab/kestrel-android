@@ -272,24 +272,28 @@ object Library {
 
     private fun recognise(found: Found, tally: Tally): List<Game> {
         val extension = found.name.substringAfterLast('.', "").lowercase()
+        // The player's own system files often sit beside the games: they are kept for the console, not listed as games.
+        SystemFiles.named(found.name)?.let { file ->
+            if (!SystemFiles.has(file.name)) SystemFiles.keep(found.uri, found.name)
+            return emptyList()
+        }
+        // The folder it is in, from the path Android gives a document.
+        val folder = found.uri.lastPathSegment.orEmpty().substringBeforeLast('/', "").substringAfterLast('/').substringAfterLast(':')
         if (extension == "zip") {
             val inside = zipEntries(found.uri)
             val games = inside.mapNotNull { (name, size) ->
                 val short = name.substringAfterLast('/')
-                val system = GameSystem.forExtension(short.substringAfterLast('.', "").lowercase()) ?: return@mapNotNull null
-                // Inside a zip, .bin and .md are only believed when the zip holds nothing clearer.
-                if (ambiguous(short) && !looksLikeGenesis { open(found.uri, name) }) return@mapNotNull null
+                val system = consoleOf(short, folder) { open(found.uri, name) } ?: return@mapNotNull null
                 make(found, name, short, system, size)
             }
             if (games.isEmpty() && inside.any { it.first.substringAfterLast('.', "").lowercase() in GameSystem.comingLater }) tally.later++
             return games
         }
-        val system = GameSystem.forExtension(extension)
+        val system = consoleOf(found.name, folder) { open(found.uri, null) }
         if (system == null) {
             if (extension in GameSystem.comingLater) tally.later++
             return emptyList()
         }
-        if (ambiguous(found.name) && !looksLikeGenesis { open(found.uri, null) }) return emptyList()
         return listOf(make(found, null, found.name, system, found.size))
     }
 
@@ -297,8 +301,16 @@ object Library {
         id = idOf(found.uri.toString() + "|" + (entry ?: "")), title = titleOf(name), system = system, uri = found.uri.toString(),
         entry = entry, fileName = name, size = size, addedAt = System.currentTimeMillis())
 
-    /** .bin is also a disc track, and .md a text file: those are games only with Sega's name in the cartridge header. */
-    private fun ambiguous(name: String) = name.substringAfterLast('.').lowercase().let { it == "bin" || it == "md" }
+    /**
+     * .bin is also a disc track, and .md a text file: those are Genesis games only with Sega's name in the cartridge
+     * header. Otherwise .bin and .rom belong to the console their folder is named for, if any.
+     */
+    private fun consoleOf(name: String, folder: String, open: () -> InputStream): GameSystem? {
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (extension == "md" || extension == "bin") if (looksLikeGenesis(open)) return GameSystem.Genesis
+        if (extension in GameSystem.sharedExtensions) return GameSystem.forFolder(folder)
+        return if (extension == "md") null else GameSystem.forName(name)
+    }
 
     private fun looksLikeGenesis(open: () -> InputStream): Boolean = open().use { stream ->
         val head = ByteArray(0x110)

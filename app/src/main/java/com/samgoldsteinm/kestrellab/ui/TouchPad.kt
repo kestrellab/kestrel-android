@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -59,6 +60,71 @@ class TouchLayout(val keys: List<TouchKey>, val padX: Float, val padY: Float, va
     }
 }
 
+/** A console's buttons as they are shown: libretro's button, and the name printed on the real thing. */
+private class Faces(
+    /** Under the right thumb. Two, three and six sit on a slant; four in a diamond (lower, right, left, upper) or a row. */
+    val main: List<Pair<Int, String>>,
+    val select: String? = "SELECT",
+    val start: String? = "START",
+    val left: Pair<Int, String>? = null,
+    val right: Pair<Int, String>? = null,
+    /** Small keys above the main ones: keypads and switches, four to a row. */
+    val extra: List<Pair<Int, String>> = emptyList(),
+    val row: Boolean = false,
+)
+
+private val twoKeys = listOf(Pad.B to "B", Pad.A to "A")
+private val diamond = listOf(Pad.B to "B", Pad.A to "A", Pad.Y to "Y", Pad.X to "X")
+private val shoulderL = Pad.L to "L"
+private val shoulderR = Pad.R to "R"
+
+/** Each from its emulator's own input code, the same as the iPhone and Windows apps name them. */
+private fun faces(system: GameSystem): Faces = when (system) {
+    GameSystem.Snes, GameSystem.Uzebox, GameSystem.Ds -> Faces(diamond, left = shoulderL, right = shoulderR)
+    GameSystem.GameBoyAdvance -> Faces(twoKeys, left = shoulderL, right = shoulderR)
+    GameSystem.Genesis -> Faces(listOf(Pad.Y to "A", Pad.B to "B", Pad.A to "C", Pad.L to "X", Pad.X to "Y", Pad.R to "Z"), select = "MODE")
+    GameSystem.Sg1000 -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null, start = "PAUSE")
+    GameSystem.MasterSystem -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = "RESET", start = "PAUSE")
+    GameSystem.GameGear -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null)
+    GameSystem.PcEngine, GameSystem.SuperGrafx -> Faces(listOf(Pad.B to "II", Pad.A to "I"), start = "RUN")
+    GameSystem.Atari2600 -> Faces(listOf(Pad.B to "FIRE"), start = "RESET")
+    GameSystem.Atari5200 -> Faces(listOf(Pad.B to "2", Pad.A to "1"), select = "PAUSE",
+        extra = listOf(Pad.Y to "*", Pad.X to "#", Pad.R to "0", Pad.R2 to "1", Pad.L2 to "3", Pad.R3 to "5", Pad.L3 to "7"))
+    GameSystem.Atari7800 -> Faces(listOf(Pad.B to "1", Pad.A to "2"), start = "PAUSE", right = Pad.X to "RESET")
+    GameSystem.Lynx -> Faces(twoKeys, select = null, start = "PAUSE", left = Pad.L to "OPT 1", right = Pad.R to "OPT 2")
+    GameSystem.Jaguar -> Faces(listOf(Pad.Y to "C", Pad.B to "B", Pad.A to "A"), select = "PAUSE", start = "OPTION",
+        extra = listOf(Pad.X to "0", Pad.L to "1", Pad.R to "2", Pad.L2 to "3", Pad.R2 to "4", Pad.L3 to "5", Pad.R3 to "6"))
+    GameSystem.VirtualBoy -> Faces(twoKeys, left = shoulderL, right = shoulderR,
+        extra = listOf(Pad.R2 to "◀", Pad.L2 to "▲", Pad.L3 to "▼", Pad.R3 to "▶"))
+    GameSystem.NeoGeoPocket -> Faces(listOf(Pad.B to "A", Pad.A to "B"), select = null, start = "OPTION")
+    GameSystem.WonderSwan -> Faces(twoKeys, select = "TURN", extra = listOf(Pad.R2 to "Y1", Pad.R to "Y2", Pad.L2 to "Y3", Pad.L to "Y4"))
+    GameSystem.NeoGeo -> Faces(listOf(Pad.B to "A", Pad.A to "B", Pad.Y to "C", Pad.X to "D"), select = "COIN")
+    GameSystem.ColecoVision -> Faces(listOf(Pad.B to "L", Pad.A to "R"), select = "#", start = "*",
+        extra = listOf(Pad.Y to "1", Pad.X to "2", Pad.L to "3", Pad.R to "4", Pad.L2 to "5", Pad.R2 to "6", Pad.L3 to "7", Pad.R3 to "8"))
+    GameSystem.Intellivision -> Faces(listOf(Pad.A to "L", Pad.Y to "TOP", Pad.B to "R"), select = "SWAP", start = "PAUSE",
+        extra = listOf(Pad.L2 to "CLR", Pad.L3 to "0", Pad.R3 to "5", Pad.R2 to "ENT"))
+    GameSystem.PokemonMini -> Faces(twoKeys, select = "POWER", start = null, left = Pad.L to "SHAKE", right = Pad.R to "C")
+    GameSystem.Vectrex -> Faces(listOf(Pad.A to "1", Pad.B to "2", Pad.X to "3", Pad.Y to "4"), select = null, start = null, row = true)
+    GameSystem.GameAndWatch -> Faces(listOf(Pad.B to "2", Pad.A to "1", Pad.Y to "4", Pad.X to "3"), select = null, start = null,
+        extra = listOf(Pad.L to "A", Pad.R to "B", Pad.L2 to "TIME"))
+    GameSystem.Odyssey2 -> Faces(listOf(Pad.B to "FIRE"), select = "KEYS", start = null,
+        extra = listOf(Pad.X to "0", Pad.L to "1", Pad.R to "2", Pad.L2 to "3", Pad.R2 to "4", Pad.L3 to "5", Pad.R3 to "6", Pad.Y to "▶"))
+    GameSystem.ChannelF -> Faces(listOf(Pad.B to "PUSH", Pad.A to "↻", Pad.Y to "↺", Pad.X to "PULL"), select = "SWAP", start = "KEYS")
+    GameSystem.SuperCassetteVision -> Faces(listOf(Pad.B to "2", Pad.A to "1"), select = "KEYS", start = "PAUSE")
+    GameSystem.CreatiVision -> Faces(listOf(Pad.B to "L", Pad.A to "R"), select = "START 1", start = "START 2", right = Pad.L2 to "SHIFT")
+    GameSystem.MyVision -> Faces(listOf(Pad.B to "1", Pad.A to "2", Pad.Y to "3", Pad.X to "4"), select = "E", start = "14", row = true,
+        extra = listOf(Pad.L2 to "+4", Pad.R2 to "+8", Pad.R to "13"))
+    GameSystem.Vmu, GameSystem.Arduboy -> Faces(twoKeys, select = null, start = null)
+    GameSystem.Chip8 -> Faces(listOf(Pad.B to "0", Pad.A to "6", Pad.Y to "2", Pad.X to "C"), select = "3", start = "1",
+        extra = listOf(Pad.L to "4", Pad.R to "A", Pad.L2 to "B", Pad.R2 to "D", Pad.L3 to "E", Pad.R3 to "F"))
+    GameSystem.Pico8 -> Faces(listOf(Pad.B to "O", Pad.A to "X"), select = null, start = "PAUSE")
+    GameSystem.Tic80, GameSystem.MicroW8 -> Faces(listOf(Pad.B to "A", Pad.A to "B", Pad.Y to "X", Pad.X to "Y"), select = null, start = null)
+    GameSystem.Wasm4 -> Faces(listOf(Pad.B to "Z", Pad.A to "X"), select = null, start = null)
+    GameSystem.LowResNx -> Faces(twoKeys, select = null, start = "PAUSE")
+    GameSystem.GameTank -> Faces(listOf(Pad.A to "A", Pad.B to "B", Pad.X to "C"), select = null)
+    else -> Faces(twoKeys)
+}
+
 /**
  * `top` is where the buttons' part of the screen begins: the whole height sideways, the part under the picture upright.
  * Sideways the buttons sit where thumbs rest, a little under the middle, at the same distance from the edges on a phone
@@ -72,49 +138,74 @@ fun touchLayout(system: GameSystem, size: IntSize, left: Float, right: Float, to
     val keysX = size.width - right - 98 * dp
     val middle = if (sideways) top + room * 0.6f else top + room * 0.47f
     val keys = mutableListOf<TouchKey>()
-    fun key(button: Int, label: String, dx: Float, dy: Float, r: Float = 31f) { keys += TouchKey(button, label, keysX + dx * dp, middle + dy * dp, r * dp) }
-
-    when (system) {
-        GameSystem.Snes -> {
-            key(Pad.B, "B", 0f, 48f); key(Pad.A, "A", 48f, 0f); key(Pad.Y, "Y", -48f, 0f); key(Pad.X, "X", 0f, -48f)
-        }
-        GameSystem.Genesis -> {
-            key(Pad.Y, "A", -58f, 42f, 28f); key(Pad.B, "B", 0f, 22f, 28f); key(Pad.A, "C", 58f, 2f, 28f)
-            key(Pad.L, "X", -64f, -18f, 20f); key(Pad.X, "Y", -8f, -38f, 20f); key(Pad.R, "Z", 48f, -58f, 20f)
-        }
-        else -> { key(Pad.B, "B", -36f, 20f, 34f); key(Pad.A, "A", 40f, -14f, 34f) }
+    val faces = faces(system)
+    fun place(index: Int, dx: Float, dy: Float, r: Float) {
+        val (button, label) = faces.main[index]
+        keys += TouchKey(button, label, keysX + dx * dp, middle + dy * dp, r * dp)
     }
-    val shoulders = system == GameSystem.Snes || system == GameSystem.GameBoyAdvance
-    if (shoulders) {
-        val y = (middle - 128 * dp).coerceAtLeast(top + 22 * dp)
-        keys += TouchKey(Pad.L, "L", left + 62 * dp, y, 19 * dp, true)
-        keys += TouchKey(Pad.R, "R", size.width - right - 62 * dp, y, 19 * dp, true)
+    when {
+        faces.main.size == 1 -> place(0, 8f, 0f, 42f)
+        faces.main.size == 2 -> { place(0, -36f, 20f, 34f); place(1, 40f, -14f, 34f) }
+        faces.main.size == 3 -> { place(0, -58f, 24f, 28f); place(1, 0f, 4f, 28f); place(2, 58f, -16f, 28f) }
+        faces.row -> for (i in 0..3) place(i, -69f + 46f * i, 0f, 22f)
+        faces.main.size == 4 -> { place(0, 0f, 48f, 31f); place(1, 48f, 0f, 31f); place(2, -48f, 0f, 31f); place(3, 0f, -48f, 31f) }
+        else -> {
+            place(0, -58f, 42f, 28f); place(1, 0f, 22f, 28f); place(2, 58f, 2f, 28f)
+            place(3, -64f, -18f, 20f); place(4, -8f, -38f, 20f); place(5, 48f, -58f, 20f)
+        }
+    }
+    // The small keys clear the main ones, and the right shoulder clears them.
+    var over = keys.minOf { it.y - it.r }
+    faces.extra.chunked(4).asReversed().forEach { row ->
+        val y = over - 27 * dp
+        row.forEachIndexed { i, (button, label) -> keys += TouchKey(button, label, keysX + (i - (row.size - 1) / 2f) * 42 * dp, y, 18 * dp) }
+        over = y - 18 * dp
+    }
+    val shoulder = middle - 128 * dp
+    val least = top + 22 * dp
+    faces.left?.let { (button, label) -> keys += TouchKey(button, label, left + 62 * dp, shoulder.coerceAtLeast(least), 19 * dp, true) }
+    faces.right?.let { (button, label) ->
+        val y = if (faces.extra.isEmpty()) shoulder else minOf(shoulder, over - 27 * dp)
+        keys += TouchKey(button, label, size.width - right - 62 * dp, y.coerceAtLeast(least), 19 * dp, true)
     }
     val low = if (sideways) (middle + 122 * dp).coerceAtMost(bottom - 20 * dp) else bottom - 34 * dp
-    val selectX = if (sideways) padX else size.width / 2f - 50 * dp
-    val startX = if (sideways) keysX else size.width / 2f + 50 * dp
-    keys += TouchKey(Pad.SELECT, if (system == GameSystem.Genesis) "MODE" else "SELECT", selectX, low, 13 * dp, true)
-    keys += TouchKey(Pad.START, "START", startX, low, 13 * dp, true)
+    val both = faces.select != null && faces.start != null
+    val selectX = if (sideways) padX else size.width / 2f - (if (both) 50 * dp else 0f)
+    val startX = if (sideways) keysX else size.width / 2f + (if (both) 50 * dp else 0f)
+    faces.select?.let { keys += TouchKey(Pad.SELECT, it, selectX, low, 13 * dp, true) }
+    faces.start?.let { keys += TouchKey(Pad.START, it, startX, low, 13 * dp, true) }
     return TouchLayout(keys, padX, middle, 74 * dp)
 }
 
-/** The touch buttons, in the app's own glass. Fingers can slide from one to the next, and any number can be down. */
+/**
+ * The touch buttons, in the app's own glass. Fingers can slide from one to the next, and any number can be down. A
+ * finger that lands on no button touches the picture instead, which the DS's lower screen feels. With no layout (a
+ * controller is doing the buttons) only the picture is there to touch.
+ */
 @Composable
-fun TouchPad(system: GameSystem, layout: TouchLayout) {
+fun TouchPad(layout: TouchLayout?) {
     var held by remember { mutableIntStateOf(0) }
     val view = LocalView.current
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val p = colours
-    DisposableEffect(Unit) { onDispose { Pads.touch(0) } }
+    DisposableEffect(Unit) { onDispose { Pads.touch(0); Pads.point(null) } }
     Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = Prefs.padOpacity }.pointerInput(layout) {
+        // The finger on the picture, if any: it keeps touching it wherever it slides.
+        var pen: PointerId? = null
         try {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
                     var now = 0
                     for (change in event.changes) {
-                        if (change.pressed) now = now or layout.at(change.position)
+                        val buttons = if (change.pressed && change.id != pen) layout?.at(change.position) ?: 0 else 0
+                        now = now or buttons
+                        if (change.pressed && !change.previousPressed && buttons == 0 && pen == null) pen = change.id
+                        if (change.id == pen) {
+                            Pads.point(if (change.pressed) change.position else null)
+                            if (!change.pressed) pen = null
+                        }
                         change.consume()
                     }
                     if (now != held) {
@@ -128,8 +219,10 @@ fun TouchPad(system: GameSystem, layout: TouchLayout) {
         } finally {
             held = 0
             Pads.touch(0)
+            Pads.point(null)
         }
     }) {
+        if (layout == null) return@Canvas
         val face = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.12f)))
         val edge = Color.White.copy(alpha = 0.5f)
         val line = Stroke(1.2f * density.density)
@@ -142,7 +235,7 @@ fun TouchPad(system: GameSystem, layout: TouchLayout) {
             drawRoundRect(Color.Black.copy(alpha = 0.28f), corner, size, round)
             if (on) drawRoundRect(p.brand, corner, size, round, alpha = 0.85f) else drawRoundRect(face, corner, size, round)
             drawRoundRect(if (on) Color.White else edge, corner, size, round, style = line)
-            val points = key.r * (if (key.pill) (if (key.label.length > 1) 0.85f else 1f) else 0.75f) / density.density / density.fontScale
+            val points = key.r * (if (key.pill) (if (key.label.length > 6) 0.72f else if (key.label.length > 1) 0.85f else 1f) else (1.5f / key.label.length).coerceIn(0.42f, 0.75f)) / density.density / density.fontScale
             val text = measurer.measure(key.label, TextStyle(Color.White, points.sp, FontWeight(800), fontFamily = Rounded))
             drawText(text, topLeft = Offset(key.x - text.size.width / 2f, key.y - text.size.height / 2f))
         }

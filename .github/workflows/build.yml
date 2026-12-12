@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, more-consoles]
   pull_request:
   workflow_dispatch:
 
@@ -19,7 +19,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [mesen, mesens, mgba, clownmdemu]
+        core: [mesen, mesens, mgba, clownmdemu,
+               gearsystem, gearcoleco, mednafen_pce_fast, mednafen_supergrafx, mednafen_vb, mednafen_ngp, mednafen_wswan, stella, handy,
+               virtualjaguar, prosystem, a5200, freeintv, pokemini, vecx, gw, o2em, freechaf,
+               potator, sameduck, jollycv, vemulator, emuscv, geolith, uzem, fake08, lowresnx,
+               jaxe, gametank, uw8, arduous, wasm4, tic80, melonds]
     steps:
       - uses: actions/checkout@v4
       # A core is rebuilt only when its pin, its patches or the build script change.
@@ -28,14 +32,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/cores/${{ matrix.core }}
-          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles('cores/build-core.sh', format('cores/patches/{0}-*.patch', matrix.core)) }}
+          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles(format('cores/{0}.sh', contains(fromJSON('["mesen","mesens","mgba","clownmdemu"]'), matrix.core) && 'build-core' || 'build-more'), format('cores/patches/{0}-*.patch', matrix.core)) }}
       - name: Build from source
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
           command -v ninja || sudo apt-get install -y ninja-build
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
-          bash cores/build-core.sh ${{ matrix.core }}
+          case ${{ matrix.core }} in mesen|mesens|mgba|clownmdemu) script=build-core ;; *) script=build-more ;; esac
+          bash cores/$script.sh ${{ matrix.core }}
       - uses: actions/upload-artifact@v4
         with:
           name: core-${{ matrix.core }}
@@ -105,7 +110,7 @@ jobs:
     name: test on an emulated tablet and phone
     needs: app
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

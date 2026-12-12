@@ -4,11 +4,45 @@ Licensed under the GNU General Public License, version 3.
 It follows the Kestrel Lab iPhone app, which is based on Texel by hernan0078
 (https://github.com/hernan0078/Texel), GPL-3.0.
 
-Cores, each built from its source at the revision in cores/build-core.sh, with the patches in cores/patches:
+Cores, each built from its source at the revision in cores/build-core.sh or cores/build-more.sh, with the patches in cores/patches:
   Mesen (NES), by Sour: https://github.com/libretro/Mesen, GPL-3.0
   Mesen-S (Super NES), by Sour: https://github.com/libretro/Mesen-S, GPL-3.0
   mGBA (Game Boy, Game Boy Color, Game Boy Advance), by Vicki Pfau: https://github.com/mgba-emu/mgba, MPL-2.0
   ClownMDEmu (Genesis), by Clownacy: https://github.com/Clownacy/clownmdemu-libretro, AGPL-3.0
+  Stella (Atari 2600): https://github.com/stella-emu/stella, GPL-2.0-or-later
+  a5200 (Atari 5200, from Atari800 with Altirra's 5200 OS): https://github.com/libretro/a5200, GPL-2.0-or-later
+  ProSystem (Atari 7800): https://github.com/libretro/prosystem-libretro, GPL-2.0-or-later
+  Handy (Atari Lynx): https://github.com/libretro/libretro-handy, Zlib
+  Virtual Jaguar (Atari Jaguar): https://github.com/libretro/virtualjaguar-libretro, GPL-3.0
+  Gearsystem (Master System, Game Gear, SG-1000): https://github.com/drhelius/Gearsystem, GPL-3.0
+  Gearcoleco (ColecoVision): https://github.com/drhelius/Gearcoleco, GPL-3.0
+  Beetle PCE Fast, from Mednafen (PC Engine): https://github.com/libretro/beetle-pce-fast-libretro, GPL-2.0-or-later
+  Beetle SuperGrafx, from Mednafen (SuperGrafx): https://github.com/libretro/beetle-supergrafx-libretro, GPL-2.0-or-later
+  Beetle VB, from Mednafen (Virtual Boy): https://github.com/libretro/beetle-vb-libretro, GPL-2.0-or-later
+  Beetle NeoPop, from Mednafen (Neo Geo Pocket): https://github.com/libretro/beetle-ngp-libretro, GPL-2.0-or-later
+  Beetle WonderSwan, from Mednafen (WonderSwan): https://github.com/libretro/beetle-wswan-libretro, GPL-2.0-or-later
+  Geolith (Neo Geo): https://github.com/libretro/geolith-libretro, BSD-3-Clause
+  melonDS (Nintendo DS): https://github.com/libretro/melonDS, GPL-3.0
+  PokeMini (Pokémon Mini, with its free BIOS): https://github.com/libretro/PokeMini, GPL-3.0
+  FreeIntv (Intellivision): https://github.com/libretro/FreeIntv, GPL-2.0-or-later
+  vecx (Vectrex, with the Vectrex system ROM, which its owners let emulators share): https://github.com/libretro/libretro-vecx, GPL-3.0
+  gw-libretro (Game & Watch): https://github.com/libretro/gw-libretro, Zlib
+  O2EM (Odyssey² and Videopac): https://github.com/libretro/libretro-o2em, Artistic-2.0
+  FreeChaF (Channel F): https://github.com/libretro/FreeChaF, GPL-3.0
+  Potator (Supervision): https://github.com/libretro/potator, Unlicense
+  SameDuck (Mega Duck): https://github.com/libretro/sameduck, MIT
+  JollyCV (CreatiVision, My Vision): https://github.com/libretro/jollycv, BSD-3-Clause
+  EmuSCV (Super Cassette Vision): https://gitlab.com/MaaaX-EmuSCV/libretro-emuscv, GPL-3.0
+  VeMUlator (VMU): https://github.com/libretro/vemulator-libretro, GPL-3.0
+  Uzem (Uzebox): https://github.com/libretro/libretro-uzem, MIT
+  fake-08 (PICO-8): https://github.com/jtothebell/fake-08, MIT, with parts under Zlib and WTFPL
+  TIC-80 (TIC-80): https://github.com/nesbox/TIC-80, MIT
+  WASM-4 (WASM-4): https://github.com/aduros/wasm4, ISC
+  LowRes NX (LowRes NX): https://github.com/timoinutilis/lowres-nx, Zlib
+  Arduous (Arduboy): https://github.com/libretro/arduous, GPL-3.0
+  JAXE (CHIP-8): https://github.com/kurtjd/jaxe, MIT
+  MicroW8 (MicroW8): https://github.com/libretro/uw8-libretro, Unlicense
+  GameTank (GameTank): https://github.com/SundownerSport/gametank-libretro, MIT
 
 The libretro API header is by the RetroArch team, under the MIT licence.
 Nunito is by the Nunito Project Authors, under the SIL Open Font License 1.1.

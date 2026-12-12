@@ -252,13 +252,20 @@ public:
             int l = left, t = top, w = right - left, h = bottom - top;
             if (w <= 0 || h <= 0) { l = t = 0; w = sw; h = sh; }
             // The whole picture at its own shape, centred in the space the app leaves it.
+            if (turn & 1) aspect = 1.0 / aspect;
             int pw = w, ph = int(std::lround(w / aspect));
             if (ph > h) { ph = h; pw = int(std::lround(h * aspect)); }
             const int px = l + (w - pw) / 2, py = t + (h - ph) / 2;
+            placed[0] = px;
+            placed[1] = py;
+            placed[2] = pw;
+            placed[3] = ph;
             glViewport(px, sh - py - ph, pw, ph);
             glUseProgram(program);
             glUniform2f(sizeSlot, float(frame.width), float(frame.height));
-            glUniform2f(scaleSlot, std::max(1.0f, float(pw) / float(frame.width)), std::max(1.0f, float(ph) / float(frame.height)));
+            const float across = float(turn & 1 ? ph : pw), down = float(turn & 1 ? pw : ph);
+            glUniform2f(scaleSlot, std::max(1.0f, across / float(frame.width)), std::max(1.0f, down / float(frame.height)));
+            glUniform1i(turnSlot, turn);
             glUniform1i(swapSlot, frame.wide);
             glUniform1i(smoothSlot, smooth);
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -268,6 +275,8 @@ public:
 
     int left = 0, top = 0, right = 0, bottom = 0;
     bool smooth = false;
+    int turn = 0;                   // quarter turns, counter-clockwise: WonderSwan and Lynx games played on their side
+    std::atomic<int> placed[4]{};   // where the picture was last drawn: left, top, width, height
 
 private:
     static GLuint shader(GLenum kind, const char *source) {
@@ -287,10 +296,14 @@ private:
     void build() {
         program = glCreateProgram();
         glAttachShader(program, shader(GL_VERTEX_SHADER, R"(#version 300 es
+uniform int turn; // quarter turns, counter-clockwise
 out vec2 at;
 void main() {
     vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1);
     at = vec2(p.x, 1.0 - p.y);
+    if (turn == 1) at = vec2(1.0 - at.y, at.x);
+    else if (turn == 2) at = 1.0 - at;
+    else if (turn == 3) at = vec2(at.y, 1.0 - at.x);
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 })"));
         // Sharp pixels of even size at any scale: each texel is flat, and only its edge is blended over one screen pixel.
@@ -320,6 +333,7 @@ void main() {
         scaleSlot = glGetUniformLocation(program, "scale");
         swapSlot = glGetUniformLocation(program, "swapped");
         smoothSlot = glGetUniformLocation(program, "smoothed");
+        turnSlot = glGetUniformLocation(program, "turn");
         glGenTextures(1, &texture);
         glBindTexture(GL_TEXTURE_2D, texture);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -334,7 +348,7 @@ void main() {
     EGLContext context = EGL_NO_CONTEXT;
     EGLSurface surface = EGL_NO_SURFACE;
     GLuint program = 0, texture = 0;
-    GLint sizeSlot = -1, scaleSlot = -1, swapSlot = -1, smoothSlot = -1;
+    GLint sizeSlot = -1, scaleSlot = -1, swapSlot = -1, smoothSlot = -1, turnSlot = -1;
     unsigned texWidth = 0, texHeight = 0;
     bool texWide = false, fresh = true;
 };
@@ -420,7 +434,7 @@ bool readWhole(const std::string &path, std::vector<uint8_t> &out) {
 }
 
 struct Request {
-    std::string core, path, system, saves, battery;
+    std::string core, path, system, saves, battery, content;
     std::vector<uint8_t> data;
     std::map<std::string, std::string> options;
 };
@@ -429,6 +443,8 @@ class Host {
 public:
     static Host *current;
     Pad pads[4];
+    std::atomic<int16_t> pointX{0}, pointY{0};
+    std::atomic<bool> pointing{false};
     Sound sound;
     Picture picture;
     Frame frame;
@@ -556,9 +572,17 @@ private:
         core.set_input_state(input);
         describe();
         retro_game_info game{};
+        if (info.need_fullpath && !inMemory) {
+            // This emulator opens the file itself: it gets a copy, gone again when the game is closed.
+            request.path = request.content + "/" + name + "." + extension;
+            if (!writeWhole(request.path, request.data.data(), request.data.size())) return "There isn't enough free space to open this game.";
+            copied = request.path;
+            describe();
+        } else {
+            game.data = request.data.data();
+            game.size = request.data.size();
+        }
         game.path = request.path.c_str();
-        game.data = request.data.data();
-        game.size = request.data.size();
         if (!core.load_game(&game)) return "This game could not be started. The file may be damaged or incomplete.";
         loaded = true;
         for (unsigned port = 0; port < 2; port++) core.set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
@@ -665,6 +689,7 @@ private:
         sound.close();
         if (loaded) core.unload_game();
         if (initialised) core.deinit();
+        if (!copied.empty()) remove(copied.c_str());
         picture.close();
         {
             std::lock_guard<std::mutex> hold(lock);
@@ -708,6 +733,15 @@ private:
             }
             case RETRO_DEVICE_ANALOG:
                 return index < 2 && id < 2 ? pad.axes[index * 2 + id].load(std::memory_order_relaxed) : int16_t(0);
+            case RETRO_DEVICE_POINTER:
+                if (port || index) return 0;
+                switch (id) {
+                    case RETRO_DEVICE_ID_POINTER_X: return current->pointX;
+                    case RETRO_DEVICE_ID_POINTER_Y: return current->pointY;
+                    case RETRO_DEVICE_ID_POINTER_PRESSED:
+                    case RETRO_DEVICE_ID_POINTER_COUNT: return current->pointing;
+                    default: return 0;
+                }
             default: return 0;
         }
     }
@@ -758,7 +792,14 @@ private:
             case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: if (data) *static_cast<int *>(data) = 3; return true;
             case RETRO_ENVIRONMENT_GET_FASTFORWARDING: *static_cast<bool *>(data) = h.speed > 1.01f; return true;
             // The game is handed over in memory whenever the core can take it that way, so nothing is copied to storage.
-            case RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE: return true;
+            case RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE: {
+                const size_t dot = h.request.path.rfind('.');
+                const std::string mine = "|" + (dot == std::string::npos ? "" : h.request.path.substr(dot + 1)) + "|";
+                for (auto *item = static_cast<const retro_system_content_info_override *>(data); item && item->extensions; item++)
+                    if (("|" + std::string(item->extensions) + "|").find(mine) != std::string::npos) h.inMemory = !item->need_fullpath;
+                return true;
+            }
+            case RETRO_ENVIRONMENT_SET_ROTATION: h.picture.turn = int(*static_cast<const unsigned *>(data) & 3); return true;
             case RETRO_ENVIRONMENT_GET_GAME_INFO_EXT:
                 if (data) *static_cast<const retro_game_info_ext **>(data) = &h.extended;
                 return true;
@@ -777,11 +818,11 @@ private:
 
     Request request;
     std::map<std::string, std::string> values;
-    std::string folder, name, extension, problem;
+    std::string folder, name, extension, problem, copied;
     retro_game_info_ext extended{};
     retro_pixel_format format = RETRO_PIXEL_FORMAT_0RGB1555;
     std::vector<uint8_t> battery;
-    bool initialised = false, loaded = false, drawn = false, flushed = true;
+    bool inMemory = false, initialised = false, loaded = false, drawn = false, flushed = true;
     double shown = 0;
 
     std::thread thread;
@@ -824,7 +865,7 @@ std::string text(JNIEnv *env, jstring value) {
 #define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_com_samgoldsteinm_kestrellab_emulation_Native_##name
 
 JNI(jstring, start)(JNIEnv *env, jobject, jstring core, jbyteArray data, jstring path, jstring system, jstring saves,
-                    jstring battery, jobjectArray options) {
+                    jstring battery, jstring content, jobjectArray options) {
     if (auto old = swap(nullptr)) old->stop();
     Request request;
     request.core = text(env, core);
@@ -832,6 +873,7 @@ JNI(jstring, start)(JNIEnv *env, jobject, jstring core, jbyteArray data, jstring
     request.system = text(env, system);
     request.saves = text(env, saves);
     request.battery = text(env, battery);
+    request.content = text(env, content);
     request.data.resize(size_t(env->GetArrayLength(data)));
     env->GetByteArrayRegion(data, 0, jsize(request.data.size()), reinterpret_cast<jbyte *>(request.data.data()));
     for (jsize i = 0; i + 1 < env->GetArrayLength(options); i += 2) {
@@ -882,6 +924,7 @@ JNI(void, speed)(JNIEnv *, jobject, jfloat value) { if (auto host = game()) host
 JNI(void, volume)(JNIEnv *, jobject, jfloat value) { if (auto host = game()) host->sound.volume = value; }
 JNI(jboolean, save)(JNIEnv *env, jobject, jstring path) { auto host = game(); return host && host->save(text(env, path)); }
 JNI(jboolean, load)(JNIEnv *env, jobject, jstring path) { auto host = game(); return host && host->restore(text(env, path)); }
+JNI(jfloat, rate)(JNIEnv *, jobject) { auto host = game(); return host ? jfloat(host->fps) : 0; }
 JNI(jlong, frames)(JNIEnv *, jobject) { auto host = game(); return host ? jlong(host->frames.load()) : 0; }
 JNI(jint, peak)(JNIEnv *, jobject) { auto host = game(); return host ? host->sound.peak.load() : 0; }
 JNI(jstring, coreName)(JNIEnv *env, jobject) { auto host = game(); return env->NewStringUTF(host ? host->coreName.c_str() : ""); }
@@ -897,6 +940,18 @@ JNI(void, input)(JNIEnv *, jobject, jint port, jint buttons, jint lx, jint ly, j
     pad.axes[3] = int16_t(ry);
 }
 
+// A finger on the picture. Outside it, the touch is held at the nearest edge.
+JNI(void, pointer)(JNIEnv *, jobject, jfloat x, jfloat y, jboolean down) {
+    auto host = game();
+    if (!host) return;
+    const auto &p = host->picture.placed;
+    if (down && p[2] > 0 && p[3] > 0) {
+        host->pointX = int16_t(std::clamp((x - p[0]) / p[2] * 2 - 1, -1.0f, 1.0f) * 32767);
+        host->pointY = int16_t(std::clamp((y - p[1]) / p[3] * 2 - 1, -1.0f, 1.0f) * 32767);
+    }
+    host->pointing = down;
+}
+
 // The picture on screen: width, height, its shape (times 10000), then one ARGB value a pixel.
 JNI(jintArray, picture)(JNIEnv *env, jobject) {
     std::vector<jint> out;
@@ -905,11 +960,18 @@ JNI(jintArray, picture)(JNIEnv *env, jobject) {
         const Frame &f = host->frame;
         if (!f.width) return;
         const size_t count = size_t(f.width) * f.height;
+        const int turn = host->picture.turn;
+        const unsigned width = turn & 1 ? f.height : f.width, height = turn & 1 ? f.width : f.height;
         out.reserve(count + 3);
-        out.push_back(jint(f.width));
-        out.push_back(jint(f.height));
-        out.push_back(jint(host->aspect * 10000));
-        for (size_t i = 0; i < count; i++) {
+        out.push_back(jint(width));
+        out.push_back(jint(height));
+        out.push_back(jint((turn & 1 ? 1.0 / host->aspect : host->aspect) * 10000));
+        for (size_t k = 0; k < count; k++) {
+            // The same turn the shader makes, pixel by pixel.
+            const unsigned x = unsigned(k % width), y = unsigned(k / width);
+            const size_t i = turn == 1 ? size_t(x) * f.width + (f.width - 1 - y)
+                           : turn == 2 ? count - 1 - k
+                           : turn == 3 ? size_t(f.height - 1 - x) * f.width + y : k;
             if (f.wide) {
                 out.push_back(jint(reinterpret_cast<const uint32_t *>(f.pixels.data())[i] | 0xFF000000u));
             } else {

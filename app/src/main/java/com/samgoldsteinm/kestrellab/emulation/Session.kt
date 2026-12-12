@@ -11,6 +11,7 @@ import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.SystemFiles
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -51,6 +52,7 @@ object Session {
             lock.withLock {
                 var note: String? = null
                 val wrong = withContext(Dispatchers.IO) {
+                    SystemFiles.missing(game.system)?.let { return@withContext it }
                     val data = try {
                         Library.read(game)
                     } catch (_: Exception) {
@@ -59,11 +61,14 @@ object Session {
                         return@withContext "This game is too big to open."
                     }
                     val context = KestrelApp.context
-                    val system = File(context.filesDir, "System").apply { mkdirs() }
+                    val system = SystemFiles.folder
                     val saves = File(context.filesDir, "Saves").apply { mkdirs() }
-                    val options = game.system.options.flatMap { listOf(it.key, it.value) }.toTypedArray()
+                    val own = if (game.system.ownFolder) File(saves, game.id).apply { mkdirs() } else saves
+                    // For the few emulators that only open files: a copy that lasts as long as the game is being played.
+                    val content = File(context.cacheDir, "Playing").apply { deleteRecursively(); mkdirs() }
+                    val options = game.system.options().flatMap { listOf(it.key, it.value) }.toTypedArray()
                     Native.start("lib${game.system.core}_libretro.so", data, "${saves.path}/${game.id}.${game.extension}", system.path,
-                        saves.path, "${saves.path}/${game.id}.sav", options)?.let { return@withContext it }
+                        own.path, "${saves.path}/${game.id}.sav", content.path, options)?.let { return@withContext it }
                     val state = from ?: if (fresh || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
                     if (state != null) note = open(state)
                     null

@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import com.samgoldsteinm.kestrellab.KestrelApp
 import kotlin.math.abs
 
@@ -151,6 +152,9 @@ object Pads {
         send(held.values.firstOrNull { it.port == 0 })
     }
 
+    /** Where a finger is on the picture, in screen pixels, or null when it lifts. */
+    fun point(at: Offset?) = Native.pointer(at?.x ?: 0f, at?.y ?: 0f, at != null)
+
     private fun send(pad: Held?) {
         val port = pad?.port ?: 0
         val buttons = (pad?.keys ?: 0) or (pad?.sticks ?: 0) or if (port == 0) touch else 0
@@ -161,6 +165,7 @@ object Pads {
     fun release() {
         touch = 0
         held.values.forEach { it.keys = 0; it.sticks = 0; it.axes.fill(0) }
+        point(null)
         for (port in 0..3) Native.input(port, 0, 0, 0, 0, 0)
     }
 }

@@ -3,35 +3,96 @@ package com.samgoldsteinm.kestrellab.library
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
+/** A console's place on the iPhone app's colour arc, from teal to rose. */
+private fun arc(place: Float) = 0.47f + 0.48f * place / 17f
+
 /**
- * Every console this version plays, in release order. `id` is the iPhone app's name for it: libraries and saves moved
- * between devices depend on the two agreeing. `core` names the emulator's library (lib<core>_libretro.so).
+ * Every console this version plays, in release order, then the machines made for new games. `id` is the iPhone app's
+ * name for it: libraries and saves moved between devices depend on the two agreeing. `core` names the emulator's library
+ * (lib<core>_libretro.so).
  */
 enum class GameSystem(
     val id: String,
     val label: String,
     val tag: String,
     val core: String,
+    /** Endings that mean this console and no other. */
     val extensions: Set<String>,
     /** Width over height of its boxes. */
     val boxAspect: Float,
-    private val hueIndex: Int,
+    private val hue: Float,
+    /** Its folder in the libretro-thumbnails collection; empty when there is none. */
     val coverCollection: String,
     val year: Int,
     /** Emulator options set for this console; everything else stays at the core's default. */
-    val options: Map<String, String> = emptyMap(),
+    private val fixed: Map<String, String> = emptyMap(),
+    /** False when the emulator can't keep its place. */
+    val states: Boolean = true,
 ) {
-    Nes("nes", "NES", "NES", "mesen", setOf("nes", "unf", "unif"), 0.71f, 0,
-        "Nintendo_-_Nintendo_Entertainment_System", 1983),
-    Genesis("genesis", "Genesis", "GEN", "clownmdemu", setOf("md", "gen", "smd", "bin"), 0.71f, 2,
-        "Sega_-_Mega_Drive_-_Genesis", 1988),
-    GameBoy("gb", "Game Boy", "GB", "mgba", setOf("gb"), 1f, 3, "Nintendo_-_Game_Boy", 1989),
-    Snes("snes", "Super NES", "SNES", "mesens", setOf("sfc", "smc", "swc", "fig"), 1.4f, 1,
-        "Nintendo_-_Super_Nintendo_Entertainment_System", 1990),
-    GameBoyColor("gbc", "Game Boy Color", "GBC", "mgba", setOf("gbc"), 1f, 4, "Nintendo_-_Game_Boy_Color", 1998),
-    GameBoyAdvance("gba", "Game Boy Advance", "GBA", "mgba", setOf("gba"), 1f, 7, "Nintendo_-_Game_Boy_Advance", 2001);
+    ChannelF("channelF", "Channel F", "CHF", "freechaf", setOf("chf"), 0.71f, arc(-0.75f), "Fairchild_-_Channel_F", 1976),
+    Atari2600("atari2600", "Atari 2600", "2600", "stella", setOf("a26"), 0.71f, arc(-0.5f), "Atari_-_2600", 1977),
+    Odyssey2("odyssey2", "Odyssey²", "O²", "o2em", setOf("o2"), 0.71f, arc(-0.4375f), "Magnavox_-_Odyssey2", 1978),
+    Intellivision("intellivision", "Intellivision", "INTV", "freeintv", setOf("int"), 0.71f, arc(-0.375f), "Mattel_-_Intellivision", 1979),
+    GameAndWatch("gameAndWatch", "Game & Watch", "G&W", "gw", setOf("mgw"), 0.78f, arc(-0.3125f), "Handheld_Electronic_Game", 1980, states = false),
+    CreatiVision("creatiVision", "CreatiVision", "CRV", "jollycv", setOf("crv"), 0.71f, arc(-0.25f), "VTech_-_CreatiVision", 1981),
+    ColecoVision("colecoVision", "ColecoVision", "CV", "gearcoleco", setOf("col", "cv", "ddp"), 0.71f, arc(-0.25f), "Coleco_-_ColecoVision", 1982),
+    Atari5200("atari5200", "Atari 5200", "5200", "a5200", setOf("a52"), 0.71f, arc(-0.125f), "Atari_-_5200", 1982),
+    Vectrex("vectrex", "Vectrex", "VEC", "vecx", setOf("vec"), 0.71f, arc(-0.0625f), "GCE_-_Vectrex", 1982),
+    Nes("nes", "NES", "NES", "mesen", setOf("nes", "unf", "unif"), 0.71f, arc(0f), "Nintendo_-_Nintendo_Entertainment_System", 1983),
+    Sg1000("sg1000", "SG-1000", "SG", "gearsystem", setOf("sg", "mv"), 0.71f, arc(0.3333f), "Sega_-_SG-1000", 1983,
+        mapOf("gearsystem_aspect_ratio" to "4:3 DAR")),
+    MyVision("myVision", "My Vision", "MYV", "jollycv", setOf("myv"), 0.71f, arc(0.5833f), "", 1983),
+    SuperCassetteVision("superCassetteVision", "Super Cassette Vision", "SCV", "emuscv", setOf("cart"), 0.71f, arc(0.5f), "Epoch_-_Super_Cassette_Vision", 1984),
+    MasterSystem("masterSystem", "Master System", "SMS", "gearsystem", setOf("sms"), 0.71f, arc(0.6667f), "Sega_-_Master_System_-_Mark_III", 1985,
+        mapOf("gearsystem_aspect_ratio" to "4:3 DAR")),
+    Atari7800("atari7800", "Atari 7800", "7800", "prosystem", setOf("a78", "cdf"), 0.71f, arc(0.8333f), "Atari_-_7800", 1986),
+    PcEngine("pcEngine", "PC Engine", "PCE", "mednafen_pce_fast", setOf("pce"), 1f, arc(1.5f), "NEC_-_PC_Engine_-_TurboGrafx_16", 1987),
+    Genesis("genesis", "Genesis", "GEN", "clownmdemu", setOf("md", "gen", "smd", "bin"), 0.71f, arc(2f), "Sega_-_Mega_Drive_-_Genesis", 1988),
+    GameBoy("gb", "Game Boy", "GB", "mgba", setOf("gb"), 1f, arc(3f), "Nintendo_-_Game_Boy", 1989),
+    Lynx("lynx", "Lynx", "LYNX", "handy", setOf("lnx", "lyx"), 0.78f, arc(3.25f), "Atari_-_Lynx", 1989),
+    SuperGrafx("superGrafx", "SuperGrafx", "SGX", "mednafen_supergrafx", setOf("sgx"), 0.71f, arc(1.75f), "NEC_-_PC_Engine_SuperGrafx", 1989),
+    Snes("snes", "Super NES", "SNES", "mesens", setOf("sfc", "smc", "swc", "fig"), 1.4f, arc(1f), "Nintendo_-_Super_Nintendo_Entertainment_System", 1990),
+    GameGear("gameGear", "Game Gear", "GG", "gearsystem", setOf("gg"), 0.71f, arc(3.5f), "Sega_-_Game_Gear", 1990),
+    NeoGeo("neoGeo", "Neo Geo", "NEO GEO", "geolith", setOf("neo"), 0.71f, arc(18f), "SNK_-_Neo_Geo", 1990, mapOf("geolith_aspect" to "4:3")),
+    Supervision("supervision", "Supervision", "SV", "potator", setOf("sv"), 0.78f, arc(3.583f), "Watara_-_Supervision", 1992),
+    Jaguar("jaguar", "Jaguar", "JAG", "virtualjaguar", setOf("j64", "jag", "abs", "cof"), 0.71f, arc(3.375f), "Atari_-_Jaguar", 1993),
+    MegaDuck("megaDuck", "Mega Duck", "DUCK", "sameduck", setOf("duck"), 0.78f, arc(3.665f), "", 1993),
+    VirtualBoy("virtualBoy", "Virtual Boy", "VB", "mednafen_vb", setOf("vb", "vboy"), 0.71f, arc(3.75f), "Nintendo_-_Virtual_Boy", 1995,
+        // One picture, in the console's red on black, rather than one for each eye.
+        mapOf("vb_3dmode" to "anaglyph", "vb_anaglyph_preset" to "disabled", "vb_color_mode" to "black & red", "vb_vr" to "disabled",
+            "vb_right_analog_to_digital" to "enabled")),
+    GameBoyColor("gbc", "Game Boy Color", "GBC", "mgba", setOf("gbc"), 1f, arc(4f), "Nintendo_-_Game_Boy_Color", 1998),
+    NeoGeoPocket("ngp", "Neo Geo Pocket", "NGP", "mednafen_ngp", setOf("ngp", "ngc", "ngpc", "npc"), 0.78f, arc(4.333f), "SNK_-_Neo_Geo_Pocket_Color", 1998),
+    Vmu("vmu", "VMU", "VMU", "vemulator", setOf("vms", "dci"), 0.78f, arc(16.2f), "", 1998, states = false),
+    WonderSwan("wonderSwan", "WonderSwan", "WS", "mednafen_wswan", setOf("ws", "wsc", "pc2"), 0.78f, arc(4.667f), "Bandai_-_WonderSwan_Color", 1999),
+    GameBoyAdvance("gba", "Game Boy Advance", "GBA", "mgba", setOf("gba"), 1f, arc(7f), "Nintendo_-_Game_Boy_Advance", 2001),
+    PokemonMini("pokemonMini", "Pokémon Mini", "PM", "pokemini", setOf("min"), 0.78f, arc(7.5f), "Nintendo_-_Pokemon_Mini", 2001),
+    Ds("nds", "Nintendo DS", "DS", "melonds", setOf("nds", "dsi", "ids"), 1.1f, arc(10f), "Nintendo_-_Nintendo_DS", 2004,
+        mapOf("melonds_console_mode" to "DS", "melonds_touch_mode" to "Touch", "melonds_screen_layout" to "Top/Bottom", "melonds_use_fw_settings" to "disabled")),
 
-    private val hue: Float get() = 0.47f + 0.48f * hueIndex / 17f
+    Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
+    Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),
+    Pico8("pico8", "PICO-8", "PICO-8", "fake08", setOf("p8"), 1f, 0.22f, "", 2015),
+    Tic80("tic80", "TIC-80", "TIC-80", "tic80", setOf("tic"), 1f, 0.245f, "TIC-80", 2016),
+    LowResNx("lowResNX", "LowRes NX", "NX", "lowresnx", setOf("nx"), 1f, 0.295f, "LowRes_NX", 2017, states = false),
+    Arduboy("arduboy", "Arduboy", "ARDU", "arduous", setOf("hex", "arduboy"), 0.78f, 0.32f, "Arduboy_Inc_-_Arduboy", 2016),
+    Wasm4("wasm4", "WASM-4", "WASM-4", "wasm4", setOf("wasm"), 1f, 0.27f, "WASM-4", 2021),
+    MicroW8("microW8", "MicroW8", "UW8", "uw8", setOf("uw8"), 1f, 0.445f, "", 2022),
+    GameTank("gameTank", "GameTank", "GT", "gametank", setOf("gtr"), 1f, 0.47f, "", 2024);
+
+    /** Settings for the emulator, some of which depend on the player's own system files. */
+    fun options(): Map<String, String> = fixed + when (this) {
+        // The home console when its system file is there, otherwise the arcade machine, where Select is a coin.
+        NeoGeo -> mapOf("geolith_system_type" to if (SystemFiles.has("aes.zip")) "aes" else "mvs")
+        // Without the player's own file, the open-source one built into the emulator.
+        Atari5200 -> mapOf("a5200_bios" to if (SystemFiles.has("5200.rom")) "official" else "internal")
+        MasterSystem -> if (SystemFiles.has("bios.sms")) mapOf("gearsystem_bios_sms" to "Enabled") else emptyMap()
+        GameGear -> if (SystemFiles.has("bios.gg")) mapOf("gearsystem_bios_gg" to "Enabled") else emptyMap()
+        else -> emptyMap()
+    }
+
+    /** Emulators that write files of their own under fixed names: each game gets a folder, so two never share one. */
+    val ownFolder: Boolean get() = core !in setOf("mesen", "mesens", "mgba", "clownmdemu")
 
     /** The console's own colours, behind games that have no cover. */
     val gradient: Brush
@@ -40,12 +101,31 @@ enum class GameSystem(
 
     companion object {
         fun of(id: String) = entries.firstOrNull { it.id == id }
-        fun forExtension(extension: String) = entries.firstOrNull { extension in it.extensions }
+
+        private val byExtension = entries.flatMap { system -> system.extensions.map { it to system } }.toMap()
+
+        /** The console a file's name says it is for. PICO-8 also keeps its games inside pictures. */
+        fun forName(name: String): GameSystem? =
+            if (name.endsWith(".p8.png", ignoreCase = true)) Pico8 else byExtension[name.substringAfterLast('.', "").lowercase()]
+
+        /**
+         * Endings several consoles share (.bin, .rom): only the folder the player keeps them in can say which. A folder
+         * named for a console counts, however it is written: "Atari 2600", "atari2600", "Magnavox - Odyssey 2 (bin)".
+         */
+        private val shared = listOf("channelf" to ChannelF, "2600" to Atari2600, "5200" to Atari5200, "7800" to Atari7800, "odyssey" to Odyssey2,
+            "videopac" to Odyssey2, "intellivision" to Intellivision, "creativision" to CreatiVision, "coleco" to ColecoVision, "vectrex" to Vectrex,
+            "sg1000" to Sg1000, "cassettevision" to SuperCassetteVision, "mastersystem" to MasterSystem, "gamegear" to GameGear,
+            "supervision" to Supervision, "megaduck" to MegaDuck, "virtualboy" to VirtualBoy, "myvision" to MyVision, "vmu" to Vmu)
+        val sharedExtensions = setOf("bin", "rom")
+
+        fun forFolder(folder: String): GameSystem? {
+            val plain = folder.lowercase().filter { it.isLetterOrDigit() }
+            return shared.firstOrNull { it.first in plain }?.second
+        }
 
         /** Games of consoles that are coming later: counted when a folder is added, so nothing goes missing silently. */
-        val comingLater = setOf("cue", "chd", "iso", "n64", "z64", "v64", "nds", "dsi", "cso", "pbp", "3ds", "cci", "cia", "gdi",
-            "cdi", "rvz", "wbfs", "gcm", "gcz", "ciso", "wad", "xci", "nsp", "wua", "wux", "vpk", "sms", "gg", "sg", "pce", "a26",
-            "a52", "a78", "lnx", "j64", "vb", "ngp", "ngc", "ws", "wsc", "min", "32x", "fds", "d64", "adf", "tap", "tzx")
+        val comingLater = setOf("cue", "chd", "iso", "n64", "z64", "v64", "cso", "pbp", "3ds", "cci", "cia", "gdi",
+            "cdi", "rvz", "wbfs", "gcm", "gcz", "ciso", "wad", "xci", "nsp", "wua", "wux", "vpk", "32x", "fds", "d64", "adf", "tap", "tzx")
 
         private fun hsb(h: Float, s: Float, v: Float) = Color.hsv(((h % 1f) + 1f) % 1f * 360f, s, v)
     }

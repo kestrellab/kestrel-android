@@ -18,6 +18,7 @@ import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.SystemFiles
 import com.samgoldsteinm.kestrellab.ui.DeckStyle
 import com.samgoldsteinm.kestrellab.ui.Palette
 import com.samgoldsteinm.kestrellab.ui.TileStyle
@@ -70,10 +71,13 @@ object SelfTest {
         shot("01-empty")
         TestFolder.fill()
         Library.addFolder(DocumentsContract.buildTreeDocumentUri("${KestrelApp.context.packageName}.test", "root"))
-        wait(40) { Library.games.size >= TestFolder.EXPECTED && Library.progress == null }
-        check("a folder's games are found, with zips and folders inside it", Library.games.size == TestFolder.EXPECTED, Library.games.size)
+        wait(60) { Library.games.size >= TestFolder.expected && Library.progress == null }
+        check("a folder's games are found, with zips and folders inside it", Library.games.size == TestFolder.expected, "${Library.games.size} of ${TestFolder.expected}")
+        check("the player's own system files are kept", SystemFiles.has("colecovision.rom") && SystemFiles.has("o2rom.bin"))
         check("a zipped game is found", Library.games.any { it.entry != null })
-        check("every console is recognised", Library.systems.size == GameSystem.entries.size, Library.systems)
+        // There is no program of our own for these two yet, so nothing below says whether they work.
+        val untried = setOf(GameSystem.NeoGeo, GameSystem.GameAndWatch)
+        check("every console is recognised", Library.systems.toSet() == GameSystem.entries.toSet() - untried, GameSystem.entries.toSet() - untried - Library.systems.toSet())
         check("a text file and a disc track are not taken for games", Library.games.none { it.title == "notes" || it.title == "track" })
         Library.games.take(9).forEach { Library.markPlayed(it.id); delay(5) }
         val known = Library.games.first { it.title == "Micro Mages" }
@@ -98,9 +102,13 @@ object SelfTest {
         App.open(Page.HomeDesign); shot("05-home-design"); App.back()
         App.open(Page.Settings); shot("06-settings"); App.back()
         App.open(Page.Icons); shot("07-icons"); App.back()
+        App.open(Page.SystemFiles); shot("09-system-files"); App.back()
         App.quickMenu = true; shot("08-quick-menu"); App.quickMenu = false
 
-        for (system in GameSystem.entries) play(Library.games.first { it.system == system && it.fileName.startsWith("selftest") })
+        for (system in GameSystem.entries) {
+            val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") }
+            if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)
+        }
         val zipped = Library.games.first { it.entry != null }
         Session.play(zipped)
         check("a zipped game starts", wait(20) { Session.stage == Session.Stage.Playing }, Session.problem)
@@ -160,6 +168,43 @@ object SelfTest {
         leave()
     }
 
+    /** The consoles played from start to finish in `play`; the rest are tried more briefly. */
+    private val thorough = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.Genesis, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance)
+
+    /** Programs of ours that turn the screen blue. The others only loop: they show that the console starts and runs. */
+    private val turnsBlue = setOf(GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.Sg1000, GameSystem.PcEngine, GameSystem.SuperGrafx,
+        GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Pico8, GameSystem.Tic80, GameSystem.Wasm4, GameSystem.Ds)
+
+    private suspend fun tryOut(game: Game) {
+        val name = game.system.label
+        Session.play(game, fresh = true)
+        wait(20) { Session.stage != Session.Stage.Loading }
+        check("$name starts", Session.stage == Session.Stage.Playing, if (Session.stage == Session.Stage.Failed) Session.problem else Native.coreName())
+        if (Session.stage != Session.Stage.Playing) return leave()
+        delay(2500)
+        val from = Native.frames()
+        val began = System.nanoTime()
+        delay(2000)
+        val rate = (Native.frames() - from) / ((System.nanoTime() - began) / 1e9)
+        check("$name runs, no faster than it should", rate > 10 && rate < Native.rate() * 1.06, "%.1f of %.1f frames a second".format(rate, Native.rate()))
+        val colour = middle()
+        if (game.system in turnsBlue) check("$name shows its blue", blue(colour), "#%06X".format(colour)) else say("$name shows #%06X".format(colour))
+        say("SHOT 12-play-${game.system.id}")
+        delay(2500)
+        if (game.system.states) {
+            Session.save()
+            val saved = wait(8) { SaveStates.list(game.id).any { !it.automatic } }
+            check("$name saves its state", saved)
+            App.notice = null
+            if (saved) {
+                Session.pause()
+                Session.load(SaveStates.list(game.id).first { !it.automatic })
+                check("$name loads its state", wait(5) { !Session.paused }, App.notice)
+            }
+        }
+        leave()
+    }
+
     private suspend fun leave() {
         Session.leave()
         delay(1800)
@@ -203,14 +248,23 @@ class TestFolder : DocumentsProvider() {
             "Open Water", "Paper Kingdom", "Quiet Engine", "River Signal")
         /** Free games by their makers, by name only: the test programs under them, to see a real cover being found. */
         private val known = listOf("nes" to "Nova the Squirrel (World) (Aftermarket) (Unl)", "nes" to "Micro Mages (World) (Aftermarket) (Unl)")
-        const val EXPECTED = 5 + 1 + 18 + 2 + 1
+        var expected = 0
+            private set
 
         fun fill() {
             val assets = KestrelApp.context.assets
             root.deleteRecursively()
             File(root, "More/Deeper").mkdirs()
-            val programs = assets.list("selftest")!!.map { it to assets.open("selftest/$it").readBytes() }
-            for ((name, data) in programs) File(root, name).writeBytes(data)
+            fun copy(name: String) {
+                val inside = assets.list("selftest/$name").orEmpty()
+                if (inside.isEmpty()) File(root, name).writeBytes(assets.open("selftest/$name").use { it.readBytes() })
+                else { File(root, name).mkdirs(); inside.forEach { copy("$name/$it") } }
+            }
+            assets.list("selftest")!!.forEach(::copy)
+            // The stand-ins for system files have names of their own, and are not games.
+            val all = root.walk().filter { it.isFile && it.name.startsWith("selftest") }.toList()
+            val programs = listOf("nes", "sfc", "gb", "gba", "md").map { ending -> "selftest.$ending" to File(root, "selftest.$ending").readBytes() }
+            expected = all.size + 1 + names.size + known.size + 1
             File(root, "selftest.gbc").writeBytes(programs.first { it.first.endsWith(".gb") }.second)
             names.forEachIndexed { i, title ->
                 val (name, data) = programs[i % programs.size]
