@@ -67,12 +67,19 @@ Today a device uploads everything it syncs before the others can see any of it. 
 8. Forgetting or renaming a device removes its old `offers.json`, `wants.json` and `saves.json` with its catalog.
 9. A want is answered the next time a holder syncs. Until then the item says "Waiting for <device>".
 
-10. (Proposed 2026-12-12, built on Android.) What a player chooses to send is sent without being asked for, and the others add it
-   by themselves. `offers.json` says which with an optional `"sends": { "games": [<game key>], "bios": { "<path>": "<sha256>" } }`:
-   only what was picked on purpose, never what is merely there to choose from. The files are uploaded and in the catalog as
-   usual. A device adds each of these once: one its player removed later isn't added again. Older readers skip the field.
-   From an older device, Android adds the games it can play by themselves, as it can't tell; there is a switch for it. System
-   files from an older device always wait to be chosen.
+10. (Agreed with Windows 2026-12-12, waiting for the iPhone; built on Android.) What a player chooses to send is sent without
+    being asked for, and the others add it by themselves. `offers.json` says which with an optional
+    `"sends": { "games": [<game key>], "bios": { "<path>": "<sha256>" } }`: only what was picked on purpose, never what is merely
+    there to choose from. The files are uploaded and in the catalog as usual. Older readers skip the field.
+    - It is added once. The receiver remembers it, a game by its key and a system file by its path and hash, when the file is
+      in place, so one that failed is tried again. What its player removed doesn't come back by itself, even when it is
+      unmarked and marked again; it can still be picked by hand.
+    - A system file never replaces one already there, and firmware comes whole from one device or not at all. System files
+      never come by themselves otherwise.
+    - The receiver looks at its free space first. What doesn't fit is left to choose from, with a message, and the rest carries on.
+    - `sends` goes to every device in the folder. The sending screen says so.
+    - From a device without this, each app decides for itself: Android adds the games it can play, with a switch for it;
+      Windows leaves them to choose from.
 
 ## Where each app stands
 

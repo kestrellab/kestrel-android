@@ -76,7 +76,7 @@ fun WifiScreen() {
                 if (Share.older.isNotEmpty()) Txt("Sending only what you choose needs the newest Kestrel Lab on ${Share.older.joinToString(" and ")}. Until then, everything it syncs is sent.", 13f,
                     weight = 500, colour = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 8.dp))
             }
-            Card("To your iPhone", "What you choose is sent the next time the iPhone syncs.") {
+            Card("To your iPhone", "What you choose is sent the next time the iPhone syncs, to every device paired with this one.") {
                 val count = Library.games.count { it.id in Share.sending }
                 val files = Share.sendingFiles.size
                 LinkRow("Choose games and system files", if (count + files == 0) "None yet" else amount(count, files)) { App.open(Page.WifiSend()) }

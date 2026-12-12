@@ -46,6 +46,8 @@ class Offer(val key: String, val system: String, val title: String, val files: M
             val sent: Boolean) {
     val size = files.values.sumOf { it.size }
     val console = GameSystem.of(system)
+    /** What it is remembered by once it has been here: a system file by what is in it too. */
+    val mark get() = if (game != null) key else key + "#" + files.toSortedMap().values.joinToString("") { it.hash }.let { fingerprint(it.byteInputStream()).hash }
     /** One file, for a console this version plays. Any other game is kept until a version can. */
     val playable get() = game != null && console != null && files.size == 1
 }
@@ -117,7 +119,7 @@ object Share {
         val wants: Set<String> = emptySet(),
         /** Games another device sends go into the library by themselves. */
         val automatic: Boolean = true,
-        /** Games that have been here once: one the player removed isn't added again by itself. */
+        /** What has been here once (`Offer.mark`): one the player removed isn't added again by itself. */
         val met: Set<String> = emptySet(),
         /** Files of the folder that are kept only as the library's copy: by name in the folder, where they are under `received`. */
         val links: Map<String, Link> = emptyMap(),
@@ -140,6 +142,7 @@ object Share {
     private var foreground = false
     private val one = Mutex()
     private var again = false
+    private val tried = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     val on get() = memory.on
     val phones get() = memory.phones
@@ -330,6 +333,7 @@ object Share {
     fun phoneSynced(phone: Phone) {
         say(null)
         App.notice = "${phone.name} synced."
+        tried.clear()
         sync()
     }
 
@@ -437,10 +441,10 @@ object Share {
                 } while (again)
                 say(null)
                 // What was asked for and has been sent.
-                val come = offers.filter { it.ready && !it.here && (it.key in memory.wants || it.sent && memory.automatic && it.key !in memory.met) }
+                val come = offers.filter { it.ready && !it.here && (it.key in memory.wants || it.sent && memory.automatic && it.key !in tried && it.mark !in memory.met) }
                 if (come.isNotEmpty() && problem == null) {
-                    // Tried once: what doesn't fit is marked, and waits for the player.
-                    remember { it.copy(met = it.met + come.map { offer -> offer.key }) }
+                    // What fails, or doesn't fit, is marked for the player, and tried again after the next sync.
+                    tried += come.map { it.key }
                     receive(come)
                 }
             }
@@ -935,7 +939,7 @@ object Share {
                         else withContext(Dispatchers.IO) { keep(folder, offer, offer.game) }
                         picked = picked - offer.key
                         done += offer.title
-                        if (offer.key in memory.wants) remember { it.copy(wants = it.wants - offer.key) }
+                        remember { it.copy(wants = it.wants - offer.key, met = it.met + offer.mark) }
                     } catch (error: SyncProblem) {
                         failed += "${offer.title}: ${error.message}"
                         left += offer.key
