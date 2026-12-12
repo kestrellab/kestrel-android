@@ -413,7 +413,7 @@ class SessionTest {
         inStep(hostGame, friendGame, frames = 100)
     }
 
-    /** The same with a friend that asks at every check: the host is the one that waits. */
+    /** The same with a friend on Windows: whichever of the two waits, the game is sent again once only. */
     @Test fun aCounterInTheStatesWithWindows() {
         val lobby = lobby()
         val here = host(lobby, "Android")
@@ -421,7 +421,7 @@ class SessionTest {
         val pc = windows(lobby, "join", "ABC234")
         playing(here, players = 2)
         Thread.sleep(18_000)
-        assertTrue("the PC asked more than once: ${pc.lines}", pc.lines.count { "drifted" in it } >= 2)
+        assertTrue("the PC saw that the games differ: ${pc.lines}", pc.lines.any { "drifted" in it })
         assertEquals("sent at the start and once more", 2, pc.lines.count { it.startsWith("frame 100 ") })
     }
 

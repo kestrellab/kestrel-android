@@ -51,10 +51,15 @@ object Pads {
     var latched by mutableStateOf(0)
         private set
     private var jobs: List<Pair<Int, Int>> = emptyList()
+    /** The console has no use of its own for the triggers, so both together open rewind, as on the iPhone. */
+    private var triggersRewind = false
 
     /** The console's own mapping and held buttons, set as a game starts and whenever they change. */
     fun use(system: GameSystem, mapping: Mapping?, hold: Int) {
         jobs = PadSource.entries.map { it.bit to (mapping?.job(it) ?: it.standard(system)) }
+        triggersRewind = listOf(PadSource.L2, PadSource.R2).all { source ->
+            source.standard(system) != source.bit && (mapping?.job(source) ?: source.standard(system)) == source.standard(system)
+        }
         this.hold = hold
         latched = latched and hold
     }
@@ -136,6 +141,7 @@ object Pads {
             Session.pause()
         } else {
             send(pad)
+            triggers(pad)
         }
         return true
     }
@@ -168,7 +174,13 @@ object Pads {
         if (triggerR > 0.5f) sticks = sticks or Pad.R2
         pad.sticks = sticks
         send(pad)
+        triggers(pad)
         return true
+    }
+
+    private fun triggers(pad: Held) {
+        val both = Pad.L2 or Pad.R2
+        if (triggersRewind && ((pad.keys or pad.sticks) and both) == both) Session.openRewind()
     }
 
     /** The touch buttons, always player 1's. */

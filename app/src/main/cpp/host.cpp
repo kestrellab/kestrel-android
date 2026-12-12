@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -536,6 +537,171 @@ struct Room {
     }
 };
 
+// Where the pixel shown at x, y is in a frame, with the same turn the shader makes.
+size_t spot(const Frame &f, int turn, unsigned x, unsigned y) {
+    const size_t width = turn & 1 ? f.height : f.width, k = y * width + x;
+    return turn == 1 ? size_t(x) * f.width + (f.width - 1 - y)
+         : turn == 2 ? size_t(f.width) * f.height - 1 - k
+         : turn == 3 ? size_t(f.height - 1 - x) * f.width + y : k;
+}
+
+uint32_t colour(const Frame &f, size_t i) {
+    if (f.wide) return reinterpret_cast<const uint32_t *>(f.pixels.data())[i] | 0xFF000000u;
+    const uint16_t p = reinterpret_cast<const uint16_t *>(f.pixels.data())[i];
+    const unsigned r = p >> 11, g = (p >> 5) & 63, b = p & 31;
+    return 0xFF000000u | ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31);
+}
+
+// The last stretch of a game, to go back to: its state and a small picture every quarter of a second. Only the newest
+// state is kept whole. Each older one is what differs from the one after it, so letting go of the oldest costs nothing
+// and a minute of a game takes a few megabytes. The game's thread only.
+class Rewind {
+public:
+    static constexpr int Every = 15;                  // frames
+    static constexpr size_t Budget = size_t(160) << 20, Largest = size_t(20) << 20;
+
+    struct Preview {
+        unsigned width = 0, height = 0;
+        double shape = 1;
+        std::vector<uint16_t> pixels;
+    };
+    struct Moment {
+        uint64_t at = 0;
+        bool whole = false;
+        std::vector<uint8_t> state; // empty for the newest
+        std::shared_ptr<Preview> picture;
+        bool own = false;           // the first moment with this picture
+    };
+
+    std::deque<Moment> moments;
+    size_t used = 0;
+    unsigned limit = 0, pictureEvery = 1, sincePicture = 0;
+
+    void clear() {
+        moments.clear();
+        newest = {};
+        used = 0;
+        sincePicture = 0;
+    }
+
+    // `state` is swapped for a buffer to use again.
+    void add(std::vector<uint8_t> &state, uint64_t at, const Frame &frame, int turn, double aspect) {
+        if (!moments.empty()) {
+            Moment &last = moments.back();
+            last.whole = newest.size() != state.size();
+            last.state = last.whole ? newest : difference(newest, state);
+            used += last.state.size();
+        }
+        used += state.size() - newest.size();
+        newest.swap(state);
+        Moment next;
+        next.at = at;
+        if (!moments.empty() && ++sincePicture < pictureEvery) {
+            next.picture = moments.back().picture;
+        } else {
+            sincePicture = 0;
+            next.picture = small(frame, turn, aspect);
+            next.own = true;
+            used += next.picture->pixels.size() * 2;
+        }
+        moments.push_back(std::move(next));
+        while (moments.size() > 1 && (moments.size() > limit || used > Budget)) {
+            Moment &first = moments.front();
+            used -= first.state.size();
+            if (first.own) {
+                // The next one may still show the same picture.
+                if (moments[1].picture == first.picture) moments[1].own = true;
+                else used -= first.picture->pixels.size() * 2;
+            }
+            moments.pop_front();
+        }
+    }
+
+    std::vector<uint8_t> state(size_t index) const {
+        std::vector<uint8_t> now = newest;
+        for (size_t i = moments.size() - 1; i-- > index;) {
+            if (moments[i].whole) now = moments[i].state;
+            else apply(moments[i].state, now);
+        }
+        return now;
+    }
+
+    // Everything after this moment never happened.
+    void keep(size_t index, std::vector<uint8_t> &&state) {
+        while (moments.size() > index + 1) {
+            used -= moments.back().state.size();
+            if (moments.back().own) used -= moments.back().picture->pixels.size() * 2;
+            moments.pop_back();
+        }
+        used -= moments.back().state.size();
+        moments.back().state = {};
+        moments.back().whole = false;
+        used += state.size();
+        used -= newest.size();
+        newest = std::move(state);
+        sincePicture = pictureEvery; // the next one gets a picture of its own
+    }
+
+private:
+    std::vector<uint8_t> newest, scratch;
+
+    // Runs of eight bytes: how many are the same in both, how many aren't, and the older ones of those. The bytes left
+    // over at the end are always kept.
+    const std::vector<uint8_t> &difference(const std::vector<uint8_t> &older, const std::vector<uint8_t> &newer) {
+        scratch.clear();
+        const size_t words = older.size() / 8;
+        auto differs = [&](size_t i) { return memcmp(&older[i * 8], &newer[i * 8], 8) != 0; };
+        auto put = [&](const void *data, size_t size) {
+            const size_t at = scratch.size();
+            scratch.resize(at + size);
+            memcpy(&scratch[at], data, size);
+        };
+        for (size_t i = 0; i < words;) {
+            uint32_t run[2] = {0, 0};
+            while (i < words && !differs(i)) i++, run[0]++;
+            const size_t from = i;
+            while (i < words && differs(i)) i++, run[1]++;
+            put(run, sizeof run);
+            if (run[1]) put(&older[from * 8], size_t(run[1]) * 8);
+        }
+        if (older.size() % 8) put(&older[words * 8], older.size() % 8);
+        return scratch;
+    }
+
+    static void apply(const std::vector<uint8_t> &change, std::vector<uint8_t> &state) {
+        const size_t words = state.size() / 8, rest = state.size() % 8;
+        size_t at = 0;
+        for (size_t i = 0; i < words;) {
+            uint32_t run[2];
+            memcpy(run, &change[at], sizeof run);
+            at += sizeof run;
+            i += run[0];
+            if (run[1]) memcpy(&state[i * 8], &change[at], size_t(run[1]) * 8);
+            at += size_t(run[1]) * 8;
+            i += run[1];
+        }
+        if (rest) memcpy(&state[words * 8], &change[at], rest);
+    }
+
+    static std::shared_ptr<Preview> small(const Frame &f, int turn, double aspect) {
+        auto out = std::make_shared<Preview>();
+        if (!f.width || !f.height) return out;
+        const unsigned width = turn & 1 ? f.height : f.width, height = turn & 1 ? f.width : f.height;
+        const unsigned longest = std::max(width, height), to = std::min(longest, 320u);
+        out->width = std::max(1u, width * to / longest);
+        out->height = std::max(1u, height * to / longest);
+        out->shape = turn & 1 ? 1.0 / aspect : aspect;
+        out->pixels.resize(size_t(out->width) * out->height);
+        for (unsigned y = 0; y < out->height; y++) {
+            for (unsigned x = 0; x < out->width; x++) {
+                const uint32_t c = colour(f, spot(f, turn, x * width / out->width, y * height / out->height));
+                out->pixels[size_t(y) * out->width + x] = uint16_t(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x1F));
+            }
+        }
+        return out;
+    }
+};
+
 struct Request {
     bool room = false; // for online play: a pad in every port
     std::string core, path, system, saves, battery, content;
@@ -617,14 +783,9 @@ public:
     }
 
     bool save(const std::string &path) {
-        bool ok = false;
-        call([&] {
-            const size_t size = core.serialize_size();
-            if (!size) return;
-            std::vector<uint8_t> state(size);
-            ok = core.serialize(state.data(), size) && writeWhole(path, state.data(), size);
-        });
-        return ok;
+        // Only the copy is made on the game's thread, so saving while it plays isn't felt.
+        const std::vector<uint8_t> now = state();
+        return !now.empty() && writeWhole(path, now.data(), now.size());
     }
 
     bool restore(const std::string &path) {
@@ -638,6 +799,72 @@ public:
                 core.run();
                 present(true);
             }
+        });
+        return ok;
+    }
+
+    // How far back the game can go: so many moments, with a picture for every so many. None turns it off.
+    void remember(unsigned limit, unsigned pictureEvery) {
+        call([&] {
+            if (limit == rewind.limit && pictureEvery == rewind.pictureEvery) return;
+            rewind.clear();
+            rewind.limit = limit;
+            rewind.pictureEvery = std::max(1u, pictureEvery);
+            rewindOff = rewindSlow = rewindMisses = sinceMoment = 0;
+        });
+    }
+
+    // Why there is nothing to go back to (0 no reason, 1 it slowed the game, 2 it has no states, 3 turned off), the
+    // frame the game is at, and the frame of every moment, the oldest first. The last one is now.
+    std::vector<jint> moments() {
+        std::vector<jint> out;
+        call([&] {
+            if (rewind.limit && !rewindOff && !room && !rewind.moments.empty() && rewind.moments.back().at != played) moment();
+            out.push_back(rewind.limit && !room ? rewindOff : 3);
+            out.push_back(jint(played));
+            if (!room) for (const auto &one : rewind.moments) out.push_back(jint(one.at));
+        });
+        return out;
+    }
+
+    // Like `picture`: width, height, shape, then one ARGB value a pixel.
+    std::vector<jint> momentPicture(size_t index) {
+        std::vector<jint> out;
+        call([&] {
+            if (index >= rewind.moments.size()) return;
+            const Rewind::Preview &p = *rewind.moments[index].picture;
+            if (p.pixels.empty()) return;
+            out.reserve(p.pixels.size() + 3);
+            out.push_back(jint(p.width));
+            out.push_back(jint(p.height));
+            out.push_back(jint(p.shape * 10000));
+            for (const uint16_t c : p.pixels) {
+                const unsigned r = c >> 11, g = (c >> 5) & 63, b = c & 31;
+                out.push_back(jint(0xFF000000u | ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31)));
+            }
+        });
+        return out;
+    }
+
+    // Plays on from a moment; what came after it is forgotten. When the game can't go there it stays where it is.
+    bool goBack(size_t index) {
+        bool ok = false;
+        call([&] {
+            if (room || index >= rewind.moments.size()) return;
+            std::vector<uint8_t> then = rewind.state(index);
+            std::vector<uint8_t> now(core.serialize_size());
+            const bool safe = !now.empty() && core.serialize(now.data(), now.size());
+            if (!core.unserialize(then.data(), then.size())) {
+                if (safe) core.unserialize(now.data(), now.size());
+                return;
+            }
+            played = rewind.moments[index].at;
+            rewind.keep(index, std::move(then));
+            sinceMoment = 0;
+            core.run();
+            played++;
+            present(true);
+            ok = true;
         });
         return ok;
     }
@@ -684,6 +911,7 @@ public:
             room.reset();
             held = pads;
             taken = true;
+            rewind.clear();
             if (!global) return;
             JNIEnv *env = nullptr;
             if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK && vm->AttachCurrentThread(&env, nullptr) != JNI_OK) {
@@ -743,6 +971,41 @@ public:
     void present(bool changed) { picture.draw(frame, aspect, changed); }
 
 private:
+    // Keeps this moment for rewinding.
+    void moment() {
+        const size_t size = core.serialize_size();
+        if (size > Rewind::Largest) {
+            rewindOff = 2;
+            return rewind.clear();
+        }
+        spare.resize(size);
+        if (!size || !core.serialize(spare.data(), size)) {
+            if (++rewindMisses >= 8) {
+                rewindOff = 2;
+                rewind.clear();
+            }
+            return;
+        }
+        rewindMisses = 0;
+        rewind.add(spare, played, frame, picture.turn, aspect);
+    }
+
+    // After every frame. A game that keeping them slows down does without.
+    void keepMoment() {
+        played++;
+        if (!rewind.limit || rewindOff || ++sinceMoment < Rewind::Every) return;
+        sinceMoment = 0;
+        const double began = now();
+        moment();
+        if (frames < 120) return; // still loading
+        if (now() - began > 0.6 / fps) rewindSlow++;
+        else if (rewindSlow > 0) rewindSlow--;
+        if (rewindSlow < 8) return;
+        LOG("rewind off: keeping a moment took %.1f ms", (now() - began) * 1000);
+        rewindOff = 1;
+        rewind.clear();
+    }
+
     // One frame with run-ahead, as RetroArch does with a single core: the real frame moves the game on with its sound,
     // its state is kept, the game runs on with the same buttons out of hearing, and that picture is the one shown.
     void runAhead() {
@@ -955,6 +1218,7 @@ private:
             } else {
                 if (ahead > 0 && pace < 1.01f) runAhead(); else core.run();
                 frames++;
+                keepMoment();
             }
             next += 1.0 / (fps * pace);
             const double time = now();
@@ -1122,7 +1386,10 @@ private:
     std::string folder, name, extension, problem, copied;
     retro_game_info_ext extended{};
     retro_pixel_format format = RETRO_PIXEL_FORMAT_0RGB1555;
-    std::vector<uint8_t> battery, kept;
+    std::vector<uint8_t> battery, kept, spare;
+    Rewind rewind;
+    uint64_t played = 0; // frames of the game as it stands: goes back with it
+    int rewindOff = 0, rewindSlow = 0, rewindMisses = 0, sinceMoment = 0;
     Pad frozen[4];       // the buttons as they were, for the frames run ahead of the game
     bool hidden = false; // one of those frames is running
     std::unique_ptr<Room> room;
@@ -1256,6 +1523,22 @@ JNI(jlong, frames)(JNIEnv *, jobject) { auto host = game(); return host ? jlong(
 JNI(jint, peak)(JNIEnv *, jobject) { auto host = game(); return host ? host->sound.peak.load() : 0; }
 JNI(jstring, coreName)(JNIEnv *env, jobject) { auto host = game(); return env->NewStringUTF(host ? host->coreName.c_str() : ""); }
 
+static jintArray numbers(JNIEnv *env, const std::vector<jint> &all) {
+    if (all.empty()) return nullptr;
+    jintArray result = env->NewIntArray(jsize(all.size()));
+    if (result) env->SetIntArrayRegion(result, 0, jsize(all.size()), all.data());
+    return result;
+}
+JNI(void, remember)(JNIEnv *, jobject, jint limit, jint pictureEvery) {
+    if (auto host = game()) host->remember(unsigned(std::max(0, limit)), unsigned(std::max(1, pictureEvery)));
+}
+JNI(jintArray, moments)(JNIEnv *env, jobject) { auto host = game(); return numbers(env, host ? host->moments() : std::vector<jint>()); }
+JNI(jintArray, momentPicture)(JNIEnv *env, jobject, jint index) {
+    auto host = game();
+    return numbers(env, host && index >= 0 ? host->momentPicture(size_t(index)) : std::vector<jint>());
+}
+JNI(jboolean, goBack)(JNIEnv *, jobject, jint index) { auto host = game(); return host && index >= 0 && host->goBack(size_t(index)); }
+
 JNI(void, room)(JNIEnv *env, jobject, jobject room) {
     auto host = game();
     if (!host) return;
@@ -1333,18 +1616,7 @@ JNI(jintArray, picture)(JNIEnv *env, jobject) {
         out.push_back(jint(height));
         out.push_back(jint((turn & 1 ? 1.0 / host->aspect : host->aspect) * 10000));
         for (size_t k = 0; k < count; k++) {
-            // The same turn the shader makes, pixel by pixel.
-            const unsigned x = unsigned(k % width), y = unsigned(k / width);
-            const size_t i = turn == 1 ? size_t(x) * f.width + (f.width - 1 - y)
-                           : turn == 2 ? count - 1 - k
-                           : turn == 3 ? size_t(f.height - 1 - x) * f.width + y : k;
-            if (f.wide) {
-                out.push_back(jint(reinterpret_cast<const uint32_t *>(f.pixels.data())[i] | 0xFF000000u));
-            } else {
-                const uint16_t p = reinterpret_cast<const uint16_t *>(f.pixels.data())[i];
-                const unsigned r = p >> 11, g = (p >> 5) & 63, b = p & 31;
-                out.push_back(jint(0xFF000000u | ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31)));
-            }
+            out.push_back(jint(colour(f, spot(f, turn, unsigned(k % width), unsigned(k / width)))));
         }
     });
     if (out.empty()) return nullptr;

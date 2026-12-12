@@ -41,6 +41,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -75,6 +76,7 @@ import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.Manuals
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -161,6 +163,13 @@ fun GamePage(id: String) {
                     GlassTile(if (game.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", Modifier.weight(1f),
                         if (game.favorite) "Yes" else "No", if (game.favorite) p.v else Color.White) { Library.toggleFavorite(game.id) }
                     GlassTile(Icons.Outlined.DeleteOutline, "Remove", Modifier.weight(1f), if (game.isCopy) "Its saves stay" else "The file stays", p.rose) { removing = true }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val manual = Manuals.of(game)
+                    val looking = Manuals.searching(game.id)
+                    if (manual != null) GlassTile(Icons.AutoMirrored.Outlined.MenuBook, "Read the manual", Modifier.weight(1f)) { App.reading = game }
+                    GlassTile(Icons.Outlined.ImageSearch, if (manual == null) "Manual" else "Change manual", Modifier.weight(1f),
+                        if (looking) "Looking for it…" else if (manual == null) "Find it online or choose a file" else "") { App.open(Page.Manual(game.id)) }
                 }
                 GlassTile(Icons.Outlined.Tune, "Game settings", Modifier.fillMaxWidth(), "Picture, sound, language and buttons, for this game") { App.open(Page.GameSettings(game.id)) }
                 if (game.system in OnlinePlay.systems) GlassTile(Icons.Outlined.Groups, "Play online", Modifier.fillMaxWidth(), "With friends, by room code") { App.open(Page.Online(game.id)) }

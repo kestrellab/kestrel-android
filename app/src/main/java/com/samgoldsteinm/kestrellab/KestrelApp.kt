@@ -19,7 +19,9 @@ import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.LibrarySort
+import com.samgoldsteinm.kestrellab.library.Manuals
 import com.samgoldsteinm.kestrellab.library.SystemFiles
+import com.samgoldsteinm.kestrellab.music.Music
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.ui.SettingsPart
 import com.samgoldsteinm.kestrellab.ui.DeckStyle
@@ -35,7 +37,7 @@ class KestrelApp : Application() {
         super.onCreate()
         context = this
         // Made here, before any screen: Compose state first made inside a screen can't be read elsewhere until it's done.
-        listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share).hashCode()
+        listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share, Manuals, Manuals.Batch, Art.All, Music).hashCode()
     }
 
     companion object {
@@ -53,6 +55,8 @@ object App {
     var quickMenu by mutableStateOf(false)
     /** True while the last thing touched was a controller: button hints and the controller's layout follow it. */
     var controller by mutableStateOf(false)
+    /** The game whose manual is open, over whatever else is on screen. */
+    var reading by mutableStateOf<Game?>(null)
     /** A sentence for the player, shown briefly at the bottom. */
     var notice by mutableStateOf<String?>(null)
 
@@ -73,6 +77,12 @@ sealed interface Page {
     data object Icons : Page
     /** Covers to choose from for a game. */
     data class Covers(val id: String) : Page
+    /** One game's manual: which it is, and where to get one. */
+    data class Manual(val id: String) : Page
+    data object Manuals : Page
+    data object MenuMusic : Page
+    data object SaveBackup : Page
+    data object SaveImport : Page
     /** Playing with friends; from a game's page, with that game. */
     data class Online(val id: String? = null) : Page
     data object Licences : Page
@@ -101,6 +111,8 @@ object Prefs {
 
     private fun text(key: String) = Setting({ store.getString(key, null).orEmpty() }, { store.edit { putString(key, it) } })
 
+    private fun word(key: String, default: String) = Setting({ store.getString(key, null) ?: default }, { store.edit { putString(key, it) } })
+
     private fun number(key: String, default: Float) =
         Setting({ store.getFloat(key, default) }, { store.edit { putFloat(key, it) } })
 
@@ -120,6 +132,13 @@ object Prefs {
     var touchGrid by flag("layout.touch", false)
     var controllerGrid by flag("layout.controller", true)
     var onlineCovers by flag("covers.online", true)
+    var autoManuals by flag("manuals.automatic", false)
+    var music by flag("music.on", false)
+    var musicLevel by number("music.level", 0.5f)
+    /** A MenuTrack's name, or a Song's choice. */
+    var musicTrack by word("music.track", "Glass")
+    var backupStates by flag("saveBackup.includeStates", false)
+    var manualsOnMobile by flag("manuals.mobile", false)
 
     var smoothPicture by flag("picture.smooth", false)
     var handheldEffect by choice("screenEffect.handheld", ScreenEffect.None)
@@ -138,6 +157,7 @@ object Prefs {
     var vibration by flag("touch.vibration", true)
     var playerName by text("online.name")
     var resumeGames by flag("play.resume", true)
+    var rewind by flag("play.rewind", true)
     var volume by number("sound.volume", 1f)
     var settingsPart by choice("settings.part", SettingsPart.Display)
 }

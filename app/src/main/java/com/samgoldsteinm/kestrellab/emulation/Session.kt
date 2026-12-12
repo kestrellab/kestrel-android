@@ -49,6 +49,9 @@ object Session {
         private set
     var speed by mutableFloatStateOf(1f)
         private set
+    /** The moments to go back to are on screen. */
+    var rewinding by mutableStateOf(false)
+        private set
     /** Goes up when a state is written or removed, so lists of them look again. */
     var savesChanged by mutableStateOf(0)
         private set
@@ -74,6 +77,7 @@ object Session {
         App.playing = game
         stage = Stage.Loading
         paused = false
+        rewinding = false
         speed = 1f
         KestrelApp.scope.launch {
             lock.withLock {
@@ -177,8 +181,14 @@ object Session {
         watch = KestrelApp.scope.launch {
             var frames = Native.frames()
             var time = System.nanoTime()
+            var unsaved = 0
             while (isActive) {
                 delay(1000)
+                // Should Android end the app without a word, at most half a minute is lost.
+                if (++unsaved >= 30 && online == null && game.system.states) {
+                    unsaved = 0
+                    keepPlace(game)
+                }
                 val now = Native.frames()
                 val at = System.nanoTime()
                 rate = (now - frames) * 1e9f / (at - time)
@@ -190,6 +200,12 @@ object Session {
                     3, 4 -> App.notice = "Run-ahead is off: this game can't use it."
                 }
             }
+        }
+    }
+
+    private fun keepPlace(game: Game) {
+        KestrelApp.scope.launch {
+            lock.withLock { if (App.playing?.id == game.id && !guest) withContext(Dispatchers.IO) { SaveStates.write(game.id, automatic = true) } }
         }
     }
 
@@ -207,6 +223,9 @@ object Session {
         val own = GameSettings[game]
         Native.latency(own.latency().milliseconds)
         Native.ahead(own.ahead(game.system).ordinal)
+        // Three minutes where states are small, with a picture a second; half a minute elsewhere.
+        val long = game.system in LONG_REWIND
+        Native.remember(if (!Prefs.rewind || !game.system.states) 0 else if (long) 720 else 120, if (long) 4 else 1)
         Pads.use(game.system, Mappings.active(game), own.hold)
         applyArea()
     }
@@ -214,6 +233,7 @@ object Session {
     fun resume() {
         if (!paused || stage != Stage.Playing) return
         paused = false
+        rewinding = false
         if (online != null) return
         since = System.currentTimeMillis()
         go()
@@ -225,6 +245,7 @@ object Session {
         val running = stage == Stage.Playing
         val keep = running && !guest
         away = false
+        rewinding = false
         online?.left?.invoke()
         online = null
         if (running) halt()
@@ -287,6 +308,45 @@ object Session {
     fun changeVolume(value: Float) {
         Prefs.volume = value
         Native.volume(value)
+    }
+
+    // ---- Rewind ----------------------------------------------------------------------------------------------------
+
+    private val LONG_REWIND = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance, GameSystem.Genesis)
+
+    /** The moments this game can go back to, the oldest first and now last, in seconds before now. */
+    class Moments(val back: FloatArray, /** Why there are none, in words for the player. */ val none: String)
+
+    val canRewind: Boolean get() = online == null && stage == Stage.Playing && Prefs.rewind && App.playing?.system?.states == true
+
+    fun openRewind() {
+        if (!canRewind || rewinding) return
+        pause()
+        rewinding = true
+    }
+
+    /** Back to the pause menu. */
+    fun closeRewind() { rewinding = false }
+
+    suspend fun moments(): Moments = withContext(Dispatchers.IO) {
+        val all = Native.moments() ?: intArrayOf(3, 0)
+        val rate = Native.rate().coerceAtLeast(1f)
+        Moments(FloatArray(all.size - 2) { (all[1] - all[it + 2]) / rate }, when (all[0]) {
+            1 -> "Rewind is off for this game: keeping its place slowed the game down."
+            2 -> "This game's emulator can't rewind."
+            3 -> "Rewind is turned off."
+            else -> "Play a little longer to have something to go back to."
+        })
+    }
+
+    /** Plays on from that moment. */
+    fun goBack(index: Int) {
+        KestrelApp.scope.launch {
+            val ok = lock.withLock { withContext(Dispatchers.IO) { Native.goBack(index) } }
+            if (ok) return@launch resume()
+            closeRewind()
+            App.notice = "That moment couldn't be brought back. The game is where it was."
+        }
     }
 
     fun restart() {

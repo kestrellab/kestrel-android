@@ -33,6 +33,15 @@ object Native {
     external fun save(path: String): Boolean
     external fun load(path: String): Boolean
     external fun picture(): IntArray?
+    /** How many moments to keep for rewinding, one every 15 frames, and one picture for every so many; 0 for none. */
+    external fun remember(limit: Int, pictureEvery: Int)
+    /** Why there are none (0 no reason, 1 it slowed the game, 2 the game has no states, 3 off), the frame the game is at,
+     * then the frame of every moment, oldest first. */
+    external fun moments(): IntArray?
+    /** A moment's small picture, as `picture` gives it. */
+    external fun momentPicture(index: Int): IntArray?
+    /** Plays on from that moment. */
+    external fun goBack(index: Int): Boolean
     external fun frames(): Long
     /** The console's own speed, in frames a second. */
     external fun rate(): Float

@@ -44,10 +44,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -83,6 +85,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.R
 import com.samgoldsteinm.kestrellab.emulation.Pads
@@ -91,6 +94,7 @@ import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
+import com.samgoldsteinm.kestrellab.library.Manuals
 import kotlinx.coroutines.delay
 
 /** The game, full screen, with the touch buttons when no controller is connected. */
@@ -156,6 +160,13 @@ fun Player(game: Game) {
                     Alignment.Center) { Icon(Icons.Rounded.Menu, "Menu", Modifier.size(20.dp), Color.White) }
             }
         }
+        if (!touch && Session.canRewind && !Session.paused) {
+            // A controller hides the touch buttons; this one stays in reach.
+            Box(with(density) { Modifier.align(Alignment.TopEnd).offset(x = -right.toDp() - 14.dp, y = 12.dp + if (upright) top.toDp() else 0.dp) }
+                .fading { alpha = Prefs.padOpacity * 0.6f }.size(40.dp).tap(20.dp, reachable = false) { Session.openRewind() }.glass(20.dp, 0.3f), Alignment.Center) {
+                Icon(Icons.Rounded.FastRewind, "Rewind", Modifier.size(20.dp), Color.White)
+            }
+        }
         if (Session.stage == Session.Stage.Playing && !Session.paused) {
             // Beside the menu button where there is one, faint enough to forget.
             val at = with(density) {
@@ -167,7 +178,8 @@ fun Player(game: Game) {
             RoomBadge(Modifier.align(Alignment.TopCenter).offset(y = with(density) { top.toDp() } + 10.dp))
         AnimatedVisibility(Session.stage == Session.Stage.Loading, enter = fadeIn(tween(0)), exit = fadeOut(tween(220))) { Loading(game) }
         if (Session.stage == Session.Stage.Failed) Failed(game)
-        AnimatedVisibility(Session.paused && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
+        AnimatedVisibility(Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) { RewindView(game) }
+        AnimatedVisibility(Session.paused && !Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { Session.resume() }, Alignment.Center) {
                 PauseCard(game)
             }
@@ -305,7 +317,9 @@ private fun PauseCard(game: Game) {
                     if (!game.system.states) Txt("This console's emulator can't keep save states. Saves made inside a game still work.", 12f, weight = 500,
                         colour = Wafer.copy(alpha = 0.6f))
                     ActionRow {
+                        if (Session.canRewind) Action(Icons.Rounded.FastRewind, "Rewind", Modifier.weight(1f)) { Session.openRewind() }
                         if (room) Action(Icons.Rounded.Close, "Leave the room", Modifier.weight(1f)) { Session.endOnline() }
+                        if (Manuals.of(game) != null) Action(Icons.AutoMirrored.Rounded.MenuBook, "Manual", Modifier.weight(1f)) { App.reading = game }
                         Action(Icons.Rounded.Close, "Exit game", Modifier.weight(1f), destructive = true) { Session.leave() }
                     }
                 }

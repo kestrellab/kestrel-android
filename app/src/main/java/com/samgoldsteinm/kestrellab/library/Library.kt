@@ -106,6 +106,7 @@ object Library {
             }
         }
         data = read
+        Manuals.load()
         loaded = true
         // New games in the folders turn up by themselves.
         if (read.folders.isNotEmpty()) rescan(quiet = true)
@@ -156,6 +157,7 @@ object Library {
     }
 
     fun removeFolder(folder: String) {
+        Manuals.found(listOf(folder), emptyList())
         val inside = data.games.filter { it.uri.startsWith(folder) }.map { it.id }.toSet()
         change(data.copy(folders = data.folders - folder, games = data.games.filter { it.id !in inside }))
         runCatching {
@@ -212,7 +214,7 @@ object Library {
 
     fun addFiles(uris: List<Uri>) {
         KestrelApp.scope.launch {
-            val found = withContext(Dispatchers.IO) {
+            val picked = withContext(Dispatchers.IO) {
                 uris.map { uri ->
                     val resolver = KestrelApp.context.contentResolver
                     runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -229,7 +231,9 @@ object Library {
                     Found(uri, name, size)
                 }
             }
-            take(found, Tally(), quiet = false, restoring = true)
+            val (manuals, found) = picked.partition { Manuals.isManual(it.name) }
+            if (manuals.isNotEmpty()) Manuals.add(manuals.map { it.uri })
+            if (found.isNotEmpty()) take(found, Tally(), quiet = false, restoring = true)
         }
     }
 
@@ -243,7 +247,9 @@ object Library {
             if (!quiet) progress = "Looking for games"
             withContext(Dispatchers.IO) { trees.flatMap { tree -> runCatching { walk(tree) }.getOrDefault(emptyList()) } }
         }
-        take(found, Tally(), quiet, restoring)
+        val (manuals, rest) = found.partition { Manuals.isManual(it.name) }
+        Manuals.found(trees.map { it.toString() }, manuals.map { Manual(it.uri.toString(), it.name, it.size) })
+        take(rest, Tally(), quiet, restoring)
     }
 
     /** Every file under a folder, with its name and size, without opening any. */
@@ -289,6 +295,7 @@ object Library {
         if (added.isNotEmpty()) {
             val ids = added.mapTo(mutableSetOf()) { it.id }
             change(data.copy(games = data.games + added, removed = data.removed - ids))
+            Manuals.gamesAdded(added)
         }
         progress = null
         if (quiet && added.isEmpty()) return

@@ -23,12 +23,13 @@ and how far the work is. It is kept up to date with each build.
 | --- | --- |
 | Home: Jump back in (Spotlight, Book stacks, Cinema, Spines), console chips, grid | Written |
 | Tile styles (5), colour themes, app icons, Home design with a live preview | Written. Icons are activity aliases; some launchers take a moment to follow |
-| Console grid, with its own choice for touch and controller | Written. Hold A options, menu sounds and music: to do |
-| Game page | Cover, facts, saves, rename, remove. To do: wide art, notes, manuals, cheats, per-game settings, compatibility |
+| Console grid, with its own choice for touch and controller | Written. Hold A options and menu sounds: to do |
+| Menu music | Written: `music/`, the iPhone's seven tracks made by the app, or the player's songs |
+| Game page | Cover, facts, saves, rename, remove. To do: wide art, notes, cheats, per-game settings, compatibility |
 | Box art by name | libretro-thumbnails, written. SteamGridDB and ScreenScraper need logins, kept in GitHub secrets: to do |
 | Collections, genres, release years | To do |
 | Adding games | Android's folder picker. Games stay where they are and are read in place. Zip: written. 7z: to do |
-| Manuals, what's new, tips, welcome pages, help and feedback, 9 languages | To do |
+| What's new, tips, welcome pages, help and feedback, 9 languages | To do |
 
 ### Playing
 
@@ -39,15 +40,17 @@ and how far the work is. It is kept up to date with each build.
 | Controllers, remapping, several players | Standard Android controllers, with mappings for a console or a game, rumble and held touch buttons |
 | Save states, resume | Written. Each records its core; another core refuses it with a sentence |
 | Run-ahead, screen effects, sound delay, language, per-game settings, clock, frame rate | Written. To do: the effects' live preview in Settings, and the offer to turn one off when a game slows |
-| Rewind and its timeline, cheats, picture adjust, core options | To do (step 5) |
-| Settings still to port | Artwork in one go, save backup and import, manuals, menu music, welcome and what's new, Kestrel Labs |
+| Rewind and its timeline | Written: the moments are kept in the host, `ui/Rewind.kt` shows them |
+| Cheats, picture adjust, core options | To do (step 5) |
+| Save backup and import | Written: `library/SaveFiles.kt`. A backup has the iPhone's layout; save states are only for this app |
+| Settings still to port | Welcome and what's new, Kestrel Labs |
 | Core choice per console and game | To do, after the first core of each console |
 | RetroAchievements | To do: rcheevos at the iPhone's revision |
 | Picture in Picture, playing on a TV | Android's own picture-in-picture and second display: to do |
 | Game translation | To do: needs an on-device text reader with a free licence |
 | Online play by room code | Written: `netplay/` (the iPhone session's), `emulation/OnlinePlay.kt`, `ui/Online.kt`; docs/netplay.md is the design. Not yet tried between real devices |
 | Covers from SteamGridDB, and a search by name | Written: after the box art collection. Needs the STEAMGRIDDB_KEY secret |
-| Game manuals, with a search online | To do, as on the iPhone: the player's own PDF, CBZ or pictures, and ScreenScraper, which needs a developer login and the player's own |
+| Game manuals, with a search online | Written: the player's own PDF, CBZ or pictures, and ScreenScraper, with the SCREENSCRAPER_DEV_ID and SCREENSCRAPER_DEV_PASSWORD secrets and, if they like, the player's own login |
 | DS and Wii online through community servers | To do |
 | Sync over Wi-Fi with an iPhone | Written: docs/sync-on-request.md |
 | Google Drive sync | To do, after the bigger consoles. The iPhone's way: the player signs in, and the library is in Drive's private app folder (`drive.appdata`), so it needs an Android client ID in the same Google project |

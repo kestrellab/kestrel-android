@@ -40,7 +40,16 @@ import com.samgoldsteinm.kestrellab.netplay.NetplayGame
 import com.samgoldsteinm.kestrellab.netplay.NetplayPhase
 import com.samgoldsteinm.kestrellab.netplay.NetplaySession
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.Manuals
+import com.samgoldsteinm.kestrellab.library.SaveBackup
+import com.samgoldsteinm.kestrellab.library.SaveImport
+import com.samgoldsteinm.kestrellab.library.SaveProblem
+import com.samgoldsteinm.kestrellab.library.ScreenScraper
 import com.samgoldsteinm.kestrellab.library.SystemFiles
+import com.samgoldsteinm.kestrellab.music.Music
+import com.samgoldsteinm.kestrellab.ui.ManualPlace
+import com.samgoldsteinm.kestrellab.ui.RewindPlace
+import com.samgoldsteinm.kestrellab.ui.openManual
 import com.samgoldsteinm.kestrellab.ui.DeckStyle
 import com.samgoldsteinm.kestrellab.ui.Palette
 import com.samgoldsteinm.kestrellab.ui.TileStyle
@@ -230,6 +239,10 @@ object SelfTest {
         options(Library.games.first { it.fileName == "selftest.nes" })
         rooms(Library.games.first { it.fileName == "selftest.nes" })
         covers(Library.games.first { it.fileName == "selftest.nes" })
+        rewind(Library.games.first { it.fileName == "selftest.nes" })
+        manuals(known)
+        saves()
+        music(Library.games.first { it.fileName == "selftest.nes" })
         val zipped = Library.games.first { it.entry != null }
         Session.play(zipped)
         check("a zipped game starts", wait(20) { Session.stage == Session.Stage.Playing }, Session.problem)
@@ -733,6 +746,139 @@ object SelfTest {
             check("SteamGridDB has covers to choose from", theirs.isNotEmpty() && theirs.first().let { Art.preview(it) } != null, "${theirs.size}, no answer from ${found?.silent}")
         }
         Prefs.onlineCovers = online
+    }
+
+    /** Back to before a button turned the screen red. */
+    private suspend fun rewind(game: Game) {
+        Session.play(game, fresh = true)
+        if (!wait(20) { Session.stage == Session.Stage.Playing }) return check("a game starts for rewind", false, Session.problem)
+        delay(15_000)
+        Pads.touch(Pad.A); delay(400); Pads.touch(0); delay(800)
+        check("the screen is red before rewinding", red(middle()), "#%06X".format(middle()))
+        Session.openRewind()
+        check("rewind shows its moments", wait(15) { RewindPlace.count > 0 && RewindPlace.drawn }, "${RewindPlace.count}, ${Session.moments().none}")
+        shot("40-rewind")
+        val back = Session.moments().back
+        val index = back.indices.filter { back[it] >= 2f }.minByOrNull { back[it] }
+        check("they go back far enough", index != null, "${back.size}, the oldest ${back.firstOrNull()} s ago")
+        if (index != null) {
+            Session.goBack(index)
+            check("the game plays on from a moment", wait(10) { !Session.paused && !Session.rewinding }, App.notice)
+            delay(800)
+            check("as it was then", blue(middle()), "#%06X".format(middle()))
+            val from = Native.frames()
+            check("and runs", wait(5) { Native.frames() > from + 10 })
+        }
+        leave()
+    }
+
+    private fun file(name: String, data: ByteArray): Uri =
+        Uri.fromFile(File(KestrelApp.context.cacheDir, "selftest-files/$name").apply { parentFile!!.mkdirs(); writeBytes(data) })
+
+    private fun zip(vararg files: Pair<String, ByteArray>): ByteArray = java.io.ByteArrayOutputStream().also { out ->
+        ZipOutputStream(out).use { zip -> for ((name, data) in files) { zip.putNextEntry(ZipEntry(name)); zip.write(data); zip.closeEntry() } }
+    }.toByteArray()
+
+    /** Manuals made here: a PDF and a CBZ, found by name, read, and left at a page. */
+    private suspend fun manuals(known: Game) {
+        fun page(canvas: android.graphics.Canvas, number: Int) {
+            canvas.drawColor(android.graphics.Color.WHITE)
+            canvas.drawText("Page $number", 60f, 200f, android.graphics.Paint().apply { textSize = 60f })
+        }
+        val pdf = android.graphics.pdf.PdfDocument().run {
+            for (number in 1..3) startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(420, 595, number).create()).let { page(it.canvas, number); finishPage(it) }
+            java.io.ByteArrayOutputStream().also { writeTo(it); close() }.toByteArray()
+        }
+        val pictures = (1..2).map { number ->
+            val bitmap = android.graphics.Bitmap.createBitmap(420, 595, android.graphics.Bitmap.Config.ARGB_8888)
+            page(android.graphics.Canvas(bitmap), number)
+            "$number.png" to java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        }
+        val first = Library.games.first { it.title == "Copper Wings" }
+        val second = Library.games.first { it.title == "Bright Harbor" }
+        Manuals.add(listOf(file("Copper Wings (USA) - Manual.pdf", pdf), file("Bright Harbor.cbz", zip(*pictures.toTypedArray()))))
+        check("a manual goes with the game it is named for", wait(10) { Manuals.of(first)?.extension == "pdf" && Manuals.of(second)?.extension == "cbz" }, App.notice)
+        openManual(first)
+        check("a PDF opens", wait(10) { ManualPlace.page == 0 && ManualPlace.pages == 3 }, "${ManualPlace.page} of ${ManualPlace.pages}")
+        shot("41-manual")
+        flick(-0.6f, 8)
+        check("a swipe turns the page", wait(5) { ManualPlace.page == 1 }, ManualPlace.page)
+        delay(1500); App.reading = null
+        check("it closes", wait(5) { ManualPlace.page == -1 })
+        openManual(first)
+        check("and opens where it was left", wait(10) { ManualPlace.page == 1 }, ManualPlace.page)
+        App.reading = null; wait(5) { ManualPlace.page == -1 }
+        openManual(second)
+        check("a CBZ opens", wait(10) { ManualPlace.page == 0 && ManualPlace.pages == 2 }, "${ManualPlace.page} of ${ManualPlace.pages}")
+        shot("41-manual-cbz")
+        App.reading = null; delay(700)
+        App.open(Page.Manual(first.id)); shot("42-manual-page"); App.back(); delay(700)
+        App.open(Page.Manuals); shot("42-manuals"); App.back()
+        if (!ScreenScraper.ready) return say("ScreenScraper was not asked: this build has no login")
+        val found = runCatching { ScreenScraper.look(known) }
+        // What it said, never the address it was asked at.
+        val trouble = found.getOrNull()?.failure?.trouble ?: (found.exceptionOrNull() as? ScreenScraper.Failure)?.trouble
+        say("ScreenScraper for ${known.title}: ${found.getOrNull()?.manuals?.size} manuals, trouble $trouble, ${found.exceptionOrNull()?.javaClass?.simpleName}")
+        check("ScreenScraper accepts this app's login", trouble != ScreenScraper.Trouble.Login && trouble != ScreenScraper.Trouble.NotSetUp, trouble)
+    }
+
+    /** A backup and back, one from an iPhone, and saves of other emulators. */
+    private suspend fun saves() {
+        val context = KestrelApp.context
+        val game = Library.games.first { it.title == "Copper Wings" }
+        val ds = Library.games.first { it.system == GameSystem.Ds }
+        val save = File(context.filesDir, "Saves/${game.id}.sav")
+        val first = ByteArray(8192) { (it * 7).toByte() }
+        val later = ByteArray(8192) { (it * 5).toByte() }
+        save.parentFile!!.mkdirs()
+        save.writeBytes(first)
+        val backup = withContext(Dispatchers.IO) { SaveBackup.create(true) }
+        val names = java.util.zip.ZipFile(backup).use { zip -> zip.entries().asSequence().map { it.name }.toList() }
+        check("a backup has the saves and save states", "manifest.json" in names && names.any { it.startsWith("files/Saves/") } && names.any { it.startsWith("android/States/") }, names.size)
+        // A file names the game as the iPhone does: a UUID in capitals.
+        check("in the iPhone's layout", names.filter { it.startsWith("files/") }.all { Regex("files/Saves/[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}\\.sav").matches(it) }, names.firstOrNull { it.startsWith("files/") })
+        save.writeBytes(later)
+        val back = withContext(Dispatchers.IO) { SaveBackup.restore(Uri.fromFile(backup)) }
+        check("restoring brings the save back", save.readBytes().contentEquals(first) && back.left.isEmpty(), "${back.files} files, ${back.games} games")
+        check("and keeps what was there first", SaveBackup.existing().any { it.name.startsWith("Before restore") })
+
+        val there = java.util.UUID.randomUUID().toString().uppercase()
+        val stranger = java.util.UUID.randomUUID().toString().uppercase()
+        val manifest = """{"created":"2026-12-12T10:00:00Z","games":[{"id":"$there","system":"${game.system.id}","title":"Copper Wings"},{"id":"$stranger","system":"gb","title":"Not Here"}],"includesStates":true,"version":1}"""
+        val phone = file("phone.zip", zip("manifest.json" to manifest.toByteArray(), "files/Saves/$there.sav" to later, "files/Saves/$stranger.sav" to first,
+            "files/States/$there/auto-0.state" to first, "android/Saves/$there/../../../escaped" to first))
+        val got = withContext(Dispatchers.IO) { SaveBackup.restore(phone) }
+        check("an iPhone's backup is matched by title and console", save.readBytes().contentEquals(later) && got.files == 1 && got.left == listOf("Not Here"), "${got.files}, ${got.left}")
+        check("and nothing lands outside", context.filesDir.walk().none { it.name == "escaped" })
+        val wrong = runCatching { withContext(Dispatchers.IO) { SaveBackup.restore(file("other.zip", zip("a.txt" to first))) } }.exceptionOrNull()
+        check("another zip is refused", wrong is SaveProblem, wrong?.message)
+
+        val footer = "|<--Snip above here to create a raw sav by excluding this DeSmuME savedata footer:".toByteArray() + ByteArray(24) + "|-DESMUME SAVE-|".toByteArray()
+        val picked = listOf(file("Saves.zip", zip("RetroArch/Copper Wings (USA).srm" to first, "readme.txt" to later)), file("${ds.originalName}.dsv", later + footer))
+        val scan = withContext(Dispatchers.IO) { SaveImport.scan(picked) }
+        check("other emulators' saves find their games", scan.found.map { it.sure?.id } == listOf(game.id, ds.id) && scan.ignored == 1, "${scan.found.map { it.name to it.sure?.title }}, ${scan.ignored} left out")
+        withContext(Dispatchers.IO) { SaveImport.commit(scan.found.mapNotNull { one -> one.sure?.let { one to it } }.toMap()) }
+        val dsSave = File(context.filesDir, "Saves/${ds.id}/${ds.id}.sav")
+        check("and go in", save.readBytes().contentEquals(first) && dsSave.exists() && dsSave.readBytes().contentEquals(later), dsSave.length())
+        App.open(Page.SaveBackup); shot("43-save-backup"); App.back(); delay(700)
+        App.open(Page.SaveImport); shot("43-save-import"); App.back()
+        save.delete()
+        dsSave.delete()
+    }
+
+    /** Menu music starts, stops for a game, and comes back. */
+    private suspend fun music(game: Game) {
+        Prefs.music = true
+        val sound = KestrelApp.context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        check("menu music plays", wait(40) { Music.sounding == "Glass" }, "${Music.sounding}, ringer ${sound.ringerMode}")
+        App.open(Page.MenuMusic); shot("44-menu-music"); App.back()
+        Session.play(game)
+        check("and stops for a game", wait(5) { Music.sounding == null }, Music.sounding)
+        wait(20) { Session.stage != Session.Stage.Loading }
+        leave()
+        check("then plays again", wait(10) { Music.sounding == "Glass" }, Music.sounding)
+        Prefs.music = false
+        check("until it is turned off", wait(5) { Music.sounding == null }, Music.sounding)
     }
 
     private suspend fun leave() {

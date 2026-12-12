@@ -60,6 +60,7 @@ import com.samgoldsteinm.kestrellab.Page
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.Manuals
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.library.SystemFile
 import com.samgoldsteinm.kestrellab.library.SystemFiles
@@ -141,6 +142,9 @@ fun SettingsScreen() {
                     LinkRow("App icon", "Nine kestrels to choose from") { App.open(Page.Icons) }
                     SwitchRow("Hide game names", "Covers only in the library.", Prefs.hideNames) { Prefs.hideNames = it }
                 }
+                Card("Music") {
+                    LinkRow("Menu music", if (Prefs.music) "On" else "Off. Built-in tracks, or songs of your own") { App.open(Page.MenuMusic) }
+                }
                 Card("Layout", "Each can have its own. The controller works in both.") {
                     SwitchRow("Console grid by touch", "", Prefs.touchGrid) { Prefs.touchGrid = it }
                     SwitchRow("Console grid with a controller", "", Prefs.controllerGrid) { Prefs.controllerGrid = it }
@@ -159,6 +163,7 @@ fun SettingsScreen() {
             SettingsPart.Playing -> {
                 Card("Playing") {
                     SwitchRow("Continue where you left off", "Play returns to the moment you stopped. “Start again” is on the game's page.", Prefs.resumeGames) { Prefs.resumeGames = it }
+                    SwitchRow("Rewind", "Keeps the last 30 seconds to 3 minutes of a game to go back to. Open it from the menu, or with both triggers on consoles that don't use them.", Prefs.rewind) { Prefs.rewind = it }
                     PickRow("Game language", languageOptions(), Prefs.language, "For consoles that had a language setting: DS, Neo Geo Pocket, WonderSwan") { Prefs.language = it }
                 }
                 Card("Response", "Run-ahead plays a frame or two ahead out of sight to hide a game's own lag. It takes more power, works on the lighter consoles, " +
@@ -182,6 +187,13 @@ fun SettingsScreen() {
                 }
                 Card("Covers", "Only the game's name is sent: to the community's libretro-thumbnails collection on GitHub" + (if (Art.catalog) ", and to SteamGridDB when it has none." else ".")) {
                     SwitchRow("Find box art online", "Covers for games without one, and wide art for Cinema.", Prefs.onlineCovers) { Prefs.onlineCovers = it }
+                    val all = Art.All
+                    LinkRow(if (all.running) "Stop looking for covers" else "Find all missing covers",
+                        if (all.running) "${all.done} of ${all.total}, ${all.found} found" else all.report ?: "Looks every game without one up now") { if (all.running) all.stop() else all.start() }
+                }
+                Card("Manuals") {
+                    LinkRow("Game manuals", if (Manuals.Batch.running) "Looking: ${Manuals.Batch.done} of ${Manuals.Batch.total}, ${Manuals.Batch.found} found"
+                        else "Your own, or found on ScreenScraper.fr") { App.open(Page.Manuals) }
                 }
             }
             SettingsPart.Controls -> {
@@ -196,8 +208,14 @@ fun SettingsScreen() {
                 SwitchRow("Vibration", "A small tap for each button.", Prefs.vibration) { Prefs.vibration = it }
                 }
             }
-            SettingsPart.Data -> Card("Your iPhone", "Both devices have to be on the same Wi-Fi. Nothing goes through the internet.") {
+            SettingsPart.Data -> {
+                Card("Saves") {
+                    LinkRow("Save backup", "Every save in one file, and back from one") { App.open(Page.SaveBackup) }
+                    LinkRow("Import saves", "From other emulators") { App.open(Page.SaveImport) }
+                }
+                Card("Your iPhone", "Both devices have to be on the same Wi-Fi. Nothing goes through the internet.") {
                 LinkRow("Share with iPhone", if (Share.on) "On: games and saves go both ways" else "Send games and saves between this device and Kestrel Lab on an iPhone") { App.open(Page.Wifi) }
+                }
             }
             SettingsPart.About -> Card("About", "Kestrel Lab is free, with no ads. It comes with no games: play the ones you own.") {
                 LinkRow("Licences and credits") { App.open(Page.Licences) }
@@ -337,7 +355,7 @@ fun Licences() {
                 "The iPhone app it follows is based on Texel by hernan0078 (github.com/hernan0078/Texel), also GPL-3.0.\n\n" +
                 "The consoles are played by Mesen (NES) and Mesen-S (Super NES) by Sour, mGBA (Game Boy, Game Boy Color, Game Boy Advance) by Vicki Pfau, " +
                 "and ClownMDEmu (Genesis) by Clownacy; and by Stella (Atari 2600), a5200 (Atari 5200), ProSystem (Atari 7800), Handy (Atari Lynx), Virtual Jaguar (Atari Jaguar), Gearsystem (Master System, Game Gear, SG-1000), Gearcoleco (ColecoVision), Beetle PCE Fast (PC Engine), Beetle SuperGrafx (SuperGrafx), Beetle VB (Virtual Boy), Beetle NeoPop (Neo Geo Pocket), Beetle WonderSwan (WonderSwan), Geolith (Neo Geo), melonDS (Nintendo DS), PokeMini (Pokémon Mini), FreeIntv (Intellivision), vecx (Vectrex), gw-libretro (Game & Watch), O2EM (Odyssey² and Videopac), FreeChaF (Channel F), Potator (Supervision), SameDuck (Mega Duck), JollyCV (CreatiVision, My Vision), EmuSCV (Super Cassette Vision), VeMUlator (VMU), Uzem (Uzebox), fake-08 (PICO-8), TIC-80 (TIC-80), WASM-4 (WASM-4), LowRes NX (LowRes NX), Arduous (Arduboy), JAXE (CHIP-8), MicroW8 (MicroW8), GameTank (GameTank). The Vectrex system ROM comes with vecx, as its owners allow. Each is built from its published source at a fixed version. Box art comes from the " +
-                "libretro-thumbnails community. The screen effects are Greg Hogan's zfast LCD and CRT shaders and Timothy Lottes's public domain CRT shader, from the libretro shader collections, as adapted by Texel. The text is set in Nunito.\n\nNone of them endorse this app. Console names belong to their owners.",
+                "libretro-thumbnails community. The screen effects are Greg Hogan's zfast LCD and CRT shaders and Timothy Lottes's public domain CRT shader, from the libretro shader collections, as adapted by Texel. The menu music is made by the app; the track Glass is Texel's. Manuals found online come from ScreenScraper.fr and its contributors. The text is set in Nunito.\n\nNone of them endorse this app. Console names belong to their owners.",
                 14f, weight = 500, modifier = Modifier.padding(vertical = 8.dp))
         }
         Card("Licence texts") {

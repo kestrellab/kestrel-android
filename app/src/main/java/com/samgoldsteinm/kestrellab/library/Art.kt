@@ -8,6 +8,7 @@ import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,13 +30,18 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -453,6 +459,77 @@ object Art {
         ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { decoder, _, _ -> decoder.setTargetSampleSize(8) }
     }.isSuccess
 
+    /** Every game without a cover, looked up one after another, four at a time, however recently there was none. */
+    object All {
+        var running by mutableStateOf(false)
+            private set
+        var total by mutableIntStateOf(0)
+            private set
+        var done by mutableIntStateOf(0)
+            private set
+        var found by mutableIntStateOf(0)
+            private set
+        var report by mutableStateOf<String?>(null)
+            private set
+        private var job: Job? = null
+
+        fun start() {
+            if (running) return
+            running = true
+            total = 0
+            done = 0
+            found = 0
+            report = null
+            job = KestrelApp.scope.launch {
+                var unasked = 0
+                var stopped = true
+                try {
+                    val games = Library.games
+                    val waiting = ArrayDeque(withContext(Dispatchers.IO) { games.filter { !file(it.id).exists() } })
+                    total = waiting.size
+                    List(4) {
+                        launch {
+                            while (true) {
+                                // Nothing is looked up while a game needs the device.
+                                while (App.playing != null) delay(2000)
+                                val game = waiting.removeFirstOrNull() ?: break
+                                working[game.id] = true
+                                try {
+                                    val data = withContext(Dispatchers.IO) { withTimeout(30_000) { find(game) } }
+                                    if (data != null && put(game.id, data)) {
+                                        found++
+                                        changed(game.id)
+                                    }
+                                } catch (_: TimeoutCancellationException) {
+                                    unasked++
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (error: Exception) {
+                                    Log.w("kestrel-art", "no cover for now", error)
+                                    unasked++
+                                } finally {
+                                    working.remove(game.id)
+                                }
+                                done++
+                            }
+                        }
+                    }.joinAll()
+                    stopped = false
+                } finally {
+                    running = false
+                    report = when {
+                        stopped -> "Stopped after $done of $total. $found found."
+                        total == 0 -> "Every game has a cover."
+                        unasked == total -> "The places covers come from didn't answer. Check the connection and try again."
+                        else -> "Found $found of $total." + if (unasked > 0) " $unasked couldn't be asked about: try those again later." else ""
+                    }
+                }
+            }
+        }
+
+        fun stop() { job?.cancel() }
+    }
+
     private val asked = mutableSetOf<String>()
     private val fetching = Semaphore(4)
 
@@ -564,11 +641,15 @@ object Art {
     }
 
     /** A name as comparable words: no region tags, punctuation, articles or accents. */
-    private fun key(name: String): String {
-        val untagged = name.replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "")
-        return Normalizer.normalize(untagged, Normalizer.Form.NFD).replace(Regex("""\p{Mn}"""), "").lowercase()
-            .split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() && it != "the" && it != "and" }.joinToString("")
+    internal fun key(name: String): String = keys.get(name) ?: run {
+        val untagged = name.replace(TAGS, "")
+        Normalizer.normalize(untagged, Normalizer.Form.NFD).replace(ACCENTS, "").lowercase()
+            .split(GAPS).filter { it.isNotEmpty() && it != "the" && it != "and" }.joinToString("").also { keys.put(name, it) }
     }
+    private val keys = LruCache<String, String>(20_000)
+    private val TAGS = Regex("""\s*[(\[][^)\]]*[)\]]""")
+    private val ACCENTS = Regex("""\p{Mn}""")
+    private val GAPS = Regex("""[^\p{L}\p{N}]+""")
 
     private fun bestMatch(title: String, listed: List<Pair<String, String>>): String? {
         val wanted = key(title)

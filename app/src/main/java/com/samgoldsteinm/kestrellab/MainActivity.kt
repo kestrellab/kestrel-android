@@ -46,7 +46,10 @@ import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.GameSystem
+import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.Manuals
+import com.samgoldsteinm.kestrellab.music.Music
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.ui.ConsoleGrid
 import com.samgoldsteinm.kestrellab.ui.GamePage
@@ -64,11 +67,18 @@ import com.samgoldsteinm.kestrellab.ui.PadMenus
 import com.samgoldsteinm.kestrellab.ui.Palette
 import com.samgoldsteinm.kestrellab.ui.Player
 import com.samgoldsteinm.kestrellab.ui.Pill
+import com.samgoldsteinm.kestrellab.ui.RewindKeys
+import com.samgoldsteinm.kestrellab.ui.SaveBackupScreen
+import com.samgoldsteinm.kestrellab.ui.SaveImportScreen
 import com.samgoldsteinm.kestrellab.ui.SettingsScreen
 import com.samgoldsteinm.kestrellab.ui.SystemFilesScreen
 import com.samgoldsteinm.kestrellab.ui.SwitchRow
 import com.samgoldsteinm.kestrellab.ui.Txt
 import com.samgoldsteinm.kestrellab.ui.CoversScreen
+import com.samgoldsteinm.kestrellab.ui.ManualReader
+import com.samgoldsteinm.kestrellab.ui.ManualScreen
+import com.samgoldsteinm.kestrellab.ui.ManualsScreen
+import com.samgoldsteinm.kestrellab.ui.MenuMusicScreen
 import com.samgoldsteinm.kestrellab.ui.OnlineScreen
 import com.samgoldsteinm.kestrellab.ui.WifiGetScreen
 import com.samgoldsteinm.kestrellab.ui.WifiSendScreen
@@ -97,12 +107,15 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         Session.foreground()
         Share.foreground()
+        Music.foreground()
     }
 
     override fun onStop() {
         super.onStop()
         Session.background()
         Share.background()
+        Music.background()
+        Manuals.Batch.stop("Stopped when Kestrel Lab left the screen. Start again to carry on.")
     }
 
     override fun onWindowFocusChanged(focused: Boolean) {
@@ -115,6 +128,7 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (inGame && event.keyCode != KeyEvent.KEYCODE_BACK && Pads.key(event)) return true
+        if (Session.rewinding && App.reading == null && RewindKeys.key(event)) return true
         if (!Pads.isPadKey(event)) return super.dispatchKeyEvent(event)
         App.controller = true
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
@@ -128,7 +142,7 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_BUTTON_Y -> menu(PadKey.Favorite)
             KeyEvent.KEYCODE_BUTTON_X -> menu(PadKey.Secondary)
             KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_MODE -> {
-                if (pressed) { if (App.playing != null) Session.resume() else if (App.quickMenu) App.quickMenu = false else PadMenus.send(PadKey.Menu) }
+                if (pressed) { if (App.reading != null) App.reading = null else if (App.playing != null) Session.resume() else if (App.quickMenu) App.quickMenu = false else PadMenus.send(PadKey.Menu) }
                 true
             }
             else -> super.dispatchKeyEvent(event)
@@ -138,6 +152,7 @@ class MainActivity : ComponentActivity() {
     /** In menus the stick and the hat are left to Android, which turns them into the d-pad. */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (inGame && Pads.motion(event)) return true
+        if (Session.rewinding) RewindKeys.motion(event)
         return super.dispatchGenericMotionEvent(event)
     }
 
@@ -152,7 +167,7 @@ private fun Root() {
     val home = remember { HomeState().also { HomeState.open = it } }
     val grid = remember { GridState() }
     val view = LocalView.current
-    val awake = Share.awake
+    val awake = Share.awake || App.reading != null || Manuals.Batch.running || Art.All.running
     DisposableEffect(awake) {
         view.keepScreenOn = awake
         onDispose { view.keepScreenOn = false }
@@ -173,6 +188,11 @@ private fun Root() {
                         Page.Icons -> IconsScreen()
                         Page.Licences -> Licences()
                         is Page.Covers -> CoversScreen(page.id)
+                        is Page.Manual -> ManualScreen(page.id)
+                        Page.Manuals -> ManualsScreen()
+                        Page.MenuMusic -> MenuMusicScreen()
+                        Page.SaveBackup -> SaveBackupScreen()
+                        Page.SaveImport -> SaveImportScreen()
                         is Page.Online -> OnlineScreen(page.id)
                         is Page.GameSettings -> GameSettingsScreen(page.id)
                         is Page.Mapping -> MappingScreen(page.system?.let(GameSystem::of), page.mapping)
@@ -185,6 +205,10 @@ private fun Root() {
             }
             BackHandler(App.pages.isNotEmpty()) { App.back() }
             AnimatedVisibility(App.quickMenu, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) { QuickMenu() }
+        }
+        App.reading?.let { game ->
+            val manual = remember(game.id) { Manuals.of(game) }
+            if (manual != null) ManualReader(game, manual) { App.reading = null } else LaunchedEffect(game.id) { App.reading = null }
         }
         Notices(Modifier.align(Alignment.BottomCenter))
     }
