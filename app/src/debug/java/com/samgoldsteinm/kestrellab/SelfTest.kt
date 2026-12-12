@@ -14,6 +14,7 @@ import com.samgoldsteinm.kestrellab.emulation.Pad
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.SaveStates
 import com.samgoldsteinm.kestrellab.emulation.Session
+import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Library
@@ -75,7 +76,9 @@ object SelfTest {
         check("every console is recognised", Library.systems.size == GameSystem.entries.size, Library.systems)
         check("a text file and a disc track are not taken for games", Library.games.none { it.title == "notes" || it.title == "track" })
         Library.games.take(9).forEach { Library.markPlayed(it.id); delay(5) }
-        delay(6000) // covers
+        val known = Library.games.first { it.title == "Micro Mages" }
+        Art.lookAgain(known)
+        check("a cover is found online", wait(25) { Art.file(known.id).exists() })
 
         for (deck in DeckStyle.entries) {
             Prefs.deck = deck
@@ -119,7 +122,7 @@ object SelfTest {
         check("$name keeps its speed", rate in 57.0..62.0, "%.1f frames a second".format(rate))
         val colour = middle()
         say("$name shows #%06X, loudest sample %d".format(colour, Native.peak()))
-        if (game.system == GameSystem.Nes || game.system == GameSystem.Genesis) check("$name shows its blue", blue(colour), "#%06X".format(colour))
+        if (game.system != GameSystem.GameBoy && game.system != GameSystem.GameBoyColor) check("$name shows its blue", blue(colour), "#%06X".format(colour))
         if (game.system == GameSystem.Nes || game.system == GameSystem.GameBoy) check("$name is heard", Native.peak() > 500, Native.peak())
         shot("10-play-${game.system.id}")
 
@@ -151,6 +154,8 @@ object SelfTest {
         check("$name keeps its place", SaveStates.automatic(game.id) != null)
         Session.play(game)
         check("$name continues there", wait(20) { Session.stage == Session.Stage.Playing } && App.notice?.contains("couldn't") != true, App.notice)
+        delay(1500)
+        check("$name shows the same picture there", middle() == colour, "#%06X".format(middle()))
         leave()
     }
 
@@ -179,6 +184,8 @@ object SelfTest {
         for (system in listOf(GameSystem.Snes, GameSystem.Genesis)) {
             Session.play(Library.games.first { it.system == system && it.fileName.startsWith("selftest") })
             wait(20) { Session.stage != Session.Stage.Loading }
+            delay(1500)
+            say("${system.label} shows #%06X".format(middle()))
             shot("33-phone-${system.id}")
             if (system == GameSystem.Snes) { Session.pause(); shot("34-phone-pause") }
             leave()

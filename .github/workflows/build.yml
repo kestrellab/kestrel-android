@@ -102,12 +102,8 @@ jobs:
           path: app/build/outputs/apk/debug/
 
   test:
-    name: test on an emulated tablet and phone (${{ matrix.gpu }})
+    name: test on an emulated tablet and phone
     needs: app
-    strategy:
-      fail-fast: false
-      matrix:
-        gpu: [swiftshader_indirect, swangle_indirect]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -116,6 +112,7 @@ jobs:
         with:
           name: debug
           path: debug
+      # swangle draws in software through ANGLE; with swiftshader the emulator itself dies on the home screen.
       - name: Let the emulator use the processor directly
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -128,10 +125,10 @@ jobs:
           profile: pixel_tablet
           cores: 4
           ram-size: 4096M
-          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -no-boot-anim -no-metrics
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -no-boot-anim -no-metrics
           script: bash tools/selftest.sh debug/*.apk shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots-${{ matrix.gpu }}
+          name: shots
           path: shots/

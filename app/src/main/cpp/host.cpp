@@ -642,17 +642,19 @@ private:
             const float pace = std::max(0.1f, speed.load());
             next += 1.0 / (fps * pace);
             const double time = now();
-            // Running fast, the screen only needs its own rate.
-            if (drawn && (pace <= 1.01f || time - shown > 1.0 / 70)) {
+            // Running fast, the screen only needs its own rate. And when the screen can't keep up, pictures are left
+            // out, down to ten a second, before the game or its sound slows.
+            const bool late = time > next + 0.03;
+            if (drawn && time - shown > (late ? 0.1 : pace > 1.01f ? 1.0 / 70 : 0.0)) {
                 present(true);
-                shown = time;
+                shown = now();
             }
             if (frames % 300 == 0) flush();
             const double wait = next - now();
             if (wait > 0) {
                 const timespec t{time_t(next), long((next - std::floor(next)) * 1e9)};
                 clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, nullptr);
-            } else if (wait < -0.1) {
+            } else if (wait < -0.4) {
                 next = now();
             }
         }

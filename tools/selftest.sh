@@ -12,6 +12,9 @@ timeout 120 adb install -r --abi arm64-v8a "$apk" || timeout 120 adb install -r 
 device shell settings put global window_animation_scale 0
 # The emulator's own launcher stalls now and then; its box would cover the pictures.
 device shell settings put global hide_error_dialogs 1
+device shell cmd uimode night yes # the setting is read when the configuration changes
+device shell pm disable-user --user 0 com.google.android.apps.nexuslauncher
+device shell am force-stop com.google.android.apps.nexuslauncher
 device shell settings put secure immersive_mode_confirmations confirmed
 
 run() { # <what> <seconds>

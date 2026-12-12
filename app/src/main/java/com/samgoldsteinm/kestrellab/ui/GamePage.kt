@@ -1,6 +1,5 @@
 package com.samgoldsteinm.kestrellab.ui
 
-import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -165,7 +164,7 @@ fun SaveTile(save: SaveState, width: Dp = 168.dp, onLong: (() -> Unit)? = null, 
             picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
         }
         Txt(if (save.automatic) "Where you left off" else "Save ${save.number + 1}", 13f, lines = 1)
-        Txt(DateUtils.getRelativeTimeSpanString(save.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(), 11f, weight = 600,
+        Txt(ago(save.time), 11f, weight = 600,
             colour = Color.White.copy(alpha = 0.55f), lines = 1)
     }
 }

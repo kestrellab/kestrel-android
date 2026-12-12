@@ -151,11 +151,14 @@ class HomeState {
 fun countLine(games: Int, consoles: Int) =
     "$games ${if (games == 1) "game" else "games"} across $consoles ${if (consoles == 1) "console" else "consoles"}"
 
+/** "Just now", "5 minutes ago", "Yesterday" */
+fun ago(time: Long): String = if (System.currentTimeMillis() - time < DateUtils.MINUTE_IN_MILLIS) "Just now"
+    else DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+
 /** When it was last played, then its console's year and the play time, in one quiet line. */
 fun facts(game: Game): String {
     val parts = mutableListOf(game.lastPlayedAt?.let {
-        DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
-            .replaceFirstChar(Char::uppercase)
+        ago(it).replaceFirstChar(Char::uppercase)
     } ?: "Not played yet")
     val hours = game.playSeconds / 3600
     if (hours >= 1) parts += "$hours h"

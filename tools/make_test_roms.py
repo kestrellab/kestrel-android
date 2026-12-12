@@ -33,10 +33,13 @@ def nes() -> bytes:
 
 def snes() -> bytes:
     rom = bytearray(32768)
-    # $8000: SEI, CLC, XCE (native mode), then JMP to itself at $8003. $8010: RTI.
-    code = bytes([0x78, 0x18, 0xFB, 0x4C, 0x03, 0x80])
+    # $8000: SEI, CLC, XCE (native mode). Screen off, no layers, the first colour blue, screen on. Then a loop.
+    code = bytes([0x78, 0x18, 0xFB])
+    for register, value in ((0x00, 0x8F), (0x2C, 0x00), (0x21, 0x00), (0x22, 0x00), (0x22, 0x7C), (0x00, 0x0F)):
+        code += bytes([0xA9, value, 0x8D, register, 0x21])  # LDA #value, STA $21xx
+    code += bytes([0x80, 0xFE])  # BRA to itself
     rom[0:len(code)] = code
-    rom[0x10] = 0x40
+    rom[0x80] = 0x40  # RTI
     header = 0x7FC0
     title = b"KESTREL SELFTEST".ljust(21, b" ")
     rom[header:header + 21] = title
@@ -50,7 +53,7 @@ def snes() -> bytes:
     rom[header + 0x1C:header + 0x20] = bytes([0xFF, 0xFF, 0x00, 0x00])
     # Native vectors ($FFE4-$FFEF) and emulation vectors ($FFF4-$FFFF): all RTI except RESET.
     for offset in range(0x7FE4, 0x8000, 2):
-        rom[offset:offset + 2] = bytes([0x10, 0x80])
+        rom[offset:offset + 2] = bytes([0x80, 0x80])
     rom[0x7FFC:0x7FFE] = bytes([0x00, 0x80])
     checksum = sum(rom) & 0xFFFF
     rom[header + 0x1C:header + 0x20] = bytes([(checksum ^ 0xFFFF) & 0xFF, (checksum ^ 0xFFFF) >> 8, checksum & 0xFF, checksum >> 8])
@@ -94,7 +97,9 @@ def gba() -> bytes:
     rom[0xB0:0xB2] = b"00"
     rom[0xB2] = 0x96  # fixed value
     rom[0xBD] = (-sum(rom[0xA0:0xBD]) - 0x19) & 0xFF
-    rom[0xC0:0xC4] = (0xEAFFFFFE).to_bytes(4, "little")  # B to itself
+    # DISPCNT = 0 (screen on, no layers), the first colour blue, then B to itself.
+    for i, word in enumerate((0xE3A00301, 0xE3A01000, 0xE1C010B0, 0xE3A02405, 0xE3A01B1F, 0xE1C210B0, 0xEAFFFFFE)):
+        rom[0xC0 + i * 4:0xC4 + i * 4] = word.to_bytes(4, "little")
     rom[0x100:0x10C] = b"SRAM_V113\0\0\0"
     return bytes(rom)
 
