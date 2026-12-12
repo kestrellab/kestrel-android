@@ -1,0 +1,1 @@
+-keep class com.samgoldsteinm.kestrellab.emulation.Native { *; }

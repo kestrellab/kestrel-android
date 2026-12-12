@@ -1,0 +1,207 @@
+package com.samgoldsteinm.kestrellab
+
+import android.os.Bundle
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.samgoldsteinm.kestrellab.emulation.Pads
+import com.samgoldsteinm.kestrellab.emulation.Session
+import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.ui.ConsoleGrid
+import com.samgoldsteinm.kestrellab.ui.GamePage
+import com.samgoldsteinm.kestrellab.ui.GridState
+import com.samgoldsteinm.kestrellab.ui.Home
+import com.samgoldsteinm.kestrellab.ui.HomeDesign
+import com.samgoldsteinm.kestrellab.ui.HomeState
+import com.samgoldsteinm.kestrellab.ui.IconsScreen
+import com.samgoldsteinm.kestrellab.ui.KestrelTheme
+import com.samgoldsteinm.kestrellab.ui.Licences
+import com.samgoldsteinm.kestrellab.ui.PadKey
+import com.samgoldsteinm.kestrellab.ui.PadMenus
+import com.samgoldsteinm.kestrellab.ui.Palette
+import com.samgoldsteinm.kestrellab.ui.Player
+import com.samgoldsteinm.kestrellab.ui.Pill
+import com.samgoldsteinm.kestrellab.ui.SettingsScreen
+import com.samgoldsteinm.kestrellab.ui.SwitchRow
+import com.samgoldsteinm.kestrellab.ui.Txt
+import com.samgoldsteinm.kestrellab.ui.barInsets
+import com.samgoldsteinm.kestrellab.ui.colours
+import com.samgoldsteinm.kestrellab.ui.glass
+import com.samgoldsteinm.kestrellab.ui.glow
+import com.samgoldsteinm.kestrellab.ui.tap
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(state: Bundle?) {
+        enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        super.onCreate(state)
+        Pads.watch()
+        KestrelApp.scope.launch {
+            Library.load()
+            SelfTest.begin(this@MainActivity)
+        }
+        setContent { KestrelTheme { Root() } }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Session.foreground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Session.background()
+    }
+
+    override fun onWindowFocusChanged(focused: Boolean) {
+        super.onWindowFocusChanged(focused)
+        // A call, the notification shade, another window: nothing happens to the player while they look away.
+        if (!focused) Session.pause()
+    }
+
+    private val inGame get() = App.playing != null && Session.stage == Session.Stage.Playing && !Session.paused
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (inGame && event.keyCode != KeyEvent.KEYCODE_BACK && Pads.key(event)) return true
+        if (!Pads.isPadKey(event)) return super.dispatchKeyEvent(event)
+        App.controller = true
+        val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        fun menu(key: PadKey): Boolean { if (pressed) PadMenus.send(key); return true }
+        return when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_A -> super.dispatchKeyEvent(KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_DPAD_CENTER,
+                event.repeatCount, event.metaState, event.deviceId, 0, event.flags, InputDevice.SOURCE_DPAD))
+            KeyEvent.KEYCODE_BUTTON_B -> { if (pressed) onBackPressedDispatcher.onBackPressed(); true }
+            KeyEvent.KEYCODE_BUTTON_L1 -> menu(PadKey.Left)
+            KeyEvent.KEYCODE_BUTTON_R1 -> menu(PadKey.Right)
+            KeyEvent.KEYCODE_BUTTON_Y -> menu(PadKey.Favorite)
+            KeyEvent.KEYCODE_BUTTON_X -> menu(PadKey.Secondary)
+            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_MODE -> {
+                if (pressed) { if (App.playing != null) Session.resume() else if (App.quickMenu) App.quickMenu = false else PadMenus.send(PadKey.Menu) }
+                true
+            }
+            else -> super.dispatchKeyEvent(event)
+        }
+    }
+
+    /** In menus the stick and the hat are left to Android, which turns them into the d-pad. */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (inGame && Pads.motion(event)) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) App.controller = false
+        return super.dispatchTouchEvent(event)
+    }
+}
+
+@Composable
+private fun Root() {
+    val home = remember { HomeState() }
+    val grid = remember { GridState() }
+    Box(Modifier.fillMaxSize().background(colours.graphite)) {
+        val playing = App.playing
+        if (playing != null) {
+            Player(playing)
+        } else {
+            // Only the screen in front is there at all, so a controller can't wander into one behind it.
+            Crossfade(App.pages.lastOrNull(), animationSpec = tween(180), label = "page") { page ->
+                Box(Modifier.fillMaxSize()) {
+                    when (page) {
+                        null -> if (App.grid) ConsoleGrid(grid) else Home(home)
+                        is Page.GameDetails -> GamePage(page.id)
+                        Page.Settings -> SettingsScreen()
+                        Page.HomeDesign -> HomeDesign()
+                        Page.Icons -> IconsScreen()
+                        Page.Licences -> Licences()
+                    }
+                }
+            }
+            BackHandler(App.pages.isNotEmpty()) { App.back() }
+            AnimatedVisibility(App.quickMenu, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) { QuickMenu() }
+        }
+        Notices(Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+/** Themes, the layout and settings, one press away from anywhere in the library. */
+@Composable
+private fun QuickMenu() {
+    val start = remember { FocusRequester() }
+    BackHandler { App.quickMenu = false }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { App.quickMenu = false }) {
+        Column(Modifier.align(Alignment.TopEnd).windowInsetsPadding(barInsets()).padding(12.dp).widthIn(max = 380.dp)
+            .glow(Color.Black.copy(alpha = 0.4f), 24.dp, 18.dp, 8.dp).clip(RoundedCornerShape(24.dp)).background(colours.substrate).glass(24.dp)
+            .clickable(null, null) {}.verticalScroll(rememberScrollState()).padding(18.dp), Arrangement.spacedBy(12.dp)) {
+            Txt("Quick menu", 20f, weight = 800)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                Palette.entries.forEachIndexed { index, palette ->
+                    val size = if (Prefs.palette == palette) 40.dp else 34.dp
+                    Box(Modifier.weight(1f).then(if (index == 0) Modifier.focusRequester(start) else Modifier).tap(20.dp) { Prefs.palette = palette }, Alignment.Center) {
+                        Box(Modifier.size(size).clip(RoundedCornerShape(20.dp)).background(palette.brand))
+                    }
+                }
+            }
+            SwitchRow("Console grid", "One full-screen grid, made for a controller.", App.grid) { App.useGrid(it) }
+            SwitchRow("Hide game names", "", Prefs.hideNames) { Prefs.hideNames = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Home design") { App.quickMenu = false; App.open(Page.HomeDesign) }
+                Pill("Settings") { App.quickMenu = false; App.open(Page.Settings) }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { start.requestFocus() } }
+}
+
+/** What a scan is doing, and short sentences for the player. */
+@Composable
+private fun Notices(modifier: Modifier) {
+    val text = Library.progress ?: App.notice
+    if (Library.progress == null) LaunchedEffect(App.notice) {
+        val shown = App.notice ?: return@LaunchedEffect
+        delay(2500L + shown.length * 45L)
+        if (App.notice == shown) App.notice = null
+    }
+    if (text != null) Row(modifier.windowInsetsPadding(barInsets()).padding(20.dp).widthIn(max = 560.dp).clip(RoundedCornerShape(18.dp))
+        .background(colours.substrate).glass(18.dp).padding(horizontal = 18.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        if (Library.progress != null) CircularProgressIndicator(Modifier.size(18.dp), color = colours.v, strokeWidth = 2.dp)
+        Txt(text, 14f, weight = 600)
+    }
+}

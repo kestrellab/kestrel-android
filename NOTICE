@@ -1,0 +1,17 @@
+Kestrel Lab for Android
+Licensed under the GNU General Public License, version 3.
+
+It follows the Kestrel Lab iPhone app, which is based on Texel by hernan0078
+(https://github.com/hernan0078/Texel), GPL-3.0.
+
+Cores, each built from its source at the revision in cores/build-core.sh, with the patches in cores/patches:
+  Mesen (NES), by Sour: https://github.com/libretro/Mesen, GPL-3.0
+  Mesen-S (Super NES), by Sour: https://github.com/libretro/Mesen-S, GPL-3.0
+  mGBA (Game Boy, Game Boy Color, Game Boy Advance), by Vicki Pfau: https://github.com/mgba-emu/mgba, MPL-2.0
+  ClownMDEmu (Genesis), by Clownacy: https://github.com/Clownacy/clownmdemu-libretro, AGPL-3.0
+
+The libretro API header is by the RetroArch team, under the MIT licence.
+Nunito is by the Nunito Project Authors, under the SIL Open Font License 1.1.
+Box art is looked up by name in the libretro-thumbnails collection; none is included.
+
+None of these projects endorses this app. Console names belong to their owners.

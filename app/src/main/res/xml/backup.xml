@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The library list and the battery saves are small and worth keeping on a new device; pictures and states are not small. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="library.json" />
+        <include domain="file" path="Saves/" />
+        <include domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="." />
+        <include domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

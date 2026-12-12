@@ -1,0 +1,102 @@
+package com.samgoldsteinm.kestrellab
+
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
+import com.samgoldsteinm.kestrellab.emulation.Session
+import com.samgoldsteinm.kestrellab.library.Art
+import com.samgoldsteinm.kestrellab.library.Game
+import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.LibrarySort
+import com.samgoldsteinm.kestrellab.ui.DeckStyle
+import com.samgoldsteinm.kestrellab.ui.Palette
+import com.samgoldsteinm.kestrellab.ui.TileStyle
+import kotlin.reflect.KProperty
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+class KestrelApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        context = this
+        // Made here, before any screen: Compose state first made inside a screen can't be read elsewhere until it's done.
+        listOf(App, Prefs, Library, Art, Session).hashCode()
+    }
+
+    companion object {
+        lateinit var context: Context
+            private set
+        /** Work that outlives a screen: scans, cover lookups, writing the library. */
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    }
+}
+
+/** What is on screen. Home is always at the bottom; pages open over it and the back gesture closes them. */
+object App {
+    val pages = mutableStateListOf<Page>()
+    var playing by mutableStateOf<Game?>(null)
+    var quickMenu by mutableStateOf(false)
+    /** True while the last thing touched was a controller: button hints and the controller's layout follow it. */
+    var controller by mutableStateOf(false)
+    /** A sentence for the player, shown briefly at the bottom. */
+    var notice by mutableStateOf<String?>(null)
+
+    val grid: Boolean get() = if (controller) Prefs.controllerGrid else Prefs.touchGrid
+    fun useGrid(on: Boolean) { if (controller) Prefs.controllerGrid = on else Prefs.touchGrid = on }
+
+    fun open(page: Page) { if (pages.lastOrNull() != page) pages.add(page) }
+    fun back() { if (pages.isNotEmpty()) pages.removeAt(pages.lastIndex) }
+}
+
+sealed interface Page {
+    data class GameDetails(val id: String) : Page
+    data object Settings : Page
+    data object HomeDesign : Page
+    data object Icons : Page
+    data object Licences : Page
+}
+
+/** The player's settings. Each is Compose state, so a change shows at once everywhere. */
+object Prefs {
+    private val store by lazy { KestrelApp.context.getSharedPreferences("settings", Context.MODE_PRIVATE) }
+
+    class Setting<T>(read: () -> T, private val write: (T) -> Unit) {
+        private val state = mutableStateOf(read())
+        operator fun getValue(owner: Any?, property: KProperty<*>): T = state.value
+        operator fun setValue(owner: Any?, property: KProperty<*>, value: T) {
+            state.value = value
+            write(value)
+        }
+    }
+
+    private fun flag(key: String, default: Boolean) =
+        Setting({ store.getBoolean(key, default) }, { store.edit { putBoolean(key, it) } })
+
+    private fun number(key: String, default: Float) =
+        Setting({ store.getFloat(key, default) }, { store.edit { putFloat(key, it) } })
+
+    private inline fun <reified E : Enum<E>> choice(key: String, default: E) = Setting(
+        { store.getString(key, null).let { saved -> enumValues<E>().firstOrNull { it.name == saved } } ?: default },
+        { value -> store.edit { putString(key, value.name) } })
+
+    var palette by choice("appearance.palette", Palette.Neon)
+    var tiles by choice("home.tileStyle", TileStyle.Plain)
+    var deck by choice("home.landscapeStyle", DeckStyle.Spotlight)
+    var sort by choice("library.sort", LibrarySort.Title)
+    var hideNames by flag("library.hideNames", false)
+    var touchGrid by flag("layout.touch", false)
+    var controllerGrid by flag("layout.controller", true)
+    var onlineCovers by flag("covers.online", true)
+
+    var smoothPicture by flag("picture.smooth", false)
+    var padOpacity by number("touch.opacity", 0.75f)
+    var padSize by number("touch.size", 1f)
+    var vibration by flag("touch.vibration", true)
+    var resumeGames by flag("play.resume", true)
+    var volume by number("sound.volume", 1f)
+}

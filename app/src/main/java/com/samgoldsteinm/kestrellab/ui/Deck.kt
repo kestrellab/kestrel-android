@@ -1,0 +1,356 @@
+package com.samgoldsteinm.kestrellab.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import com.samgoldsteinm.kestrellab.library.Game
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/** The sideways "Jump back in" layouts. */
+enum class DeckStyle(val label: String, val detail: String) {
+    Spotlight("Spotlight row", "The front card in the middle, its neighbours angled either side."),
+    Stacks("Book stacks", "Earlier games stacked behind, the next ones waiting on the right."),
+    Cinema("Cinema", "The game's art fills the top, the others on a filmstrip."),
+    Spines("Spines", "The others stand as spines; the chosen one opens out.")
+}
+
+private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+/** Runs the deck to a game with the iPhone's spring. */
+suspend fun Animatable<Float, AnimationVector1D>.settle(target: Int) {
+    animateTo(target.toFloat(), spring(0.86f, 158f, 0.001f))
+}
+
+/**
+ * One swipe, one game, however fast. The deck follows the finger up to the games either side of where it began, then
+ * settles on one of them.
+ */
+fun Modifier.swipeGames(position: Animatable<Float, AnimationVector1D>, count: Int, scope: CoroutineScope,
+                        settled: (Int) -> Unit) = pointerInput(count) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val first = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+        val step = max(size.width * 0.45f, 180.dp.toPx())
+        val last = (count - 1).toFloat()
+        val start = position.value
+        val base = start.roundToInt().toFloat()
+        val speed = VelocityTracker()
+        var moved = 0f
+        speed.addPosition(first.uptimeMillis, first.position)
+        horizontalDrag(first.id) { change ->
+            moved += change.positionChange().x
+            speed.addPosition(change.uptimeMillis, change.position)
+            change.consume()
+            val to = (start - moved / step).coerceIn(max(base - 1, -0.3f), min(base + 1, last + 0.3f))
+            scope.launch { position.snapTo(to) }
+        }
+        val travelled = -moved / step
+        val flick = travelled - speed.calculateVelocity().x * 0.25f / step
+        val direction = when {
+            travelled > 0.2f || travelled > 0.02f && flick > 0.5f -> 1
+            travelled < -0.2f || travelled < -0.02f && flick < -0.5f -> -1
+            else -> 0
+        }
+        val target = (base.toInt() + direction).coerceIn(0, count - 1)
+        scope.launch { position.settle(target) }
+        settled(target)
+    }
+}
+
+/**
+ * The deck itself. `position` is where it is, in games (1.4 is 40% of the way from the second to the third), and every
+ * card's place, size, angle and order is worked out from it. Moving it only places the cards again: nothing is built or
+ * measured anew, except Spines, whose cards change width.
+ */
+@Composable
+fun Deck(style: DeckStyle, games: List<Game>, position: () -> Float, current: Int, scale: Float, modifier: Modifier = Modifier,
+         info: @Composable (Game, Float, Boolean) -> Unit, open: (Game) -> Unit, select: (Int) -> Unit) {
+    if (games.isEmpty()) return
+    when (style) {
+        DeckStyle.Spotlight -> SpotlightRow(games, position, current, scale, modifier, info, open, select)
+        DeckStyle.Stacks -> Stacks(games, position, current, scale, modifier, info, open, select)
+        DeckStyle.Cinema -> Cinema(games, position, current, scale, modifier, info, open, select)
+        DeckStyle.Spines -> Spines(games, position, current, scale, modifier, info, open, select)
+    }
+}
+
+/** How settled the deck is: 1 on a game, 0 halfway between two, so details fade out and back in. */
+private fun settled(position: Float) = max(0f, 1 - abs(position - position.roundToInt()) * 2.4f)
+
+/** A card that a finger can press. A controller drives the deck as a whole, so the cards themselves are skipped. */
+@Composable
+private fun Modifier.card(index: Int, current: Int, game: Game, open: (Game) -> Unit, select: (Int) -> Unit) =
+    focusProperties { canFocus = false }.clickable(null, null, onClickLabel = game.title) { if (index == current) open(game) else select(index) }
+
+// ---- Spotlight row ---------------------------------------------------------------------------------------------------
+
+/** The front card in the middle with its details and buttons; its neighbours tucked behind, turned away in depth. */
+@Composable
+private fun SpotlightRow(games: List<Game>, position: () -> Float, current: Int, scale: Float, modifier: Modifier,
+                         info: @Composable (Game, Float, Boolean) -> Unit, open: (Game) -> Unit, select: (Int) -> Unit) {
+    val violet = colours.violet
+    Layout(content = {
+        games.forEachIndexed { index, game ->
+            key(game.id) {
+                Box(Modifier.glow(violet.copy(alpha = 0.4f), 22.dp, 26.dp, 12.dp).glow(Color.Black.copy(alpha = 0.45f), 22.dp, 14.dp, 10.dp)) {
+                    DeckArt(game, 22.dp, Modifier.fillMaxSize().card(index, current, game, open, select)) {
+                        min(1f, abs(index - position()) * 0.56f) * 0.3f
+                    }
+                    Spacer(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).wash(Brush.verticalGradient(
+                        0.25f to Color.Transparent, 0.6f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black.copy(alpha = 0.9f))))
+                    Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) { info(game, 20f * min(scale, 1.2f), index == current) }
+                }
+            }
+        }
+    }, modifier) { cards, space ->
+        val w = space.maxWidth.toFloat()
+        val h = space.maxHeight.toFloat()
+        val gap = 26.dp.toPx()
+        val tall = h - 16.dp.toPx()
+        val cw = min((w * 0.5f).coerceIn(min(340.dp.toPx(), w), 620.dp.toPx() * scale), tall * WIDE)
+        val ch = cw / WIDE
+        val placed = cards.map { it.measure(Constraints.fixed(cw.roundToInt(), ch.roundToInt())) }
+        layout(space.maxWidth, space.maxHeight) {
+            val at = position()
+            placed.forEachIndexed { index, card ->
+                val d = index - at
+                if (abs(d) > 3.2f) return@forEachIndexed
+                val v = (d * 0.56f).coerceIn(-1f, 1f)
+                val x = w / 2 - cw / 2 + d * (cw + gap) - v * (gap + cw * 0.3f)
+                card.placeWithLayer(x.roundToInt(), ((h - ch) / 2).roundToInt(), zIndex = -abs(d)) {
+                    rotationY = -v * 36
+                    scaleX = 1 - abs(v) * 0.2f
+                    scaleY = scaleX
+                    cameraDistance = 2 * cw / 72
+                    alpha = (3.2f - abs(d)).coerceIn(0f, 1f)
+                }
+            }
+        }
+    }
+}
+
+// ---- Book stacks -----------------------------------------------------------------------------------------------------
+
+private class StackPlace(val x: Float, val y: Float, val scale: Float, val angle: Float, val dim: Float, val opacity: Float, val z: Float)
+
+/** Where a card sits `d` games from the front: behind it (d < 0), crossing to it (0 < d < 1), or on the right stack. */
+private fun stackPlace(d: Float, x0: Float, y0: Float, rx: Float, small: Float, dp: Float): StackPlace {
+    fun left(k: Float) = StackPlace(x0 - k * 14 * dp, y0 - k * 10 * dp, 1 - k * 0.03f, 0f, min(k, 4f) * 0.13f,
+        if (k <= 3) 1f else max(0f, 4 - k), 100 - k * 10)
+    fun right(j: Float) = StackPlace(rx + j * 22 * dp, y0 + (22 - j * 12) * dp, small * (1 - j * 0.05f), -28f, 0.05f + min(j, 4f) * 0.15f,
+        if (j <= 3) 1f else max(0f, 4 - j), 50 - j * 10)
+    if (d <= 0) return left(-d)
+    if (d >= 1) return right(d - 1)
+    val a = left(0f)
+    val b = right(0f)
+    return StackPlace(mix(a.x, b.x, d), mix(a.y, b.y, d), mix(a.scale, b.scale, d), b.angle * d, b.dim * d, 1f, 110f)
+}
+
+@Composable
+private fun Stacks(games: List<Game>, position: () -> Float, current: Int, scale: Float, modifier: Modifier,
+                   info: @Composable (Game, Float, Boolean) -> Unit, open: (Game) -> Unit, select: (Int) -> Unit) {
+    Layout(content = {
+        Box(Modifier.graphicsLayer { alpha = settled(position()) }) { info(games[current], 24f * min(scale, 1.3f), true) }
+        Box(Modifier.graphicsLayer { alpha = if (current < games.lastIndex) 1f else 0f }) {
+            Txt("UP NEXT ›", 10f * scale, weight = 800, spacing = 1.5f, colour = Color.White.copy(alpha = 0.55f))
+        }
+        games.forEachIndexed { index, game ->
+            key(game.id) {
+                Box(Modifier.glow(Color.Black.copy(alpha = 0.5f), 16.dp, 14.dp, 10.dp)) {
+                    DeckArt(game, 16.dp, Modifier.fillMaxSize().card(index, current, game, open, select)) {
+                        stackPlace(index - position(), 0f, 0f, 0f, 1f, 1f).dim
+                    }
+                }
+            }
+        }
+    }, modifier) { parts, space ->
+        val dp = density * scale
+        val w = space.maxWidth.toFloat()
+        val cw = min(w * 0.34f, 330 * dp)
+        val ch = cw * 9 / 16
+        val x0 = (20 + 3 * 14) * dp
+        val y0 = 44 * dp
+        val small = 0.58f
+        val rx = w - cw * small - (3 * 22 + 28) * dp
+        val infoX = x0 + cw + 26 * dp
+        val words = parts[0].measure(Constraints(maxWidth = max(160 * dp, rx - infoX - 18 * dp).roundToInt()))
+        val next = parts[1].measure(Constraints())
+        val cards = parts.drop(2).map { it.measure(Constraints.fixed(cw.roundToInt(), ch.roundToInt())) }
+        layout(space.maxWidth, space.maxHeight) {
+            val at = position()
+            cards.forEachIndexed { index, card ->
+                val d = index - at
+                if (abs(d) >= 4.2f) return@forEachIndexed
+                val t = stackPlace(d, x0, y0, rx, small, dp)
+                card.placeWithLayer(t.x.roundToInt(), t.y.roundToInt(), zIndex = t.z) {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = t.scale
+                    scaleY = t.scale
+                    rotationY = t.angle
+                    cameraDistance = 2 * cw / 72
+                    alpha = t.opacity
+                }
+            }
+            words.place(infoX.roundToInt(), (y0 + 8 * dp).roundToInt(), 200f)
+            next.place((rx + 4 * dp).roundToInt(), (y0 + ch * small + 34 * dp).roundToInt(), 200f)
+        }
+    }
+}
+
+// ---- Cinema ----------------------------------------------------------------------------------------------------------
+
+/** The art fills the screen behind (Backdrop draws it); here are its details and the filmstrip of the others. */
+@Composable
+private fun Cinema(games: List<Game>, position: () -> Float, current: Int, scale: Float, modifier: Modifier,
+                   info: @Composable (Game, Float, Boolean) -> Unit, open: (Game) -> Unit, select: (Int) -> Unit) {
+    val brand = colours.brand
+    val growth = 0.04f
+    Layout(content = {
+        Box(Modifier.graphicsLayer { alpha = settled(position()) }) { info(games[current], 28f * min(scale, 1.4f), true) }
+        games.forEachIndexed { index, game ->
+            key(game.id) {
+                Box(Modifier.glow(Color.Black.copy(alpha = 0.45f), 12.dp, 8.dp, 5.dp).drawWithCache {
+                    val out = 4.dp.toPx()
+                    val line = 2.dp.toPx()
+                    onDrawWithContent {
+                        drawContent()
+                        val near = max(0f, 1 - abs(index - position()))
+                        if (near > 0) drawRoundRect(brand, Offset(line / 2 - out, line / 2 - out), Size(size.width + 2 * out - line, size.height + 2 * out - line),
+                            CornerRadius(14.dp.toPx()), near, Stroke(line))
+                    }
+                }) {
+                    DeckArt(game, 12.dp, Modifier.fillMaxSize().card(index, current, game, open, select), 400) {
+                        (1 - max(0f, 1 - abs(index - position()))) * 0.12f
+                    }
+                }
+            }
+        }
+    }, modifier) { parts, space ->
+        val dp = density * scale
+        val w = space.maxWidth.toFloat()
+        val h = space.maxHeight.toFloat()
+        val tw = 123 * dp
+        val th = 69 * dp
+        val gap = 12 * dp
+        val words = parts[0].measure(Constraints(maxWidth = (w * 0.44f).roundToInt()))
+        val films = parts.drop(1).map { it.measure(Constraints.fixed(tw.roundToInt(), th.roundToInt())) }
+        layout(space.maxWidth, space.maxHeight) {
+            words.place((20 * density).roundToInt(), (h * 0.2f).roundToInt())
+            val at = position()
+            films.forEachIndexed { index, film ->
+                val d = index - at
+                if (abs(d) >= 7) return@forEachIndexed
+                val near = max(0f, 1 - abs(d))
+                // The front one is a little larger and ringed: those after it move over by as much.
+                val room = d.coerceIn(0f, 1f) * (tw * growth + 4 * dp * (1 + growth))
+                film.placeWithLayer((w * 0.5f + d * (tw + gap) + room).roundToInt(), (h - th - 18 * dp).roundToInt()) {
+                    transformOrigin = TransformOrigin(0f, 1f)
+                    scaleX = 1 + growth * near
+                    scaleY = scaleX
+                    alpha = if (d < -0.4f) max(0f, 1 + (d + 0.4f) * 2.5f) else 1f
+                }
+            }
+        }
+    }
+}
+
+// ---- Spines ----------------------------------------------------------------------------------------------------------
+
+/** The others stand as slim spines with their titles up them; the chosen one opens out like a book off the shelf. */
+@Composable
+private fun Spines(games: List<Game>, position: () -> Float, current: Int, scale: Float, modifier: Modifier,
+                   info: @Composable (Game, Float, Boolean) -> Unit, open: (Game) -> Unit, select: (Int) -> Unit) {
+    fun openness(index: Int) = max(0f, 1 - abs(index - position()))
+    Layout(content = {
+        games.forEachIndexed { index, game ->
+            key(game.id) {
+                Box(Modifier.glow(Color.Black.copy(alpha = 0.5f), 16.dp, 12.dp, 8.dp).clip(RoundedCornerShape(16.dp))) {
+                    DeckArt(game, 16.dp, Modifier.fillMaxSize().card(index, current, game, open, select)) { (1 - openness(index)) * 0.4f }
+                    Spacer(Modifier.fillMaxSize().graphicsLayer { alpha = openness(index) }.wash(Brush.horizontalGradient(
+                        0.3f to Color.Transparent, 0.62f to Color.Black.copy(alpha = 0.9f))))
+                    // The title up the spine, read from the bottom as on a book.
+                    Box(Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = max(0f, 1 - openness(index) * 2.5f) }) {
+                        Upwards { Txt(game.title, 12f * scale, weight = 800, lines = 1) }
+                    }
+                    if (index == current) {
+                        Box(Modifier.align(Alignment.CenterEnd).graphicsLayer { alpha = openness(index).let { it * it } }) {
+                            info(game, 21f * min(scale, 1.3f), true)
+                        }
+                    }
+                }
+            }
+        }
+    }, modifier) { cards, space ->
+        val dp = density * scale
+        val at = position()
+        val spine = 44 * dp
+        val gap = 8 * dp
+        val wide = min(space.maxWidth * 0.56f, 520 * dp)
+        val h = space.maxHeight - 10 * density
+        val widths = FloatArray(cards.size) { spine + (wide - spine) * openness(it) }
+        val xs = FloatArray(cards.size)
+        for (i in 1 until cards.size) xs[i] = xs[i - 1] + widths[i - 1] + gap
+        val lower = floor(at).toInt().coerceIn(0, cards.size - 1)
+        val part = (at - lower).coerceIn(0f, 1f)
+        val shift = 20 * density + 2 * (spine + gap) - (xs[lower] + part * (widths[lower] + gap))
+        val placed = cards.mapIndexed { i, card -> card.measure(Constraints.fixed(widths[i].roundToInt(), h.roundToInt())) }
+        layout(space.maxWidth, space.maxHeight) {
+            placed.forEachIndexed { i, card ->
+                val x = xs[i] + shift
+                if (x + widths[i] > -40 && x < space.maxWidth + 40) card.placeWithLayer(x.roundToInt(), (4 * density).roundToInt())
+            }
+        }
+    }
+}
+
+/** Turns its content a quarter turn, in a column as wide as a spine. */
+@Composable
+private fun Upwards(content: @Composable () -> Unit) {
+    Layout(content) { parts, space ->
+        val room = (space.maxHeight - 28.dp.roundToPx()).coerceAtLeast(0)
+        val text = parts[0].measure(Constraints(maxWidth = room))
+        val column = 44.dp.roundToPx().coerceAtLeast(text.height)
+        layout(column, space.maxHeight) {
+            // From the bottom of the spine, turned about its own middle.
+            val middle = space.maxHeight - 14.dp.roundToPx() - text.width / 2
+            text.placeWithLayer(column / 2 - text.width / 2, middle - text.height / 2) { rotationZ = -90f }
+        }
+    }
+}

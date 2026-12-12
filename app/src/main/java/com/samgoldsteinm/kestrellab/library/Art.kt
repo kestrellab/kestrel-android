@@ -1,0 +1,309 @@
+package com.samgoldsteinm.kestrellab.library
+
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.util.LruCache
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import com.samgoldsteinm.kestrellab.KestrelApp
+import com.samgoldsteinm.kestrellab.Prefs
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.text.Normalizer
+import kotlin.math.max
+import kotlin.math.min
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * Game covers. Each is decoded once, away from the main thread, at about the size it is shown, and kept in memory while
+ * there is room. A game without one shows a pattern in its console's colours (`GameArt`), and its box art is looked up
+ * in the community's libretro-thumbnails collection.
+ */
+object Art {
+    private val folder by lazy { File(KestrelApp.context.filesDir, "covers").apply { mkdirs() } }
+    private val memory = object : LruCache<String, ImageBitmap>(
+        min(Runtime.getRuntime().maxMemory() / 4, 320L shl 20).toInt()) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    }
+    private val fields = LruCache<String, ImageBitmap>(64)
+    private val decoding = Semaphore(4)
+
+    /** Goes up when a game's cover changes, so everything showing it looks again. */
+    private val revisions = mutableStateMapOf<String, Int>()
+
+    fun file(id: String) = File(folder, "$id.cover")
+
+    /** The cover at about this many pixels on its longer side; null while it loads or when there is none. */
+    @Composable
+    fun cover(game: Game, pixels: Int): ImageBitmap? {
+        val size = when { pixels <= 400 -> 400; pixels <= 900 -> 900; else -> 2000 }
+        val key = "${game.id}/${revisions[game.id] ?: 0}/$size"
+        var image by remember(key) { mutableStateOf(memory.get(key)) }
+        LaunchedEffect(key) {
+            if (image == null) image = decode(game.id, key, size)
+            if (image == null) lookUp(game)
+        }
+        return image
+    }
+
+    private suspend fun decode(id: String, key: String, size: Int): ImageBitmap? = decoding.withPermit {
+        memory.get(key) ?: withContext(Dispatchers.IO) {
+            val file = file(id)
+            if (!file.exists()) return@withContext null
+            runCatching {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                    val longer = max(info.size.width, info.size.height)
+                    if (longer > size) {
+                        val scale = size.toFloat() / longer
+                        decoder.setTargetSize(max(1, (info.size.width * scale).toInt()), max(1, (info.size.height * scale).toInt()))
+                    }
+                }.asImageBitmap()
+            }.getOrNull()?.also { memory.put(key, it) }
+        }
+    }
+
+    /**
+     * A tiny, softened picture of the cover's colours. Stretched over the screen it looks like a wide blur, for the
+     * price of drawing one small picture.
+     */
+    @Composable
+    fun field(game: Game): ImageBitmap? {
+        val key = "${game.id}/${revisions[game.id] ?: 0}/${file(game.id).exists()}"
+        var image by remember(key) { mutableStateOf(fields.get(key)) }
+        LaunchedEffect(key) {
+            if (image == null) image = withContext(Dispatchers.IO) { soften(game) }.also { fields.put(key, it) }
+        }
+        return image
+    }
+
+    private fun soften(game: Game): ImageBitmap {
+        val w = 96
+        val h = 72
+        val pixels = IntArray(w * h)
+        val small = runCatching {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file(game.id))) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                // Cut to the screen's shape from the middle, then shrunk.
+                val scale = max(w.toFloat() / info.size.width, h.toFloat() / info.size.height)
+                val sw = max(w, Math.round(info.size.width * scale))
+                val sh = max(h, Math.round(info.size.height * scale))
+                decoder.setTargetSize(sw, sh)
+                decoder.crop = android.graphics.Rect((sw - w) / 2, (sh - h) / 2, (sw - w) / 2 + w, (sh - h) / 2 + h)
+            }
+        }.getOrNull()
+        if (small != null) {
+            small.copy(Bitmap.Config.ARGB_8888, false).getPixels(pixels, 0, w, 0, 0, w, h)
+        } else {
+            val a = game.system.colour
+            for (y in 0 until h) for (x in 0 until w) {
+                val light = 1f - 0.6f * (x.toFloat() / w + y.toFloat() / h) / 2
+                pixels[y * w + x] = Color(a.red * light, a.green * light, a.blue * light).toArgb()
+            }
+        }
+        val channels = Array(3) { c -> FloatArray(w * h) { ((pixels[it] shr (16 - 8 * c)) and 255).toFloat() } }
+        for (channel in channels) repeat(3) { blur(channel, w, h, 8) }
+        for (i in pixels.indices) {
+            val r = channels[0][i]; val g = channels[1][i]; val b = channels[2][i]
+            val grey = 0.213f * r + 0.715f * g + 0.072f * b
+            fun richer(v: Float) = (grey + (v - grey) * 1.35f).toInt().coerceIn(0, 255)
+            pixels[i] = (255 shl 24) or (richer(r) shl 16) or (richer(g) shl 8) or richer(b)
+        }
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+
+    /** A box blur both ways; three of them in a row are as smooth as a true one. */
+    private fun blur(values: FloatArray, w: Int, h: Int, radius: Int) {
+        fun line(start: Int, step: Int, count: Int) {
+            val copy = FloatArray(count) { values[start + it * step] }
+            var sum = 0f
+            for (i in -radius..radius) sum += copy[i.coerceIn(0, count - 1)]
+            for (i in 0 until count) {
+                values[start + i * step] = sum / (2 * radius + 1)
+                sum += copy[min(count - 1, i + radius + 1)] - copy[max(0, i - radius)]
+            }
+        }
+        for (y in 0 until h) line(y * w, 1, w)
+        for (x in 0 until w) line(x, w, h)
+    }
+
+    /** The faint squares on a generated cover, one pixel each, seeded by the title: the same game always gets the same. */
+    fun pattern(game: Game): ImageBitmap = fields.get("pattern/${game.title}") ?: run {
+        var state = 1469598103934665603L
+        game.title.codePoints().forEach { state = (state xor it.toLong()) * 1099511628211L }
+        val pixels = IntArray(PATTERN_WIDTH * PATTERN_HEIGHT) {
+            state = state * 6364136223846793005L + 1442695040888963407L
+            val value = ((state ushr 33) and 0xFFFF) / 65535f
+            if (value > 0.52f) ((value - 0.5f) * 0.42f * 255).toInt() shl 24 or 0xFFFFFF else 0
+        }
+        Bitmap.createBitmap(pixels, PATTERN_WIDTH, PATTERN_HEIGHT, Bitmap.Config.ARGB_8888).asImageBitmap()
+            .also { fields.put("pattern/${game.title}", it) }
+    }
+    const val PATTERN_WIDTH = 6
+    const val PATTERN_HEIGHT = 12
+
+    // ---- Choosing and finding covers ------------------------------------------------------------------------------
+
+    private fun changed(id: String) { revisions[id] = (revisions[id] ?: 0) + 1 }
+
+    /** A picture of the player's own. A copy is kept, so it stays when the picture is deleted. */
+    fun choose(game: Game, picture: Uri) {
+        KestrelApp.scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val part = File(folder, "${game.id}.part")
+                    KestrelApp.context.contentResolver.openInputStream(picture)!!.use { from -> part.outputStream().use(from::copyTo) }
+                    check(valid(part))
+                    part.renameTo(file(game.id))
+                }.getOrDefault(false)
+            }
+            if (ok) changed(game.id)
+        }
+    }
+
+    /** Puts the picture that was found for a game back, or looks for one. */
+    fun lookAgain(game: Game) {
+        file(game.id).delete()
+        File(folder, "${game.id}.none").delete()
+        asked.remove(game.id)
+        changed(game.id)
+    }
+
+    private fun valid(file: File) = runCatching {
+        ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { decoder, _, _ -> decoder.setTargetSampleSize(8) }
+    }.isSuccess
+
+    private val asked = mutableSetOf<String>()
+    private val fetching = Semaphore(4)
+
+    private fun lookUp(game: Game) {
+        if (!Prefs.onlineCovers || !asked.add(game.id)) return
+        KestrelApp.scope.launch {
+            val found = fetching.withPermit {
+                withContext(Dispatchers.IO) {
+                    val none = File(folder, "${game.id}.none")
+                    // Not found last time: ask again after a week, not at every start.
+                    if (none.exists() && System.currentTimeMillis() - none.lastModified() < 7 * DAY) return@withContext false
+                    try {
+                        val data = find(game)
+                        if (data == null) {
+                            none.writeText("")
+                            return@withContext false
+                        }
+                        val part = File(folder, "${game.id}.part")
+                        part.writeBytes(data)
+                        valid(part) && part.renameTo(file(game.id))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // No connection: try again at the next start.
+                        false
+                    }
+                }
+            }
+            if (found) changed(game.id)
+        }
+    }
+
+    private const val DAY = 86_400_000L
+    private const val RAW = "https://raw.githubusercontent.com/libretro-thumbnails"
+
+    private suspend fun find(game: Game): ByteArray? {
+        val direct = game.originalName.map { if (it in "&*/:`<>?\\|\"") '_' else it }.joinToString("")
+        picture(game.system, direct)?.let { return it }
+        val name = bestMatch(game.title, listing(game.system)) ?: return null
+        return picture(game.system, name)
+    }
+
+    /** Some names in the collection are links to another file in the same folder; GitHub sends the other's name instead. */
+    private fun picture(system: GameSystem, name: String, links: Int = 2): ByteArray? {
+        val encoded = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+        val data = get("$RAW/${system.coverCollection}/master/Named_Boxarts/$encoded.png") ?: return null
+        if (data.size < 512 && links > 0) {
+            val target = String(data).trim()
+            if (target.endsWith(".png") && '/' !in target) return picture(system, target.removeSuffix(".png"), links - 1)
+        }
+        return data
+    }
+
+    /** Null when it isn't there; an exception when it couldn't be asked. */
+    private fun get(address: String): ByteArray? {
+        val connection = URL(address).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 20_000
+        connection.setRequestProperty("User-Agent", "KestrelLab")
+        try {
+            return when (val status = connection.responseCode) {
+                200 -> connection.inputStream.use { it.readBytes() }
+                404 -> null
+                else -> throw java.io.IOException("HTTP $status")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private val listings = mutableMapOf<GameSystem, List<Pair<String, String>>>()
+    private val listingLock = Mutex()
+
+    /** The names of every box in one console's collection, with their keys. Kept on disk for two weeks. */
+    private suspend fun listing(system: GameSystem): List<Pair<String, String>> = listingLock.withLock {
+        listings[system]?.let { return it }
+        val file = File(KestrelApp.context.cacheDir, "covers-${system.id}.txt")
+        if (!file.exists() || System.currentTimeMillis() - file.lastModified() > 14 * DAY) {
+            fun tree(reference: String) = Json.parseToJsonElement(String(
+                get("https://api.github.com/repos/libretro-thumbnails/${system.coverCollection}/git/trees/$reference") ?: ByteArray(0)))
+                .jsonObject["tree"]!!.jsonArray.map { it.jsonObject }
+            runCatching {
+                val boxes = tree("master").first { it["path"]!!.jsonPrimitive.content == "Named_Boxarts" }
+                val names = tree(boxes["sha"]!!.jsonPrimitive.content).map { it["path"]!!.jsonPrimitive.content }
+                    .filter { it.endsWith(".png") }.map { it.removeSuffix(".png") }
+                file.writeText(names.joinToString("\n"))
+            }.onFailure { if (!file.exists()) throw it } // an old list is better than none
+        }
+        file.readLines().map { it to key(it) }.also { listings[system] = it }
+    }
+
+    /** A name as comparable words: no region tags, punctuation, articles or accents. */
+    private fun key(name: String): String {
+        val untagged = name.replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "")
+        return Normalizer.normalize(untagged, Normalizer.Form.NFD).replace(Regex("""\p{Mn}"""), "").lowercase()
+            .split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() && it != "the" && it != "and" }.joinToString("")
+    }
+
+    private fun bestMatch(title: String, listed: List<Pair<String, String>>): String? {
+        val wanted = key(title)
+        if (wanted.length < 3) return null
+        val matches = listed.filter { it.second == wanted }
+            .ifEmpty { if (wanted.length >= 6) listed.filter { it.second.startsWith(wanted) } else emptyList() }
+        fun rank(name: String) = when {
+            "(USA" in name -> 0
+            "(World" in name -> 1
+            "(Europe" in name -> 2
+            else -> 3
+        }
+        return matches.map { it.first }.minWithOrNull(compareBy({ rank(it) }, { it.length }))
+    }
+}

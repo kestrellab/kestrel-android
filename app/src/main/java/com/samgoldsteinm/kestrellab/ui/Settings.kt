@@ -1,0 +1,256 @@
+package com.samgoldsteinm.kestrellab.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.samgoldsteinm.kestrellab.App
+import com.samgoldsteinm.kestrellab.BuildConfig
+import com.samgoldsteinm.kestrellab.Page
+import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.library.Library
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+const val SOURCE = "https://github.com/kestrellab/kestrel-android"
+
+/** A page of settings: the title with a way back, and cards down the middle. */
+@Composable
+private fun SettingsPage(title: String, action: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    Aurora()
+    Column(Modifier.fillMaxSize().windowInsetsPadding(barInsets()), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            GlassButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back") { App.back() }
+            Txt(title, 24f, weight = 800, modifier = Modifier.weight(1f), lines = 1)
+            action()
+        }
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(max = 720.dp).padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(18.dp), content = content)
+            Spacer(Modifier.height(30.dp))
+        }
+    }
+}
+
+@Composable
+private fun Card(title: String, footer: String = "", content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Txt(title.uppercase(), 12f, weight = 800, spacing = 1.2f, colour = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(start = 6.dp))
+        Column(Modifier.fillMaxWidth().glass(20.dp, 0.22f).padding(horizontal = 16.dp, vertical = 8.dp), content = content)
+        if (footer.isNotEmpty()) Txt(footer, 12f, weight = 500, colour = Color.White.copy(alpha = 0.55f), modifier = Modifier.padding(horizontal = 6.dp))
+    }
+}
+
+@Composable
+private fun LinkRow(title: String, detail: String = "", action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f, action = action).padding(vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Txt(title, 15f, weight = 600)
+            if (detail.isNotEmpty()) Txt(detail, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), Color.White.copy(alpha = 0.5f))
+    }
+}
+
+@Composable
+private fun ChoiceRow(title: String, detail: String, picked: Boolean, action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f, action = action).padding(vertical = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Txt(title, 15f, weight = 600)
+            if (detail.isNotEmpty()) Txt(detail, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+        }
+        if (picked) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(20.dp), colours.v)
+    }
+}
+
+@Composable
+fun SettingsScreen() {
+    val context = LocalContext.current
+    val add = rememberAddGames()
+    var removing by remember { mutableStateOf<String?>(null) }
+    SettingsPage("Settings") {
+        Card("Appearance") {
+            LinkRow("Home design", "The theme, the game tiles and the sideways row, with a preview") { App.open(Page.HomeDesign) }
+            LinkRow("App icon", "Nine kestrels to choose from") { App.open(Page.Icons) }
+            SwitchRow("Hide game names", "Covers only in the library.", Prefs.hideNames) { Prefs.hideNames = it }
+        }
+        Card("Layout", "Each can have its own. The controller works in both.") {
+            SwitchRow("Console grid by touch", "", Prefs.touchGrid) { Prefs.touchGrid = it }
+            SwitchRow("Console grid with a controller", "", Prefs.controllerGrid) { Prefs.controllerGrid = it }
+        }
+        Card("Games", "The games stay where they are. Kestrel Lab can only read the folders you choose, and never changes them.") {
+            Library.data.folders.forEach { folder ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    Txt(Library.folderName(folder), 15f, weight = 600, modifier = Modifier.weight(1f), lines = 2)
+                    Pill("Remove") { removing = folder }
+                }
+            }
+            LinkRow("Add a folder of games") { add.folder() }
+            LinkRow("Add game files") { add.files() }
+            if (Library.data.folders.isNotEmpty()) LinkRow("Look for new games", "Also done each time Kestrel Lab opens") { Library.rescan() }
+        }
+        Card("Covers", "Only the game's name is sent, to the community's libretro-thumbnails collection on GitHub.") {
+            SwitchRow("Find box art online", "For games that have no cover yet.", Prefs.onlineCovers) { Prefs.onlineCovers = it }
+        }
+        Card("Playing") {
+            SwitchRow("Continue where you left off", "Play returns to the moment you stopped. “Start again” is on the game's page.", Prefs.resumeGames) { Prefs.resumeGames = it }
+            SwitchRow("Smooth picture", "Softens the pixels instead of keeping them sharp.", Prefs.smoothPicture) { Prefs.smoothPicture = it }
+            SwitchRow("Vibration", "A small tap for each touch button.", Prefs.vibration) { Prefs.vibration = it }
+            SliderRow("Touch buttons", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
+            SliderRow("Touch button size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }
+        }
+        Card("About", "Kestrel Lab is free, with no ads. It comes with no games: play the ones you own.") {
+            LinkRow("Licences and credits") { App.open(Page.Licences) }
+            LinkRow("Source code", "GPL-3.0") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE))) } }
+            Txt("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", 13f, weight = 600, colour = Wafer.copy(alpha = 0.6f),
+                modifier = Modifier.padding(vertical = 8.dp))
+        }
+    }
+    removing?.let { folder ->
+        Ask("Remove ${Library.folderName(folder)}?", "Its games leave the library. The files, saves and save states are kept.", "Remove",
+            { removing = null }) { Library.removeFolder(folder) }
+    }
+}
+
+/**
+ * Pick the home screen's look and see it before it is used. The preview is the real home screen, small, in the choices
+ * being tried; nothing changes until Apply.
+ */
+@Composable
+fun HomeDesign() {
+    val now = Look(Prefs.palette, Prefs.tiles, Prefs.deck)
+    var look by remember { mutableStateOf(now) }
+    var sideways by remember { mutableStateOf(true) }
+    val changed = look != now
+    SettingsPage("Home design", {
+        if (changed) {
+            Pill("Undo") { look = now }
+            Box(Modifier.tap(21.dp) {
+                val matched = IconChoice.current(KestrelIcons.context).palette == Prefs.palette
+                Prefs.palette = look.palette
+                Prefs.tiles = look.tiles
+                Prefs.deck = look.deck
+                if (matched) KestrelIcons.matching(look.palette)
+            }.height(42.dp).clip(RoundedCornerShape(21.dp)).background(look.palette.brand).padding(horizontal = 20.dp), Alignment.Center) { Txt("Apply", 15f, weight = 800) }
+        }
+    }) {
+        Row(Modifier.align(Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) {
+            listOf(false to "Upright", true to "Sideways").forEach { (value, label) ->
+                Box(Modifier.tap(17.dp) { sideways = value }.height(34.dp).clip(RoundedCornerShape(17.dp))
+                    .then(if (sideways == value) Modifier.background(colours.brand) else Modifier.background(Color.White.copy(alpha = 0.12f)))
+                    .padding(horizontal = 18.dp), Alignment.Center) { Txt(label, 13f) }
+            }
+        }
+        HomePreview(look, sideways, Modifier.align(Alignment.CenterHorizontally))
+        Txt(if (changed) "This is a preview. Tap Apply to use it." else "This is your home screen now.", 13f, weight = 600,
+            colour = Color.White.copy(alpha = 0.6f), modifier = Modifier.align(Alignment.CenterHorizontally))
+        Card("Colour theme") {
+            Palette.entries.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(12.dp)) {
+                    row.forEach { palette ->
+                        val picked = palette == look.palette
+                        val shape = RoundedCornerShape(11.dp)
+                        Column(Modifier.weight(1f).tap(11.dp) { look = look.copy(palette = palette) }, Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth().height(36.dp).clip(shape).background(palette.brand)
+                                .border(if (picked) 2.5.dp else 1.dp, Color.White.copy(alpha = if (picked) 1f else 0.15f), shape))
+                            Txt(palette.name, 12f, weight = if (picked) 800 else 600, colour = Color.White.copy(alpha = if (picked) 1f else 0.6f))
+                        }
+                    }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        Card("Game tiles") { TileStyle.entries.forEach { ChoiceRow(it.label, it.detail, it == look.tiles) { look = look.copy(tiles = it) } } }
+        Card("Jump back in, sideways", "How the top row looks with the screen sideways. You can also change it from the row's label.") {
+            DeckStyle.entries.forEach { ChoiceRow(it.label, it.detail, it == look.deck) { look = look.copy(deck = it); sideways = true } }
+        }
+    }
+}
+
+@Composable
+private fun HomePreview(look: Look, sideways: Boolean, modifier: Modifier) {
+    val shape = RoundedCornerShape(22.dp)
+    val state = remember(sideways) { HomeState() }
+    val real = LocalDensity.current
+    val size = if (sideways) Modifier.fillMaxWidth().widthIn(max = 560.dp).height(300.dp) else Modifier.width(230.dp).height(440.dp)
+    // A controller passes over the preview: nothing in it can be used.
+    Box(modifier.then(size).focusProperties { onEnter = { cancelFocusChange() } }.focusGroup().glow(look.palette.u.copy(alpha = 0.35f), 22.dp, 18.dp, 8.dp).clip(shape).border(1.5.dp, Color.White.copy(alpha = 0.2f), shape)) {
+        KestrelTheme(look) {
+            // The same screen at about half its size.
+            CompositionLocalProvider(LocalDensity provides Density(real.density * if (sideways) 0.5f else 0.58f, 1f)) {
+                Home(state, live = false, sideways = sideways)
+            }
+        }
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
+            .clickable(null, null, enabled = false) {})
+    }
+}
+
+@Composable
+fun Licences() {
+    val context = LocalContext.current
+    val texts by produceState(emptyList<Pair<String, String>>()) {
+        value = withContext(Dispatchers.IO) {
+            context.assets.list("licenses").orEmpty().sorted().map { name ->
+                name.removeSuffix(".txt").replace('_', ' ') to context.assets.open("licenses/$name").bufferedReader().readText()
+            }
+        }
+    }
+    var open by remember { mutableStateOf<String?>(null) }
+    SettingsPage("Licences and credits") {
+        Card("Kestrel Lab") {
+            Txt("Kestrel Lab is free software under the GNU General Public License, version 3. Its source code is at $SOURCE.\n\n" +
+                "The iPhone app it follows is based on Texel by hernan0078 (github.com/hernan0078/Texel), also GPL-3.0.\n\n" +
+                "The consoles are played by Mesen (NES) and Mesen-S (Super NES) by Sour, mGBA (Game Boy, Game Boy Color, Game Boy Advance) by Vicki Pfau, " +
+                "and ClownMDEmu (Genesis) by Clownacy. Each is built from its published source at a fixed version. Box art comes from the " +
+                "libretro-thumbnails community. The text is set in Nunito.\n\nNone of them endorse this app. Console names belong to their owners.",
+                14f, weight = 500, modifier = Modifier.padding(vertical = 8.dp))
+        }
+        Card("Licence texts") {
+            texts.forEach { (name, text) ->
+                LinkRow(name) { open = if (open == name) null else name }
+                if (open == name) Txt(text, 11f, weight = 500, colour = Wafer.copy(alpha = 0.75f), modifier = Modifier.padding(bottom = 12.dp))
+            }
+        }
+    }
+}

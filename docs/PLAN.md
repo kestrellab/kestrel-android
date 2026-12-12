@@ -1,0 +1,76 @@
+# Kestrel Lab for Android: plan
+
+The iPhone app (branch `exp/reskin`) is the specification: the same screens, words, colours, sizes and timings. The
+Windows app shows how each was ported before. This file says what there is, what changes on Android, what can't be done,
+and how far the work is. It is kept up to date with each build.
+
+## Where it stands
+
+| Step | What | State |
+| --- | --- | --- |
+| 1 | This plan, the rules (CLAUDE.md), cores built in CI | Done |
+| 2 | First APK: home screen, games from a folder, touch buttons, controllers, save states, six consoles with sound | Written; see the CI run for what passes |
+| 3 | The rest of the design | Home layouts, tiles, themes, icons, game page, settings written; list below |
+| 4 | More consoles | Not started |
+| 5 | Extras | Fast-forward written; the rest not started |
+| 6 | Switch, Wii U, Vita | Not started: first a report to the owner on what is realistic, with licences and sources |
+
+## The iPhone's features
+
+### Library and look
+
+| iPhone | Android |
+| --- | --- |
+| Home: Jump back in (Spotlight, Book stacks, Cinema, Spines), console chips, grid | Written |
+| Tile styles (5), colour themes, app icons, Home design with a live preview | Written. Icons are activity aliases; some launchers take a moment to follow |
+| Console grid, with its own choice for touch and controller | Written. Hold A options, menu sounds and music: to do |
+| Game page | Cover, facts, saves, rename, remove. To do: wide art, notes, manuals, cheats, per-game settings, compatibility |
+| Box art by name | libretro-thumbnails, written. SteamGridDB and ScreenScraper need logins, kept in GitHub secrets: to do |
+| Collections, genres, release years | To do |
+| Adding games | Android's folder picker. Games stay where they are and are read in place. Zip: written. 7z: to do |
+| Google Drive games | Android's own file picker already shows Drive; direct streaming is not planned |
+| Manuals, what's new, tips, welcome pages, help and feedback, 9 languages | To do |
+
+### Playing
+
+| iPhone | Android |
+| --- | --- |
+| Pause card | Sound, save, load, saves, speed, restart, exit and a few settings written. The rest comes with each feature |
+| Touch buttons, skins, moving buttons | One built-in set with size and opacity. Editing and skins: to do |
+| Controllers, remapping, several players | Standard Android controllers. Remapping screen: to do |
+| Save states, resume | Written. Each records its core; another core refuses it with a sentence |
+| Rewind and its timeline, cheats, run-ahead, screen effects, picture adjust, core options, frame rate | To do (step 5) |
+| Core choice per console and game | To do, after the first core of each console |
+| RetroAchievements | To do: rcheevos at the iPhone's revision |
+| Picture in Picture, playing on a TV | Android's own picture-in-picture and second display: to do |
+| Game translation | To do: needs an on-device text reader with a free licence |
+| Online play by room code, DS and Wii online through community servers | To do (docs/netplay.md in the Windows repository) |
+| Sync with iPhone and Windows | To do (docs/sync-format.md there): a folder, and Wi-Fi |
+
+### Consoles, in the order they will be added
+
+1. Now: NES (Mesen), Super NES (Mesen-S), Genesis (ClownMDEmu), Game Boy, Color and Advance (mGBA).
+2. Light: Master System, Game Gear, SG-1000, Sega CD, PC Engine, Atari 2600, 5200, 7800, Lynx, Jaguar, Virtual Boy,
+   Neo Geo Pocket, WonderSwan, ColecoVision, Intellivision, Pokémon Mini and the other small systems.
+3. Recompilers and the graphics chip: PlayStation, Nintendo 64, DS, PSP, Dreamcast, Saturn.
+4. Heavy: GameCube, Wii, 3DS, PlayStation 2.
+5. Arcade, Neo Geo, home computers, fantasy consoles, game engines.
+
+Each needs: a pinned build, a test program of our own, its row in `GameSystem`, its touch buttons, a check that its
+states load, and the player's own system files where it needs any.
+
+## What is different on Android
+
+- Recompilers (JIT) are allowed, so they are on wherever a core has one for 64-bit ARM.
+- Files are reached through Android's document picker. A disc game has to be opened by a core without a path: the host
+  will give cores a file interface over Android's file descriptors (step 4).
+- The edges belong to the system: back gesture, cutouts, rounded corners. The picture uses the whole screen.
+- Screens run at 60, 90, 120 or 144 Hz. The sound paces the game, and each frame is shown on the next refresh.
+- Phones differ more than iPhones. Picture resolution for the heavy consoles starts low and is the player's to raise.
+
+## What can't be done
+
+- Anything that needs Apple: iCloud, SharePlay, Game Center, Live Activities, Apple's on-device translation.
+- An iPhone or PC save state loads here only where the same core at the same revision can read it across processors. That
+  is checked core by core; battery saves always carry over.
+- Widevine or any other protected content plays no part here, and nothing is fetched from Nintendo or Sony.

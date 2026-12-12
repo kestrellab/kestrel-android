@@ -1,0 +1,923 @@
+// Kestrel Lab for Android: the libretro host. One game at a time, on its own thread: it runs the core, draws its
+// picture with OpenGL ES and plays its sound through AAudio. Everything that touches the core happens on that thread;
+// other threads hand it work with Host::call.
+#include <jni.h>
+#include <dlfcn.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#include <aaudio/AAudio.h>
+#include <android/log.h>
+#include <android/native_window_jni.h>
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <condition_variable>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+#include "libretro.h"
+
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "kestrel", __VA_ARGS__)
+
+namespace {
+
+double now() {
+    timespec t{};
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return double(t.tv_sec) + double(t.tv_nsec) * 1e-9;
+}
+
+// ---- Sound -----------------------------------------------------------------------------------------------------
+
+// The core's sound, resampled to the device's rate and queued for AAudio's own thread. The rate is nudged by up to
+// half a percent so the queue stays near its target: the picture keeps the console's speed and the sound never
+// runs dry or piles up.
+class Sound {
+public:
+    void open(double coreRate) {
+        close();
+        sourceRate = coreRate > 1000 ? coreRate : 48000;
+        AAudioStreamBuilder *builder = nullptr;
+        if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK) return;
+        AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+        AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_GAME);
+        AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
+        AAudioStreamBuilder_setChannelCount(builder, 2);
+        AAudioStreamBuilder_setDataCallback(builder, [](AAudioStream *, void *self, void *out, int32_t frames) {
+            static_cast<Sound *>(self)->fill(static_cast<int16_t *>(out), frames);
+            return aaudio_data_callback_result_t(AAUDIO_CALLBACK_RESULT_CONTINUE);
+        }, this);
+        // Headphones unplugged, Bluetooth connected: the stream is gone, and the game's thread opens a new one.
+        AAudioStreamBuilder_setErrorCallback(builder, [](AAudioStream *, void *self, aaudio_result_t) {
+            static_cast<Sound *>(self)->lost = true;
+        }, this);
+        lost = false;
+        if (AAudioStreamBuilder_openStream(builder, &stream) == AAUDIO_OK) {
+            const int burst = AAudioStream_getFramesPerBurst(stream);
+            outRate = AAudioStream_getSampleRate(stream);
+            AAudioStream_setBufferSizeInFrames(stream, burst * 2);
+            target = std::min<int>(int(capacity) / 2, std::max<int>(outRate * 45 / 1000, burst * 3));
+            head = 0;
+            tail = 0;
+            AAudioStream_requestStart(stream);
+        } else {
+            stream = nullptr;
+        }
+        AAudioStreamBuilder_delete(builder);
+    }
+
+    void close() {
+        if (stream) {
+            AAudioStream_requestStop(stream);
+            AAudioStream_close(stream);
+            stream = nullptr;
+        }
+        position = 0;
+        memset(history, 0, sizeof history);
+    }
+
+    void recover() {
+        if (lost.exchange(false)) open(sourceRate);
+    }
+
+    void push(const int16_t *data, size_t frames) {
+        if (!stream) return;
+        const int queued = int(head.load(std::memory_order_relaxed) - tail.load(std::memory_order_acquire));
+        const double nudge = std::clamp(double(queued - target) / target, -1.0, 1.0) * 0.005;
+        const double step = sourceRate / outRate * (1.0 + nudge);
+        uint64_t write = head.load(std::memory_order_relaxed);
+        const uint64_t limit = tail.load(std::memory_order_acquire) + capacity;
+        for (size_t i = 0; i < frames; i++) {
+            for (int c = 0; c < 2; c++) {
+                history[0][c] = history[1][c];
+                history[1][c] = history[2][c];
+                history[2][c] = history[3][c];
+                history[3][c] = data[i * 2 + c];
+            }
+            // Cubic (Hermite) between the two middle samples.
+            while (position < 1.0) {
+                if (write < limit) {
+                    const float t = float(position);
+                    for (int c = 0; c < 2; c++) {
+                        const float a = history[0][c], b = history[1][c], d = history[2][c], e = history[3][c];
+                        const float m0 = (d - a) * 0.5f, m1 = (e - b) * 0.5f;
+                        const float v = b + t * (m0 + t * ((3 * (d - b) - 2 * m0 - m1) + t * (2 * (b - d) + m0 + m1)));
+                        ring[(write % capacity) * 2 + c] = int16_t(std::clamp(v, -32768.0f, 32767.0f));
+                    }
+                    write++;
+                }
+                position += step;
+            }
+            position -= 1.0;
+        }
+        head.store(write, std::memory_order_release);
+    }
+
+    std::atomic<float> volume{1.0f};
+    std::atomic<bool> silent{false};
+    std::atomic<int> peak{0}; // loudest sample so far, for the self-test
+
+private:
+    static constexpr uint64_t capacity = 16384;
+
+    void fill(int16_t *out, int32_t frames) {
+        uint64_t read = tail.load(std::memory_order_relaxed);
+        const uint64_t available = head.load(std::memory_order_acquire) - read;
+        const bool play = !silent.load(std::memory_order_relaxed);
+        const float wanted = volume.load(std::memory_order_relaxed);
+        int loudest = peak.load(std::memory_order_relaxed);
+        for (int32_t i = 0; i < frames; i++) {
+            // A short fade on pause, resume and gaps, so none of them clicks.
+            const bool has = play && uint64_t(i) < available;
+            gain += ((has ? wanted : 0.0f) - gain) * 0.02f;
+            if (has) {
+                last[0] = ring[(read % capacity) * 2];
+                last[1] = ring[(read % capacity) * 2 + 1];
+                read++;
+            }
+            out[i * 2] = int16_t(last[0] * gain);
+            out[i * 2 + 1] = int16_t(last[1] * gain);
+            loudest = std::max(loudest, std::abs(int(out[i * 2])));
+        }
+        peak.store(loudest, std::memory_order_relaxed);
+        tail.store(read, std::memory_order_release);
+    }
+
+    AAudioStream *stream = nullptr;
+    std::atomic<bool> lost{false};
+    double sourceRate = 48000, position = 0;
+    int outRate = 48000, target = 2160;
+    float history[4][2]{}, gain = 0, last[2]{};
+    std::vector<int16_t> ring = std::vector<int16_t>(capacity * 2);
+    std::atomic<uint64_t> head{0}, tail{0};
+};
+
+// ---- Picture ---------------------------------------------------------------------------------------------------
+
+struct Frame {
+    std::vector<uint8_t> pixels;
+    unsigned width = 0, height = 0;
+    bool wide = false; // 4 bytes a pixel (XRGB8888), else 2 (RGB565)
+};
+
+class Picture {
+public:
+    void attach(ANativeWindow *next) {
+        detach();
+        window = next;
+        if (!window) return;
+        if (display == EGL_NO_DISPLAY) {
+            display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+            eglInitialize(display, nullptr, nullptr);
+            const EGLint want[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+                                   EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE};
+            EGLint count = 0;
+            eglChooseConfig(display, want, &config, 1, &count);
+            const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+            context = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
+        }
+        surface = eglCreateWindowSurface(display, config, window, nullptr);
+        if (!eglMakeCurrent(display, surface, surface, context)) {
+            LOG("eglMakeCurrent failed %x", eglGetError());
+            return;
+        }
+        // The game's own clock sets the pace; the compositor shows the newest frame at each refresh, without tearing.
+        eglSwapInterval(display, 0);
+        if (!program) build();
+        fresh = true;
+    }
+
+    void detach() {
+        if (surface != EGL_NO_SURFACE) {
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            eglDestroySurface(display, surface);
+            surface = EGL_NO_SURFACE;
+        }
+        if (window) {
+            ANativeWindow_release(window);
+            window = nullptr;
+        }
+    }
+
+    void close() {
+        detach();
+        if (context != EGL_NO_CONTEXT) {
+            eglDestroyContext(display, context);
+            context = EGL_NO_CONTEXT;
+        }
+        display = EGL_NO_DISPLAY;
+        program = texture = 0;
+    }
+
+    // Tells a 90, 120 or 144 Hz screen the game's rate, so it can pick a refresh that shows every frame equally long.
+    // The call is newer than the oldest Android we support, so it is looked up.
+    void rate(double fps) {
+        using SetRate = int32_t (*)(ANativeWindow *, float, int8_t);
+        static const auto set = reinterpret_cast<SetRate>(dlsym(RTLD_DEFAULT, "ANativeWindow_setFrameRate"));
+        if (window && set) set(window, float(fps), 1 /* fixed source */);
+    }
+
+    void draw(const Frame &frame, double aspect, bool changed) {
+        if (surface == EGL_NO_SURFACE) return;
+        const int sw = ANativeWindow_getWidth(window), sh = ANativeWindow_getHeight(window);
+        glViewport(0, 0, sw, sh);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        if (frame.width && frame.height) {
+            glBindTexture(GL_TEXTURE_2D, texture);
+            if (changed || fresh) {
+                glPixelStorei(GL_UNPACK_ALIGNMENT, frame.wide ? 4 : 2);
+                const GLenum inner = frame.wide ? GL_RGBA8 : GL_RGB565, format = frame.wide ? GL_RGBA : GL_RGB;
+                const GLenum type = frame.wide ? GL_UNSIGNED_BYTE : GL_UNSIGNED_SHORT_5_6_5;
+                if (fresh || texWidth != frame.width || texHeight != frame.height || texWide != frame.wide) {
+                    glTexImage2D(GL_TEXTURE_2D, 0, inner, frame.width, frame.height, 0, format, type, frame.pixels.data());
+                    texWidth = frame.width;
+                    texHeight = frame.height;
+                    texWide = frame.wide;
+                } else {
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, frame.width, frame.height, format, type, frame.pixels.data());
+                }
+                fresh = false;
+            }
+            int l = left, t = top, w = right - left, h = bottom - top;
+            if (w <= 0 || h <= 0) { l = t = 0; w = sw; h = sh; }
+            // The whole picture at its own shape, centred in the space the app leaves it.
+            int pw = w, ph = int(std::lround(w / aspect));
+            if (ph > h) { ph = h; pw = int(std::lround(h * aspect)); }
+            const int px = l + (w - pw) / 2, py = t + (h - ph) / 2;
+            glViewport(px, sh - py - ph, pw, ph);
+            glUseProgram(program);
+            glUniform2f(sizeSlot, float(frame.width), float(frame.height));
+            glUniform2f(scaleSlot, std::max(1.0f, float(pw) / float(frame.width)), std::max(1.0f, float(ph) / float(frame.height)));
+            glUniform1i(swapSlot, frame.wide);
+            glUniform1i(smoothSlot, smooth);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+        eglSwapBuffers(display, surface);
+    }
+
+    int left = 0, top = 0, right = 0, bottom = 0;
+    bool smooth = false;
+
+private:
+    static GLuint shader(GLenum kind, const char *source) {
+        const GLuint id = glCreateShader(kind);
+        glShaderSource(id, 1, &source, nullptr);
+        glCompileShader(id);
+        GLint ok = 0;
+        glGetShaderiv(id, GL_COMPILE_STATUS, &ok);
+        if (!ok) {
+            char text[512];
+            glGetShaderInfoLog(id, sizeof text, nullptr, text);
+            LOG("shader: %s", text);
+        }
+        return id;
+    }
+
+    void build() {
+        program = glCreateProgram();
+        glAttachShader(program, shader(GL_VERTEX_SHADER, R"(#version 300 es
+out vec2 at;
+void main() {
+    vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    at = vec2(p.x, 1.0 - p.y);
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+})"));
+        // Sharp pixels of even size at any scale: each texel is flat, and only its edge is blended over one screen pixel.
+        glAttachShader(program, shader(GL_FRAGMENT_SHADER, R"(#version 300 es
+precision highp float;
+uniform sampler2D picture;
+uniform vec2 size;
+uniform vec2 scale;
+uniform bool swapped;
+uniform bool smoothed;
+in vec2 at;
+out vec4 colour;
+void main() {
+    vec2 uv = at;
+    if (!smoothed) {
+        vec2 texel = at * size;
+        vec2 base = floor(texel);
+        vec2 d = fract(texel) - 0.5;
+        vec2 range = 0.5 - 0.5 / scale;
+        uv = (base + (d - clamp(d, -range, range)) * scale + 0.5) / size;
+    }
+    vec3 c = texture(picture, uv).rgb;
+    colour = vec4(swapped ? c.bgr : c, 1.0);
+})"));
+        glLinkProgram(program);
+        sizeSlot = glGetUniformLocation(program, "size");
+        scaleSlot = glGetUniformLocation(program, "scale");
+        swapSlot = glGetUniformLocation(program, "swapped");
+        smoothSlot = glGetUniformLocation(program, "smoothed");
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+
+    ANativeWindow *window = nullptr;
+    EGLDisplay display = EGL_NO_DISPLAY;
+    EGLConfig config = nullptr;
+    EGLContext context = EGL_NO_CONTEXT;
+    EGLSurface surface = EGL_NO_SURFACE;
+    GLuint program = 0, texture = 0;
+    GLint sizeSlot = -1, scaleSlot = -1, swapSlot = -1, smoothSlot = -1;
+    unsigned texWidth = 0, texHeight = 0;
+    bool texWide = false, fresh = true;
+};
+
+// ---- The core --------------------------------------------------------------------------------------------------
+
+struct Core {
+    void (*set_environment)(retro_environment_t);
+    void (*set_video_refresh)(retro_video_refresh_t);
+    void (*set_audio_sample)(retro_audio_sample_t);
+    void (*set_audio_sample_batch)(retro_audio_sample_batch_t);
+    void (*set_input_poll)(retro_input_poll_t);
+    void (*set_input_state)(retro_input_state_t);
+    void (*init)();
+    void (*deinit)();
+    void (*get_system_info)(retro_system_info *);
+    void (*get_system_av_info)(retro_system_av_info *);
+    void (*set_controller_port_device)(unsigned, unsigned);
+    void (*reset)();
+    void (*run)();
+    size_t (*serialize_size)();
+    bool (*serialize)(void *, size_t);
+    bool (*unserialize)(const void *, size_t);
+    bool (*load_game)(const retro_game_info *);
+    void (*unload_game)();
+    void *(*get_memory_data)(unsigned);
+    size_t (*get_memory_size)(unsigned);
+
+    // A core stays loaded once opened, as on the iPhone: unloading a library whose threads or thread-locals are
+    // still winding down can crash, and retro_deinit already frees what a game used.
+    bool open(const char *name) {
+        void *library = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+        if (!library) {
+            LOG("dlopen %s: %s", name, dlerror());
+            return false;
+        }
+        bool ok = true;
+        auto find = [&](auto &slot, const char *symbol) {
+            slot = reinterpret_cast<std::decay_t<decltype(slot)>>(dlsym(library, symbol));
+            if (!slot) {
+                LOG("missing %s", symbol);
+                ok = false;
+            }
+        };
+#define FIND(name) find(name, "retro_" #name)
+        FIND(set_environment); FIND(set_video_refresh); FIND(set_audio_sample); FIND(set_audio_sample_batch);
+        FIND(set_input_poll); FIND(set_input_state); FIND(init); FIND(deinit); FIND(get_system_info);
+        FIND(get_system_av_info); FIND(set_controller_port_device); FIND(reset); FIND(run); FIND(serialize_size);
+        FIND(serialize); FIND(unserialize); FIND(load_game); FIND(unload_game); FIND(get_memory_data); FIND(get_memory_size);
+#undef FIND
+        return ok;
+    }
+};
+
+struct Pad {
+    std::atomic<uint32_t> buttons{0};
+    std::atomic<int16_t> axes[4]{};
+};
+
+bool writeWhole(const std::string &path, const void *data, size_t size) {
+    const std::string part = path + ".part";
+    FILE *file = fopen(part.c_str(), "wb");
+    if (!file) return false;
+    const bool ok = fwrite(data, 1, size, file) == size && fflush(file) == 0 && fsync(fileno(file)) == 0;
+    fclose(file);
+    if (!ok) {
+        remove(part.c_str());
+        return false;
+    }
+    return rename(part.c_str(), path.c_str()) == 0;
+}
+
+bool readWhole(const std::string &path, std::vector<uint8_t> &out) {
+    FILE *file = fopen(path.c_str(), "rb");
+    if (!file) return false;
+    fseek(file, 0, SEEK_END);
+    const long size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    out.resize(size > 0 ? size_t(size) : 0);
+    const bool ok = fread(out.data(), 1, out.size(), file) == out.size();
+    fclose(file);
+    return ok;
+}
+
+struct Request {
+    std::string core, path, system, saves, battery;
+    std::vector<uint8_t> data;
+    std::map<std::string, std::string> options;
+};
+
+class Host {
+public:
+    static Host *current;
+    Pad pads[4];
+    Sound sound;
+    Picture picture;
+    Frame frame;
+    Core core{};
+    std::atomic<float> speed{1.0f};
+    std::atomic<uint64_t> frames{0};
+    std::string coreName;
+    double aspect = 4.0 / 3.0, fps = 60;
+
+    // Empty when the game started, else what went wrong, in words for the player.
+    std::string start(Request &&next) {
+        request = std::move(next);
+        thread = std::thread([this] {
+            std::string result = load();
+            const bool ok = result.empty();
+            {
+                std::lock_guard<std::mutex> hold(lock);
+                problem = std::move(result);
+                ready = true;
+                alive = ok;
+            }
+            answered.notify_all();
+            if (ok) loop();
+            unload();
+        });
+        std::string result;
+        {
+            std::unique_lock<std::mutex> hold(lock);
+            answered.wait(hold, [&] { return ready; });
+            result = problem;
+        }
+        if (!result.empty()) thread.join();
+        return result;
+    }
+
+    void stop() {
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            quitting = true;
+        }
+        wake.notify_all();
+        if (thread.joinable()) thread.join();
+    }
+
+    // Runs `work` on the game's thread and waits for it.
+    void call(std::function<void()> job) {
+        std::unique_lock<std::mutex> hold(lock);
+        if (!alive) return;
+        const uint64_t ticket = ++issued;
+        work.push_back(std::move(job));
+        wake.notify_all();
+        answered.wait(hold, [&] { return finished >= ticket || !alive; });
+    }
+
+    void run(bool on) {
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            running = on;
+        }
+        sound.silent = !on;
+        wake.notify_all();
+    }
+
+    bool save(const std::string &path) {
+        bool ok = false;
+        call([&] {
+            const size_t size = core.serialize_size();
+            if (!size) return;
+            std::vector<uint8_t> state(size);
+            ok = core.serialize(state.data(), size) && writeWhole(path, state.data(), size);
+        });
+        return ok;
+    }
+
+    bool restore(const std::string &path) {
+        bool ok = false;
+        call([&] {
+            std::vector<uint8_t> state;
+            if (!readWhole(path, state) || state.empty()) return;
+            ok = core.unserialize(state.data(), state.size());
+            // One frame, so a paused game shows where it is now.
+            if (ok) {
+                core.run();
+                present(true);
+            }
+        });
+        return ok;
+    }
+
+    void present(bool changed) { picture.draw(frame, aspect, changed); }
+
+private:
+    // The battery save, written only when the game changed it.
+    void flush() {
+        const void *memory = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+        const size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+        if (!memory || !size || request.battery.empty()) return;
+        if (battery.size() == size && !memcmp(battery.data(), memory, size)) return;
+        std::vector<uint8_t> copy(size);
+        memcpy(copy.data(), memory, size);
+        if (writeWhole(request.battery, copy.data(), size)) battery = std::move(copy);
+    }
+
+    std::string load() {
+        current = this;
+        setpriority(PRIO_PROCESS, 0, -8); // this thread only, on Linux
+        if (!core.open(request.core.c_str())) return "The emulator for this console could not be opened.";
+        core.set_environment(environment);
+        core.set_video_refresh(video);
+        core.set_audio_sample([](int16_t l, int16_t r) {
+            const int16_t both[2] = {l, r};
+            current->sound.push(both, 1);
+        });
+        core.set_audio_sample_batch([](const int16_t *data, size_t count) {
+            current->sound.push(data, count);
+            return count;
+        });
+        core.set_input_poll([] {});
+        core.set_input_state(input);
+        retro_system_info info{};
+        core.get_system_info(&info);
+        coreName = std::string(info.library_name ? info.library_name : "") + " " + (info.library_version ? info.library_version : "");
+        core.init();
+        initialised = true;
+        describe();
+        retro_game_info game{};
+        game.path = request.path.c_str();
+        game.data = request.data.data();
+        game.size = request.data.size();
+        if (!core.load_game(&game)) return "This game could not be started. The file may be damaged or incomplete.";
+        loaded = true;
+        for (unsigned port = 0; port < 2; port++) core.set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
+        retro_system_av_info av{};
+        core.get_system_av_info(&av);
+        apply(av);
+        void *memory = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
+        const size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
+        if (memory && size) {
+            std::vector<uint8_t> saved;
+            if (readWhole(request.battery, saved)) memcpy(memory, saved.data(), std::min(size, saved.size()));
+            battery.resize(size);
+            memcpy(battery.data(), memory, size);
+        }
+        LOG("started %s at %.3f fps, %.0f Hz", coreName.c_str(), fps, av.timing.sample_rate);
+        return "";
+    }
+
+    void describe() {
+        const std::string &path = request.path;
+        const size_t slash = path.rfind('/'), dot = path.rfind('.');
+        const size_t first = slash == std::string::npos ? 0 : slash + 1;
+        const bool dotted = dot != std::string::npos && dot >= first;
+        folder = path.substr(0, first ? first - 1 : 0);
+        name = path.substr(first, dotted ? dot - first : std::string::npos);
+        extension = dotted ? path.substr(dot + 1) : "";
+        extended = {};
+        extended.full_path = path.c_str();
+        extended.dir = folder.c_str();
+        extended.name = name.c_str();
+        extended.ext = extension.c_str();
+        extended.data = request.data.data();
+        extended.size = request.data.size();
+        extended.persistent_data = true;
+    }
+
+    void apply(const retro_system_av_info &av) {
+        geometry(av.geometry);
+        fps = av.timing.fps > 1 ? av.timing.fps : 60;
+        picture.rate(fps);
+        sound.open(av.timing.sample_rate);
+    }
+
+    void geometry(const retro_game_geometry &g) {
+        aspect = g.aspect_ratio > 0 ? g.aspect_ratio : (g.base_height ? double(g.base_width) / g.base_height : 4.0 / 3.0);
+    }
+
+    void loop() {
+        double next = now();
+        while (true) {
+            {
+                std::unique_lock<std::mutex> hold(lock);
+                while (true) {
+                    while (!work.empty()) {
+                        auto job = std::move(work.front());
+                        work.erase(work.begin());
+                        hold.unlock();
+                        job();
+                        hold.lock();
+                        finished++;
+                        answered.notify_all();
+                    }
+                    if (quitting || running) break;
+                    if (!flushed) {
+                        hold.unlock();
+                        flush();
+                        flushed = true;
+                        hold.lock();
+                        continue;
+                    }
+                    wake.wait(hold);
+                    next = now();
+                }
+                if (quitting) break;
+            }
+            flushed = false;
+            sound.recover();
+            drawn = false;
+            core.run();
+            frames++;
+            const float pace = std::max(0.1f, speed.load());
+            next += 1.0 / (fps * pace);
+            const double time = now();
+            // Running fast, the screen only needs its own rate.
+            if (drawn && (pace <= 1.01f || time - shown > 1.0 / 70)) {
+                present(true);
+                shown = time;
+            }
+            if (frames % 300 == 0) flush();
+            const double wait = next - now();
+            if (wait > 0) {
+                const timespec t{time_t(next), long((next - std::floor(next)) * 1e9)};
+                clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, nullptr);
+            } else if (wait < -0.1) {
+                next = now();
+            }
+        }
+        flush();
+    }
+
+    void unload() {
+        sound.close();
+        if (loaded) core.unload_game();
+        if (initialised) core.deinit();
+        picture.close();
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            alive = false;
+        }
+        answered.notify_all();
+    }
+
+    static void video(const void *data, unsigned width, unsigned height, size_t pitch) {
+        Host &h = *current;
+        if (!data || !width || !height) return; // the same picture as last time
+        h.drawn = true;
+        Frame &f = h.frame;
+        f.width = width;
+        f.height = height;
+        f.wide = h.format == RETRO_PIXEL_FORMAT_XRGB8888;
+        const size_t row = size_t(width) * (f.wide ? 4 : 2);
+        f.pixels.resize(row * height);
+        for (unsigned y = 0; y < height; y++) {
+            const uint8_t *from = static_cast<const uint8_t *>(data) + y * pitch;
+            uint8_t *to = f.pixels.data() + y * row;
+            if (h.format == RETRO_PIXEL_FORMAT_0RGB1555) {
+                const auto *a = reinterpret_cast<const uint16_t *>(from);
+                auto *b = reinterpret_cast<uint16_t *>(to);
+                for (unsigned x = 0; x < width; x++)
+                    b[x] = uint16_t(((a[x] & 0x7FE0) << 1) | ((a[x] >> 4) & 0x20) | (a[x] & 0x1F));
+            } else {
+                memcpy(to, from, row);
+            }
+        }
+    }
+
+    static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id) {
+        if (port >= 4) return 0;
+        const Pad &pad = current->pads[port];
+        switch (device & RETRO_DEVICE_MASK) {
+            case RETRO_DEVICE_JOYPAD: {
+                const uint32_t buttons = pad.buttons.load(std::memory_order_relaxed);
+                if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return int16_t(buttons & 0xFFFF);
+                return id < 16 ? int16_t((buttons >> id) & 1) : int16_t(0);
+            }
+            case RETRO_DEVICE_ANALOG:
+                return index < 2 && id < 2 ? pad.axes[index * 2 + id].load(std::memory_order_relaxed) : int16_t(0);
+            default: return 0;
+        }
+    }
+
+    static void log(retro_log_level level, const char *format, ...) {
+        if (level < RETRO_LOG_WARN) return;
+        va_list list;
+        va_start(list, format);
+        __android_log_vprint(ANDROID_LOG_WARN, "kestrel-core", format, list);
+        va_end(list);
+    }
+
+    static bool environment(unsigned command, void *data) {
+        Host &h = *current;
+        switch (command) {
+            case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *static_cast<const char **>(data) = h.request.system.c_str(); return true;
+            case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *static_cast<const char **>(data) = h.request.saves.c_str(); return true;
+            case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: h.format = *static_cast<const retro_pixel_format *>(data); return true;
+            case RETRO_ENVIRONMENT_GET_CAN_DUPE: *static_cast<bool *>(data) = true; return true;
+            case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: static_cast<retro_log_callback *>(data)->log = log; return true;
+            case RETRO_ENVIRONMENT_GET_LANGUAGE: *static_cast<unsigned *>(data) = RETRO_LANGUAGE_ENGLISH; return true;
+            case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
+            case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: *static_cast<unsigned *>(data) = 0; return true;
+            case RETRO_ENVIRONMENT_SET_VARIABLES: {
+                // "Name; first|second|third": the first choice is the default.
+                for (auto *item = static_cast<const retro_variable *>(data); item && item->key; item++) {
+                    const std::string text = item->value ? item->value : "";
+                    size_t from = text.find(';');
+                    if (from == std::string::npos) continue;
+                    from = text.find_first_not_of(' ', from + 1);
+                    if (from == std::string::npos) continue;
+                    const size_t bar = text.find('|', from);
+                    h.values[item->key] = text.substr(from, bar == std::string::npos ? bar : bar - from);
+                }
+                for (auto &chosen : h.request.options) h.values[chosen.first] = chosen.second;
+                return true;
+            }
+            case RETRO_ENVIRONMENT_GET_VARIABLE: {
+                auto *item = static_cast<retro_variable *>(data);
+                if (!item || !item->key) return false;
+                auto found = h.values.find(item->key);
+                item->value = found == h.values.end() ? nullptr : found->second.c_str();
+                return item->value != nullptr;
+            }
+            case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: *static_cast<bool *>(data) = false; return true;
+            case RETRO_ENVIRONMENT_SET_GEOMETRY: h.geometry(*static_cast<const retro_game_geometry *>(data)); return true;
+            case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: h.apply(*static_cast<const retro_system_av_info *>(data)); return true;
+            case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: if (data) *static_cast<int *>(data) = 3; return true;
+            case RETRO_ENVIRONMENT_GET_FASTFORWARDING: *static_cast<bool *>(data) = h.speed > 1.01f; return true;
+            // The game is handed over in memory whenever the core can take it that way, so nothing is copied to storage.
+            case RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE: return true;
+            case RETRO_ENVIRONMENT_GET_GAME_INFO_EXT:
+                if (data) *static_cast<const retro_game_info_ext **>(data) = &h.extended;
+                return true;
+            case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
+            case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+            case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
+            case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL:
+            case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+            case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS:
+            case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
+            case RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO:
+            case RETRO_ENVIRONMENT_SET_MESSAGE: return true;
+            default: return false;
+        }
+    }
+
+    Request request;
+    std::map<std::string, std::string> values;
+    std::string folder, name, extension, problem;
+    retro_game_info_ext extended{};
+    retro_pixel_format format = RETRO_PIXEL_FORMAT_0RGB1555;
+    std::vector<uint8_t> battery;
+    bool initialised = false, loaded = false, drawn = false, flushed = true;
+    double shown = 0;
+
+    std::thread thread;
+    std::mutex lock;
+    std::condition_variable wake, answered;
+    std::vector<std::function<void()>> work;
+    uint64_t issued = 0, finished = 0;
+    bool ready = false, running = false, quitting = false, alive = false;
+};
+
+Host *Host::current = nullptr;
+
+// The game being played. Callers hold their own reference, so a screen that goes away while a game closes on another
+// thread still has something safe to talk to.
+std::shared_ptr<Host> playing;
+std::mutex gate;
+
+std::shared_ptr<Host> game() {
+    std::lock_guard<std::mutex> hold(gate);
+    return playing;
+}
+
+std::shared_ptr<Host> swap(std::shared_ptr<Host> next) {
+    std::lock_guard<std::mutex> hold(gate);
+    std::swap(playing, next);
+    return next;
+}
+
+std::string text(JNIEnv *env, jstring value) {
+    if (!value) return "";
+    const char *chars = env->GetStringUTFChars(value, nullptr);
+    std::string result = chars;
+    env->ReleaseStringUTFChars(value, chars);
+    return result;
+}
+
+} // namespace
+
+// Kotlin's emulation/Native.kt. Session keeps start and stop from overlapping each other.
+#define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_com_samgoldsteinm_kestrellab_emulation_Native_##name
+
+JNI(jstring, start)(JNIEnv *env, jobject, jstring core, jbyteArray data, jstring path, jstring system, jstring saves,
+                    jstring battery, jobjectArray options) {
+    if (auto old = swap(nullptr)) old->stop();
+    Request request;
+    request.core = text(env, core);
+    request.path = text(env, path);
+    request.system = text(env, system);
+    request.saves = text(env, saves);
+    request.battery = text(env, battery);
+    request.data.resize(size_t(env->GetArrayLength(data)));
+    env->GetByteArrayRegion(data, 0, jsize(request.data.size()), reinterpret_cast<jbyte *>(request.data.data()));
+    for (jsize i = 0; i + 1 < env->GetArrayLength(options); i += 2) {
+        auto key = static_cast<jstring>(env->GetObjectArrayElement(options, i));
+        auto value = static_cast<jstring>(env->GetObjectArrayElement(options, i + 1));
+        request.options[text(env, key)] = text(env, value);
+    }
+    auto next = std::make_shared<Host>();
+    const std::string problem = next->start(std::move(request));
+    if (!problem.empty()) return env->NewStringUTF(problem.c_str());
+    swap(next);
+    return nullptr;
+}
+
+JNI(void, stop)(JNIEnv *, jobject) {
+    if (auto old = swap(nullptr)) old->stop();
+}
+
+JNI(void, surface)(JNIEnv *env, jobject, jobject surface) {
+    auto host = game();
+    if (!host) return;
+    ANativeWindow *window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
+    host->call([window, &host] {
+        host->picture.attach(window);
+        if (!window) return;
+        host->picture.rate(host->fps);
+        host->present(true);
+    });
+}
+
+JNI(void, viewport)(JNIEnv *, jobject, jint left, jint top, jint right, jint bottom, jboolean smooth) {
+    auto host = game();
+    if (!host) return;
+    host->call([=, &host] {
+        Picture &p = host->picture;
+        p.left = left;
+        p.top = top;
+        p.right = right;
+        p.bottom = bottom;
+        p.smooth = smooth;
+        host->present(false);
+    });
+}
+
+JNI(void, run)(JNIEnv *, jobject, jboolean on) { if (auto host = game()) host->run(on); }
+JNI(void, reset)(JNIEnv *, jobject) { if (auto host = game()) host->call([&host] { host->core.reset(); }); }
+JNI(void, speed)(JNIEnv *, jobject, jfloat value) { if (auto host = game()) host->speed = value; }
+JNI(void, volume)(JNIEnv *, jobject, jfloat value) { if (auto host = game()) host->sound.volume = value; }
+JNI(jboolean, save)(JNIEnv *env, jobject, jstring path) { auto host = game(); return host && host->save(text(env, path)); }
+JNI(jboolean, load)(JNIEnv *env, jobject, jstring path) { auto host = game(); return host && host->restore(text(env, path)); }
+JNI(jlong, frames)(JNIEnv *, jobject) { auto host = game(); return host ? jlong(host->frames.load()) : 0; }
+JNI(jint, peak)(JNIEnv *, jobject) { auto host = game(); return host ? host->sound.peak.load() : 0; }
+JNI(jstring, coreName)(JNIEnv *env, jobject) { auto host = game(); return env->NewStringUTF(host ? host->coreName.c_str() : ""); }
+
+JNI(void, input)(JNIEnv *, jobject, jint port, jint buttons, jint lx, jint ly, jint rx, jint ry) {
+    auto host = game();
+    if (!host || port < 0 || port > 3) return;
+    Pad &pad = host->pads[port];
+    pad.buttons = uint32_t(buttons);
+    pad.axes[0] = int16_t(lx);
+    pad.axes[1] = int16_t(ly);
+    pad.axes[2] = int16_t(rx);
+    pad.axes[3] = int16_t(ry);
+}
+
+// The picture on screen: width, height, its shape (times 10000), then one ARGB value a pixel.
+JNI(jintArray, picture)(JNIEnv *env, jobject) {
+    std::vector<jint> out;
+    auto host = game();
+    if (host) host->call([&out, &host] {
+        const Frame &f = host->frame;
+        if (!f.width) return;
+        const size_t count = size_t(f.width) * f.height;
+        out.reserve(count + 3);
+        out.push_back(jint(f.width));
+        out.push_back(jint(f.height));
+        out.push_back(jint(host->aspect * 10000));
+        for (size_t i = 0; i < count; i++) {
+            if (f.wide) {
+                out.push_back(jint(reinterpret_cast<const uint32_t *>(f.pixels.data())[i] | 0xFF000000u));
+            } else {
+                const uint16_t p = reinterpret_cast<const uint16_t *>(f.pixels.data())[i];
+                const unsigned r = p >> 11, g = (p >> 5) & 63, b = p & 31;
+                out.push_back(jint(0xFF000000u | ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31)));
+            }
+        }
+    });
+    if (out.empty()) return nullptr;
+    jintArray result = env->NewIntArray(jsize(out.size()));
+    env->SetIntArrayRegion(result, 0, jsize(out.size()), out.data());
+    return result;
+}
