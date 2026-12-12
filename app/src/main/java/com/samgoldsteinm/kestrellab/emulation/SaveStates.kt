@@ -24,6 +24,12 @@ class SaveState(val file: File) {
 object SaveStates {
     fun folder(game: String) = File(KestrelApp.context.filesDir, "States/$game").apply { mkdirs() }
 
+    /** Build 9 put the app's own commit in ClownMDEmu's version. It is the same emulator, so its states still load. */
+    fun sameCore(one: String?, other: String?): Boolean {
+        fun plain(name: String?) = if (name == "ClownMDEmu v1.6.12 e9b0764") "ClownMDEmu v1.6.12 004044c" else name
+        return plain(one) == plain(other)
+    }
+
     /** Newest first. */
     fun list(game: String): List<SaveState> = folder(game).listFiles { file -> file.name.endsWith(".state") }.orEmpty()
         .map(::SaveState).sortedByDescending { it.time }
@@ -45,7 +51,7 @@ object SaveStates {
 
     /** An automatic state from another emulator version can't be loaded now, but might be again: it is kept, not replaced. */
     private fun keepIfForeign(game: String, old: SaveState) {
-        if (old.core == null || old.core == Native.coreName()) return
+        if (old.core == null || SaveStates.sameCore(old.core, Native.coreName())) return
         val number = (list(game).filter { !it.automatic }.maxOfOrNull { it.number } ?: -1) + 1
         listOf(".state", ".png", ".core").forEach { ending ->
             File(folder(game), "auto-0$ending").renameTo(File(folder(game), "manual-$number$ending"))

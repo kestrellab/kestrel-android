@@ -67,7 +67,9 @@ case "$core" in
     cmake --build "$work" --target mgba_libretro -j "$jobs"
     built=$(find "$work" -name '*mgba_libretro*.so' | head -1) ;;
   clownmdemu)
-    cmake -S "$src" -B "$work" "${cmake_args[@]}" -DUNITY_BUILD=ON
+    # Its version names the commit git finds where it runs: its own, not this app's, or every build would be a new version
+    # and refuse the last one's save states.
+    GIT_DIR="$src/.git" cmake -S "$src" -B "$work" "${cmake_args[@]}" -DUNITY_BUILD=ON
     cmake --build "$work" -j "$jobs"
     built=$(find "$work" -name '*clownmdemu_libretro*.so' | head -1) ;;
   mesen|mesens)

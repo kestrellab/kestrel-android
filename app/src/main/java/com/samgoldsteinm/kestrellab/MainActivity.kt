@@ -58,6 +58,7 @@ import com.samgoldsteinm.kestrellab.ui.Palette
 import com.samgoldsteinm.kestrellab.ui.Player
 import com.samgoldsteinm.kestrellab.ui.Pill
 import com.samgoldsteinm.kestrellab.ui.SettingsScreen
+import com.samgoldsteinm.kestrellab.ui.SystemFilesScreen
 import com.samgoldsteinm.kestrellab.ui.SwitchRow
 import com.samgoldsteinm.kestrellab.ui.Txt
 import com.samgoldsteinm.kestrellab.ui.barInsets

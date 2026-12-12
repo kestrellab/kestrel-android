@@ -94,7 +94,7 @@ object Session {
     /** Null when the state was loaded, else why not. */
     private fun open(state: SaveState): String? {
         val core = state.core
-        if (core != null && core != Native.coreName()) {
+        if (core != null && !SaveStates.sameCore(core, Native.coreName())) {
             return "That save state was made by another version of this console's emulator, so it can't be opened. Your in-game saves are fine."
         }
         return if (Native.load(state.file.path)) null else "That save state couldn't be opened. Your in-game saves are fine."
