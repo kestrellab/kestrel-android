@@ -1,0 +1,16 @@
+Kestrel Lab: asks the system for the device's address, as on other systems. The Android way goes through a Java class of
+Dolphin's own app, which isn't here, and would crash the game that asks.
+
+diff --git a/Source/Core/Core/IOS/Network/IP/Top.cpp b/Source/Core/Core/IOS/Network/IP/Top.cpp
+index 4cefe97..818f6de 100644
+--- a/Source/Core/Core/IOS/Network/IP/Top.cpp
++++ b/Source/Core/Core/IOS/Network/IP/Top.cpp
+@@ -405,7 +405,7 @@ static std::optional<DefaultInterface> GetSystemDefaultInterface()
+       }
+     }
+   }
+-#elif defined(__ANDROID__)
++#elif defined(__ANDROID__) && !defined(__LIBRETRO__)
+   const u32 addr = GetNetworkIpAddress();
+   const u32 prefix_length = GetNetworkPrefixLength();
+   const u32 netmask = (1 << prefix_length) - 1;

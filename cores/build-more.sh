@@ -180,7 +180,7 @@ fi
 needed=$("$tools/llvm-readelf" -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
 echo "Needs: $needed"
 for lib in $needed; do
-  case $lib in libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so|libEGL.so|libGLESv3.so|libGLESv2.so) ;;
+  case $lib in libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so|libEGL.so|libGLESv3.so|libGLESv2.so|libOpenSLES.so) ;;
     *) echo "error: needs $lib" >&2; exit 1 ;; esac
 done
 ls -la "$out"
