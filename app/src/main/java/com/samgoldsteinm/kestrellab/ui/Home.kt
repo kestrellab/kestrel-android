@@ -104,6 +104,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -349,6 +350,7 @@ fun Backdrop(games: List<Game>, position: () -> Float, cinema: Boolean, wide: Bo
     val p = colours
     val fields = games.map { Art.field(it) }
     val near by remember(games) { derivedStateOf { position().roundToInt() } }
+    val patterns = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1) Art.pattern(game) else null } else emptyList()
     val heroes = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1) Art.cover(game, 2000) else null } else emptyList()
     Canvas(Modifier.fillMaxSize()) {
         drawRect(p.graphite)
@@ -362,7 +364,20 @@ fun Backdrop(games: List<Game>, position: () -> Float, cinema: Boolean, wide: Bo
         if (blend > 0.001f) wash(lower + 1, 0.6f * blend)
         if (cinema) {
             fun hero(index: Int, alpha: Float) {
-                val art = heroes.getOrNull(index) ?: return
+                val art = heroes.getOrNull(index)
+                if (art == null) {
+                    // No cover: the picture its tile has, as large as a cover would be.
+                    val game = games.getOrNull(index) ?: return
+                    val pattern = patterns.getOrNull(index) ?: return
+                    val area = Size(size.width, size.height * 0.85f)
+                    val cell = area.width / Art.PATTERN_WIDTH
+                    clipRect(bottom = area.height) {
+                        drawRect(game.system.gradient, size = area, alpha = alpha)
+                        drawImage(pattern, dstSize = androidx.compose.ui.unit.IntSize(area.width.roundToInt(), (cell * Art.PATTERN_HEIGHT).roundToInt()),
+                            alpha = alpha, filterQuality = FilterQuality.None, blendMode = BlendMode.Overlay)
+                    }
+                    return
+                }
                 val scale = max(size.width / art.width, size.height * 0.85f / art.height)
                 val w = art.width * scale
                 val h = art.height * scale
@@ -496,7 +511,7 @@ private fun DockTile(title: String, count: Int, selected: Boolean, compact: Bool
             Txt("$count", 10f, colour = number, lines = 1)
         }
     } else {
-        Column(face.widthIn(min = 56.dp).height(52.dp).padding(horizontal = 8.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Column(face.widthIn(min = 68.dp).height(52.dp).padding(horizontal = 6.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Txt(title, 13f, weight = 800, lines = 1)
             Txt("$count", 10f, colour = number, lines = 1)
         }
@@ -699,7 +714,10 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
         bottom = (if (wide) 40.dp else 84.dp) + inset.calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), userScrollEnabled = live) {
         above()
-        item(span = { GridItemSpan(maxLineSpan) }, key = "heading") { ShelfHeading(state, games) }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "heading") {
+            // The dark shelf begins a little above the first row, and needs its own space under the words.
+            Box(Modifier.padding(bottom = if (style == TileStyle.Shelf) 10.dp else 0.dp)) { ShelfHeading(state, games) }
+        }
         if (games.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
             Txt(if (state.query.isNotEmpty()) "No games match “${state.query}”." else if (state.favourites) "No favorites here yet." else "No games yet.",
                 15f, weight = 600, colour = Color.White.copy(alpha = 0.6f))

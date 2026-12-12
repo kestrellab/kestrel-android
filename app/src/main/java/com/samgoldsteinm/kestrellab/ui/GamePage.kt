@@ -108,7 +108,7 @@ fun GamePage(id: String) {
                 .clip(shape).drawWithContent {
                     drawContent()
                     drawRect(Brush.linearGradient(0f to Color.White.copy(alpha = 0.18f), 0.45f to Color.Transparent))
-                }.border(1.dp, edge(0.5f, 0.1f), shape), 900, title = true, star = false)
+                }.border(1.dp, edge(0.5f, 0.1f), shape), 900, star = false)
         }
 
         @Composable

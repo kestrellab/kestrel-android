@@ -220,8 +220,9 @@ private fun Stacks(games: List<Game>, position: () -> Float, current: Int, scale
                 val d = index - at
                 if (abs(d) >= 4.2f) return@forEachIndexed
                 val t = stackPlace(d, x0, y0, rx, small, dp)
-                card.placeWithLayer(t.x.roundToInt(), t.y.roundToInt(), zIndex = t.z) {
-                    transformOrigin = TransformOrigin(0f, 0f)
+                // Sized from its corner, but turned about the middle of its left edge, so both far corners draw in alike.
+                card.placeWithLayer(t.x.roundToInt(), (t.y - (1 - t.scale) * ch / 2).roundToInt(), zIndex = t.z) {
+                    transformOrigin = TransformOrigin(0f, 0.5f)
                     scaleX = t.scale
                     scaleY = t.scale
                     rotationY = t.angle
