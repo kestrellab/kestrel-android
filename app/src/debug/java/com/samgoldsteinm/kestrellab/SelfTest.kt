@@ -72,8 +72,10 @@ object SelfTest {
 
     private var screen: Activity? = null
 
-    /** A finger drawn up (or down) the screen, over a share of its height, and lifted once it is still. */
-    /** A finger across the row of games, let go while it moves: `share` of the screen's width in `steps` frames. */
+    /**
+     * A finger across the row of games, let go while it moves: `share` of the screen's width in `steps` frames of 16 ms.
+     * The touches carry those times however slowly this machine draws, so a swipe is as fast here as on a real tablet.
+     */
     private suspend fun flick(share: Float, steps: Int) {
         val view = screen?.window?.decorView ?: return
         val began = android.os.SystemClock.uptimeMillis()
@@ -81,13 +83,14 @@ object SelfTest {
         for (step in 0..steps + 1) {
             val action = when (step) { 0 -> android.view.MotionEvent.ACTION_DOWN; steps + 1 -> android.view.MotionEvent.ACTION_UP; else -> android.view.MotionEvent.ACTION_MOVE }
             val x = view.width * (from + share * minOf(step, steps) / steps)
-            val event = android.view.MotionEvent.obtain(began, android.os.SystemClock.uptimeMillis(), action, x, view.height * 0.48f, 0)
+            val event = android.view.MotionEvent.obtain(began, began + 16L * minOf(step, steps), action, x, view.height * 0.48f, 0)
             view.dispatchTouchEvent(event)
             event.recycle()
             if (step < steps) delay(16)
         }
     }
 
+    /** A finger drawn up (or down) the screen, over a share of its height, and lifted once it is still. */
     private suspend fun swipe(share: Float) {
         val view = screen?.window?.decorView ?: return
         val began = android.os.SystemClock.uptimeMillis()
