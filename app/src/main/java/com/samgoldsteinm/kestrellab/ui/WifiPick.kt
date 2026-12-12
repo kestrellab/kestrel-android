@@ -101,7 +101,7 @@ fun WifiGetScreen(system: String?) {
             }
         }
     }) {
-        if (offers.isEmpty()) item { Quiet(if (Share.moving || busy != null) "The iPhone is still syncing. Its list comes last, so its games show up here once the whole sync is done."
+        if (offers.isEmpty()) item { Quiet(if (Share.moving || Share.status != null) "The iPhone is still syncing. Its list comes last, so its games show up here once the whole sync is done."
             else "Nothing yet. Sync on the iPhone, and what it has shows up here once the sync is done.") }
         if (system == null) {
             consoles(offers.groupBy { it.system }, { of -> of.count { it.key in Share.picked } }, "marked",
