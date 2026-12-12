@@ -465,6 +465,9 @@ object Share {
         sync()
     }
 
+    /** For the self-test: something that happens in the middle of a sync. */
+    @Volatile var beforePlacing: (() -> Unit)? = null
+
     fun choose(conflict: Conflict, version: Revision) = sync(conflict to version)
 
     fun sync(choice: Pair<Conflict, Revision>? = null) {
@@ -809,13 +812,17 @@ object Share {
             (if (key in own.games) own.saves else held).getOrPut(key) { sortedMapOf() }[BATTERY] = Revision(UUID.randomUUID().toString().uppercase(), me, name, clock, date, files)
         }
 
+        // What each save was when it was looked at: one written after that is newer than anything this sync knows of.
+        val looked = HashMap<String, Map<String, Blob>>()
         // What changed here since the last time. A save that is missing here is never taken for one the player deleted.
         for ((key, game) in here) {
             if (App.playing?.id == game.id) continue
             val local = save(game).takeIf { it.isFile && it.length() > 0 }
+            if (local == null) looked[key] = if (save(game).isFile) mapOf("sav" to fingerprint(save(game).inputStream())) else emptyMap()
             if (local != null) {
                 val data = local.readBytes()
                 val files = mapOf("sav" to fingerprint(data.inputStream()))
+                looked[key] = files
                 val blob = files.getValue("sav")
                 val basis = memory.seen[key]?.let(Catalog::revision)
                 val listed = published(key)
@@ -927,6 +934,7 @@ object Share {
         } else if (staging.keys != held.keys) writeSaves(held, next(savesAt))
 
         // What changed on the other devices.
+        beforePlacing?.invoke()
         val open = mutableListOf<Conflict>()
         for ((key, game) in here) {
             val versions = heads(key)
@@ -945,6 +953,12 @@ object Share {
             val target = save(game)
             val now = if (target.isFile) mapOf("sav" to fingerprint(target.inputStream())) else emptyMap()
             if (now != winner.files) {
+                // Saved here since this sync looked, or being played then: putting the other one in place would lose it.
+                // It is told to the others first, in another round.
+                if (now != looked[key]) {
+                    if (App.playing?.id != game.id) again = true
+                    continue
+                }
                 winner.files["sav"]?.let { folder.fetch(it, staged) }
                 var done = false
                 val idle = Session.withSaves(game.id) {

@@ -9,3 +9,4 @@
 - A game keeps the cover it has until another is found.
 - SteamGridDB is asked for a cover when the box art collection has none.
 - Play online with friends by room code, on Android, iPhone or Windows: 15 consoles, up to four players. New, and still being tried out. SG-1000, Master System, Game Gear, Lynx, Virtual Boy and WonderSwan can pause for a moment now and then.
+- Wi-Fi syncing: progress saved while a sync is running is kept. Before, the other device's older save could replace it.

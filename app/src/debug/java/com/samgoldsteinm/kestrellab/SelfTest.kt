@@ -295,9 +295,11 @@ object SelfTest {
 
         // Played here, then fetched by the phone.
         val later = ByteArray(8192) { (it * 5).toByte() }
-        file.writeBytes(later)
+        // Saved in the middle of a sync, after it looked at the saves here: the phone's older one must not be put over it.
+        Share.beforePlacing = { Share.beforePlacing = null; file.writeBytes(later) }
         Share.sync()
         check("a newer save goes back", wait(20) { TestPhone.savesOf(game.system.id, program).any { it.contentEquals(later) } }, Share.problem)
+        check("a save made during a sync is kept", file.readBytes().contentEquals(later))
         // Played there without syncing first: both are kept until the player chooses.
         val apart = ByteArray(8192) { (it * 3).toByte() }
         withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, apart, 2) }
