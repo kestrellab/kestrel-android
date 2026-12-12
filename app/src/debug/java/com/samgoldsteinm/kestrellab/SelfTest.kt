@@ -728,6 +728,10 @@ object SelfTest {
         App.back()
         val found = runCatching { Art.search(GameSystem.Nes, "Micro Mages") }.getOrNull()
         say("covers for Micro Mages: ${found?.covers?.size}, no answer from ${found?.silent}")
+        if (Art.catalog) {
+            val theirs = found?.covers.orEmpty().filter { it.from == "SteamGridDB" }
+            check("SteamGridDB has covers to choose from", theirs.isNotEmpty() && theirs.first().let { Art.preview(it) } != null, "${theirs.size}, no answer from ${found?.silent}")
+        }
         Prefs.onlineCovers = online
     }
 
