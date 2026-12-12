@@ -1,9 +1,9 @@
 name: unit tests
 
-# The parts that need no Android device: online play's networking. No cores and no app.
+# The parts that need no Android device: online play's networking, and sums the screens rely on. No cores and no app.
 on:
   push:
-    branches: [iphone/netplay]
+    branches: [iphone/netplay, more-consoles]
     paths: ['app/src/**', 'app/build.gradle.kts', '.github/workflows/unit-tests.yml']
   workflow_dispatch:
 

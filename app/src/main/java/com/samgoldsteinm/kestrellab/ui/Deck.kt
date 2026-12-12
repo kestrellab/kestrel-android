@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -61,19 +62,57 @@ suspend fun Animatable<Float, AnimationVector1D>.settle(target: Int) {
     animateTo(target.toFloat(), spring(0.86f, 158f, 0.001f))
 }
 
+/** How many more games the wheel turns when let go at `speed` games a second: a gentle swipe hardly any, a fast one many. */
+fun coast(speed: Float): Float = speed.coerceIn(-16f, 16f).let { it * (0.2f + 0.02f * abs(it)) }
+
+/** The game a wheel let go at `at` stops on, having been taken hold of at `from`. A short but clear swipe moves one. */
+fun landing(from: Float, at: Float, speed: Float, count: Int): Int {
+    val start = from.roundToInt()
+    val moved = at - from
+    val end = (at + coast(speed)).roundToInt()
+    val target = when {
+        end != start -> end
+        moved > 0.02f && speed > 1f || moved > 0.2f && speed > -0.5f -> start + 1
+        moved < -0.02f && speed < -1f || moved < -0.2f && speed < 0.5f -> start - 1
+        else -> start
+    }
+    return target.coerceIn(0, max(0, count - 1))
+}
+
+/** Lets the wheel run on to a game from the speed the finger left it at, slowing evenly all the way. */
+private suspend fun Animatable<Float, AnimationVector1D>.spin(target: Int, speed: Float) {
+    val way = target - value
+    // A spring without bounce slows like a wheel does when its pull matches the speed it starts at.
+    val pull = if (way * speed > 0) (speed / way).coerceIn(if (abs(way) < 1.5f) 5f else 2f, 12.5f) else 9f
+    animateTo(target.toFloat(), spring(1f, pull * pull, 0.001f), if (way * speed > 0) speed else 0f)
+}
+
 /**
- * One swipe, one game, however fast. The deck follows the finger up to the games either side of where it began, then
- * settles on one of them.
+ * The row as a wheel: it follows the finger over any number of games, and runs on when let go, further the faster the
+ * swipe was. A finger put down while it turns stops it.
  */
 fun Modifier.swipeGames(position: Animatable<Float, AnimationVector1D>, count: Int, scope: CoroutineScope,
                         settled: (Int) -> Unit) = pointerInput(count) {
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        val first = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val caught = abs(position.velocity) > 0.8f
+        if (caught) {
+            down.consume() // it stops the wheel, and presses nothing
+            scope.launch { position.stop() }
+        }
+        val first = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+        if (first == null) {
+            if (caught) {
+                val target = position.value.roundToInt().coerceIn(0, max(0, count - 1))
+                scope.launch { position.settle(target) }
+                settled(target)
+            }
+            return@awaitEachGesture
+        }
         val step = max(size.width * 0.45f, 180.dp.toPx())
         val last = (count - 1).toFloat()
         val start = position.value
-        val base = start.roundToInt().toFloat()
+        var at = start
         val speed = VelocityTracker()
         var moved = 0f
         speed.addPosition(first.uptimeMillis, first.position)
@@ -81,18 +120,13 @@ fun Modifier.swipeGames(position: Animatable<Float, AnimationVector1D>, count: I
             moved += change.positionChange().x
             speed.addPosition(change.uptimeMillis, change.position)
             change.consume()
-            val to = (start - moved / step).coerceIn(max(base - 1, -0.3f), min(base + 1, last + 0.3f))
+            at = (start - moved / step).coerceIn(-0.3f, last + 0.3f)
+            val to = at
             scope.launch { position.snapTo(to) }
         }
-        val travelled = -moved / step
-        val flick = travelled - speed.calculateVelocity().x * 0.25f / step
-        val direction = when {
-            travelled > 0.2f || travelled > 0.02f && flick > 0.5f -> 1
-            travelled < -0.2f || travelled < -0.02f && flick < -0.5f -> -1
-            else -> 0
-        }
-        val target = (base.toInt() + direction).coerceIn(0, count - 1)
-        scope.launch { position.settle(target) }
+        val rate = -speed.calculateVelocity().x / step
+        val target = landing(start, at, rate, count)
+        scope.launch { position.spin(target, rate.coerceIn(-16f, 16f)) }
         settled(target)
     }
 }
@@ -114,8 +148,9 @@ fun Deck(style: DeckStyle, games: List<Game>, position: () -> Float, current: In
     }
 }
 
-/** How settled the deck is: 1 on a game, 0 halfway between two, so details fade out and back in. */
-private fun settled(position: Float) = max(0f, 1 - abs(position - position.roundToInt()) * 2.4f)
+/** How settled the deck is on the game whose details are shown: 1 on it, 0 towards the next, so they fade out and back in. */
+private fun settled(position: Float, current: Int, quick: Float = 2.4f) =
+    if (position.roundToInt() != current) 0f else max(0f, 1 - abs(position - current) * quick)
 
 /** A card that a finger can press. A controller drives the deck as a whole, so the cards themselves are skipped. */
 @Composable
@@ -191,8 +226,8 @@ private fun stackPlace(d: Float, x0: Float, y0: Float, rx: Float, small: Float, 
 private fun Stacks(games: List<Game>, position: () -> Float, current: Int, scale: Float, modifier: Modifier,
                    info: @Composable (Game, Float, Boolean) -> Unit, open: (Game) -> Unit, select: (Int) -> Unit) {
     Layout(content = {
-        Box(Modifier.graphicsLayer { alpha = settled(position()) }) { info(games[current], 24f * min(scale, 1.3f), true) }
-        Box(Modifier.graphicsLayer { alpha = if (current < games.lastIndex) 1f else 0f }) {
+        Box(Modifier.graphicsLayer { alpha = settled(position(), current, 5f) }) { info(games[current], 24f * min(scale, 1.3f), true) }
+        Box(Modifier.graphicsLayer { alpha = if (current < games.lastIndex) settled(position(), current) else 0f }) {
             Txt("UP NEXT ›", 10f * scale, weight = 800, spacing = 1.5f, colour = Color.White.copy(alpha = 0.55f))
         }
         games.forEachIndexed { index, game ->
@@ -233,8 +268,9 @@ private fun Stacks(games: List<Game>, position: () -> Float, current: Int, scale
                     alpha = t.opacity
                 }
             }
-            words.place(infoX.roundToInt(), (y0 + 8 * dp).roundToInt(), 200f)
-            next.place((rx + 4 * dp).roundToInt(), (y0 + ch * small + 34 * dp).roundToInt(), 200f)
+            // Over the stacks, but under the card that is crossing between them.
+            words.place(infoX.roundToInt(), (y0 + 8 * dp).roundToInt(), 105f)
+            next.place((rx + 4 * dp).roundToInt(), min(y0 + ch * small + 54 * dp, space.maxHeight - next.height - 2 * dp).roundToInt(), 105f)
         }
     }
 }
@@ -248,7 +284,7 @@ private fun Cinema(games: List<Game>, position: () -> Float, current: Int, scale
     val brand = colours.brand
     val growth = 0.04f
     Layout(content = {
-        Box(Modifier.graphicsLayer { alpha = settled(position()) }) { info(games[current], 28f * min(scale, 1.4f) * mix(1f, 1.2f, roomy(scale)), true) }
+        Box(Modifier.graphicsLayer { alpha = settled(position(), current) }) { info(games[current], 28f * min(scale, 1.4f) * mix(1f, 1.2f, roomy(scale)), true) }
         games.forEachIndexed { index, game ->
             key(game.id) {
                 Box(Modifier.glow(Color.Black.copy(alpha = 0.45f), 12.dp, 8.dp, 5.dp).drawWithCache {

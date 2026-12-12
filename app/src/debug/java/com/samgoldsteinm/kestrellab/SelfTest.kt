@@ -73,6 +73,21 @@ object SelfTest {
     private var screen: Activity? = null
 
     /** A finger drawn up (or down) the screen, over a share of its height, and lifted once it is still. */
+    /** A finger across the row of games, let go while it moves: `share` of the screen's width in `steps` frames. */
+    private suspend fun flick(share: Float, steps: Int) {
+        val view = screen?.window?.decorView ?: return
+        val began = android.os.SystemClock.uptimeMillis()
+        val from = if (share < 0) 0.8f else 0.2f
+        for (step in 0..steps + 1) {
+            val action = when (step) { 0 -> android.view.MotionEvent.ACTION_DOWN; steps + 1 -> android.view.MotionEvent.ACTION_UP; else -> android.view.MotionEvent.ACTION_MOVE }
+            val x = view.width * (from + share * minOf(step, steps) / steps)
+            val event = android.view.MotionEvent.obtain(began, android.os.SystemClock.uptimeMillis(), action, x, view.height * 0.48f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+            if (step < steps) delay(16)
+        }
+    }
+
     private suspend fun swipe(share: Float) {
         val view = screen?.window?.decorView ?: return
         val began = android.os.SystemClock.uptimeMillis()
@@ -147,6 +162,13 @@ object SelfTest {
             Prefs.deck = deck
             delay(4000) // its covers are decoded at their own size, slowly on the emulator
             shot("02-home-${deck.name}")
+        }
+        // The row as a wheel: a gentle swipe, then a fast one, then back.
+        for (deck in listOf(DeckStyle.Spotlight, DeckStyle.Stacks)) {
+            Prefs.deck = deck; delay(2500)
+            flick(-0.15f, 14); shot("02-wheel-${deck.name}-gentle")
+            flick(-0.5f, 8); shot("02-wheel-${deck.name}-fast")
+            flick(0.6f, 8); shot("02-wheel-${deck.name}-back")
         }
         Prefs.deck = DeckStyle.Spotlight
         for (tiles in TileStyle.entries) {

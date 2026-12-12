@@ -66,6 +66,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -94,6 +96,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -162,6 +165,8 @@ class HomeState {
     /** The game in front. */
     var front by mutableStateOf<String?>(null)
     val position = Animatable(0f)
+    /** The games the row last had, to keep its place when they change. */
+    var row = emptyList<String>()
     val shelf = LazyGridState()
 
     fun choose(next: GameSystem?) {
@@ -234,16 +239,24 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
         // A light tick as another game comes to the front, where the device can give one.
         val view = LocalView.current
         if (live) LaunchedEffect(Unit) {
-            snapshotFlow { state.front }.drop(1).collect { if (it != null) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+            snapshotFlow { state.position.value.roundToInt() }.drop(1).collect { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
         }
 
         // The deck follows the game in front, wherever it was chosen.
         LaunchedEffect(state.front, picks.map { it.id }) {
             val index = picks.indexOfFirst { it.id == state.front }.coerceAtLeast(0)
-            if (index != state.position.targetValue.roundToInt()) {
-                if (abs(index - state.position.value) > 3) state.position.snapTo(max(0f, index - 1f))
-                state.position.settle(index)
+            val ids = picks.map { it.id }
+            if (ids != state.row) {
+                // Another row: from the game that was in the middle, if it is still there.
+                val kept = ids.indexOf(state.row.getOrNull(state.position.value.roundToInt()))
+                state.row = ids
+                state.position.snapTo((if (kept >= 0) kept else index).toFloat())
             }
+            if (index != state.position.targetValue.roundToInt()) state.position.settle(index)
+        }
+        // The game whose details the row shows: the one in the middle, but not each one that flies past.
+        val middle by produceState(state.position.value.roundToInt(), state.position) {
+            snapshotFlow { if (abs(state.position.velocity) < 5f) state.position.value.roundToInt() else null }.collect { if (it != null) value = it }
         }
         if (!live) LaunchedEffect(picks.size, look.deck) {
             while (picks.size > 1) {
@@ -266,7 +279,7 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
                             Spacer(Modifier.height(6.dp))
                             PadRow(picks, state, ::select, live, Modifier.fillMaxWidth().height(deckHeight)) {
                                 Deck(look.deck, picks, { state.position.value.coerceIn(0f, max(0f, picks.size - 1f)) },
-                                    picks.indexOfFirst { it.id == state.front }.coerceAtLeast(0), scale,
+                                    middle.coerceIn(0, max(0, picks.size - 1)), scale,
                                     Modifier.fillMaxSize().swipeGames(state.position, picks.size, scope) { state.front = picks[it].id },
                                     info = { game, size, front -> Details(game, size, look.deck == DeckStyle.Spotlight, front, if (cinema) 1f + 0.2f * roomy(scale) else 1f) },
                                     open = { App.open(Page.GameDetails(it.id)) }, select = { state.front = picks[it].id })
@@ -362,6 +375,22 @@ private fun Modifier.bleed(by: Dp) = layout { measurable, space ->
 
 // ---- Behind everything -----------------------------------------------------------------------------------------------
 
+/** What the backdrop last drew: each picture and its share. */
+private class Washes { var parts: List<Pair<ImageBitmap, Float>> = emptyList() }
+
+/**
+ * How opaque to draw pictures over each other, in order, so that each ends up with its share of `total`. Drawn with the
+ * shares themselves, the lower ones would show through the upper ones, and vanish at once when they are left out.
+ */
+fun layered(shares: List<Float>, total: Float): List<Float> {
+    var above = 0f
+    return shares.asReversed().map { share ->
+        val alpha = (total * share / (1 - total * above)).coerceIn(0f, 1f)
+        above += share
+        alpha
+    }.asReversed()
+}
+
 /**
  * The colours of the game in front, blending into the next one's as the deck moves. Only this redraws while it does.
  * In Cinema the game's own art fills the whole background, sharp at the top.
@@ -376,16 +405,27 @@ fun Backdrop(games: List<Game>, position: () -> Float, cinema: Boolean, wide: Bo
     val covers = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1) Art.cover(game, 900) else null } else emptyList()
     val heroes = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1) key(game.id) { Art.hero(game) } else null } else emptyList()
     val ready = heroes.mapIndexed { i, hero -> key(games[i].id) { animateFloatAsState(if (hero != null) 1f else 0f, tween(300), label = "hero") } }
+    val coverReady = covers.mapIndexed { i, cover -> key(games[i].id) { animateFloatAsState(if (cover != null) 1f else 0f, tween(200), label = "cover") } }
+    // Another row of games, such as another console's: its colours fade in over those that were there.
+    val last = remember { Washes() }
+    val row = games.map { it.id }
+    val before = remember(row, cinema) { last.parts }
+    val fade = remember(row, cinema) { Animatable(if (before.isEmpty()) 1f else 0f) }
+    val coloured = fields.getOrNull(near) != null
+    LaunchedEffect(fade, coloured) { if (coloured) fade.animateTo(1f, tween(380)) }
     Canvas(Modifier.fillMaxSize()) {
         drawRect(p.graphite)
         val at = position().coerceIn(0f, max(0f, games.size - 1f))
         val lower = floor(at).toInt()
         val blend = at - lower
-        fun wash(index: Int, alpha: Float) {
-            fields.getOrNull(index)?.let { drawPicture(it, fill = true, alpha = alpha, quality = FilterQuality.Medium) }
-        }
-        wash(lower, 0.6f)
-        if (blend > 0.001f) wash(lower + 1, 0.6f * blend)
+        val parts = ArrayList<Pair<ImageBitmap, Float>>(4)
+        val shown = fade.value
+        if (shown < 1f) before.forEach { (picture, share) -> if (share * (1 - shown) > 0.004f) parts += picture to share * (1 - shown) }
+        fields.getOrNull(lower)?.let { if (shown > 0f) parts += it to (1 - blend) * shown }
+        fields.getOrNull(lower + 1)?.let { if (blend * shown > 0.001f) parts += it to blend * shown }
+        last.parts = parts
+        val alphas = layered(parts.map { it.second }, 0.6f)
+        parts.forEachIndexed { i, (picture, _) -> drawPicture(picture, fill = true, alpha = alphas[i], quality = FilterQuality.Medium) }
         if (cinema) {
             fun hero(index: Int, alpha: Float) {
                 fun picture(art: ImageBitmap, alpha: Float) {
@@ -413,7 +453,7 @@ fun Backdrop(games: List<Game>, position: () -> Float, cinema: Boolean, wide: Bo
                     }
                     return
                 }
-                if (cover != null && shown < 1f) picture(cover, alpha)
+                if (cover != null && shown < 1f) picture(cover, alpha * coverReady[index].value)
                 if (sharp != null) picture(sharp, alpha * (if (cover == null) 1f else shown))
             }
             hero(lower, 1f)
@@ -684,7 +724,17 @@ private fun Stage(picks: List<Game>, state: HomeState) {
         val index = picks.indexOfFirst { it.id == state.front }
         if (index >= 0 && index != pager.targetPage) pager.animateScrollToPage(index)
     }
-    HorizontalPager(pager, Modifier.fillMaxWidth()) { page ->
+    // A wheel too: a fast swipe runs past several games, a gentle one moves to the next.
+    val wheel = PagerDefaults.flingBehavior(pager, remember {
+        object : PagerSnapDistance {
+            override fun calculateTargetPage(startPage: Int, suggestedTargetPage: Int, velocity: Float, pageSize: Int, pageSpacing: Int): Int {
+                val way = suggestedTargetPage - startPage
+                val most = coast(abs(velocity) / max(1, pageSize)).roundToInt().coerceAtLeast(1)
+                return startPage + way.coerceIn(-most, most)
+            }
+        }
+    })
+    HorizontalPager(pager, Modifier.fillMaxWidth(), flingBehavior = wheel) { page ->
         val game = picks.getOrNull(page) ?: return@HorizontalPager Spacer(Modifier.height(216.dp))
         val shape = RoundedCornerShape(14.dp)
         Row(Modifier.fillMaxWidth().graphicsLayer {
