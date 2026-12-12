@@ -12,11 +12,16 @@ import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.library.Discs
+import com.samgoldsteinm.kestrellab.library.GameSystem
+import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.SystemFiles
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,6 +31,19 @@ import kotlinx.coroutines.withContext
 object Session {
     enum class Stage { Loading, Playing, Failed }
 
+    /**
+     * What a game played online needs from its room. A joiner plays with the host's options and its own saves stay as
+     * they are. Everything but `room` is called on the main thread.
+     */
+    class Online(val room: Room, val host: Boolean, val options: Map<String, String>, val started: (options: Map<String, String>, rate: Float) -> Unit,
+                 val failed: (String) -> Unit, val left: () -> Unit,
+                 /** No friend is there yet: the room can wait while the player sends its code from another app. */ val waits: () -> Boolean = { false })
+
+    /** The room this game is played in. */
+    var online by mutableStateOf<Online?>(null)
+        private set
+    private var guest = false // joined a friend's room: nothing of it is written to this player's saves
+
     var stage by mutableStateOf(Stage.Loading)
         private set
     var problem by mutableStateOf("")
@@ -34,6 +52,9 @@ object Session {
         private set
     var speed by mutableFloatStateOf(1f)
         private set
+    /** The moments to go back to are on screen. */
+    var rewinding by mutableStateOf(false)
+        private set
     /** Goes up when a state is written or removed, so lists of them look again. */
     var savesChanged by mutableStateOf(0)
         private set
@@ -41,15 +62,25 @@ object Session {
     private val lock = Mutex()
     private var surface: Surface? = null
     private var area = Rect()
+    private var touching = false
+    /** Frames the game made in the last second, for the player who wants to see it. */
+    var rate by mutableFloatStateOf(0f)
+        private set
+    private var watch: Job? = null
     private var since = 0L
     private var foreground = true
+    private var away = false // out of sight, with the room still open
 
     /** Straight into the game: where it was left, or the given state, or from the start. */
-    fun play(game: Game, from: SaveState? = null, fresh: Boolean = false) {
+    fun play(game: Game, from: SaveState? = null, fresh: Boolean = false, online: Online? = null) {
         if (App.playing != null) return
+        this.online = online
+        guest = online != null && !online.host
+        val guest = guest
         App.playing = game
         stage = Stage.Loading
         paused = false
+        rewinding = false
         speed = 1f
         KestrelApp.scope.launch {
             lock.withLock {
@@ -73,13 +104,17 @@ object Session {
                     val own = if (game.system.ownFolder) File(saves, game.id).apply { mkdirs() } else saves
                     // For the few emulators that only open files: a copy that lasts as long as the game is being played.
                     val content = File(context.cacheDir, "Playing").apply { deleteRecursively(); mkdirs() }
-                    val options = (game.system.options() + listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() }))
-                        .flatMap { listOf(it.key, it.value) }.toTypedArray()
+                    // The emulator tells a CreatiVision game from a ColecoVision one by this, whatever the player's file is called.
+                    val ending = if (game.system == GameSystem.CreatiVision) "crv" else game.extension
+                    val chosen = if (guest) online!!.options else game.system.options() + GameLanguage.options(game.system, GameSettings[game].language) +
+                        Resolution.options(game.system, GameSettings[game].resolution) +
+                        listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() })
+                    val options = chosen.flatMap { listOf(it.key, it.value) }.toTypedArray()
                     Pads.stick = game.system.hasStick
                     Native.start("lib${game.system.core}_libretro.so", data,
-                        if (disc) GameFiles.FOLDER + game.fileName else "${saves.path}/${game.id}.${game.extension}", system.path,
-                        own.path, "${saves.path}/${game.id}.sav", content.path, options)?.let { return@withContext it }
-                    val state = from ?: if (fresh || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
+                        if (disc) GameFiles.FOLDER + game.fileName else "${saves.path}/${game.id}.$ending", system.path,
+                        own.path, if (guest) "" else "${saves.path}/${game.id}.sav", content.path, options, online != null)?.let { return@withContext it }
+                    val state = from ?: if (fresh || guest || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
                     if (state != null) note = open(state)
                     null
                 }
@@ -87,6 +122,8 @@ object Session {
                 if (wrong != null) {
                     problem = wrong
                     stage = Stage.Failed
+                    online?.failed?.invoke(wrong)
+                    this@Session.online = null
                     return@withLock
                 }
                 note?.let { App.notice = it }
@@ -95,8 +132,14 @@ object Session {
                 stage = Stage.Playing
                 Native.volume(Prefs.volume)
                 surface?.let(Native::surface)
-                applyArea()
-                if (foreground && !paused) Native.run(true) else paused = true
+                applySettings()
+                if (online != null && this@Session.online === online) {
+                    Native.speed(1f)
+                    Native.room(online.room)
+                    online.started(Native.options().toList().chunked(2).associate { it[0] to it[1] }, Native.rate())
+                    paused = false
+                    if (foreground) go() else background()
+                } else if (foreground && !paused) go() else paused = true
             }
         }
     }
@@ -110,37 +153,125 @@ object Session {
         return if (Native.load(state.file.path)) null else "That save state couldn't be opened. Your in-game saves are fine."
     }
 
+    /** Does `work` on a game's saves while nothing is playing it; false when it is being played. */
+    suspend fun withSaves(game: String, work: () -> Unit): Boolean = lock.withLock {
+        if (App.playing?.id == game) return@withLock false
+        withContext(Dispatchers.IO) { work() }
+        savesChanged++
+        true
+    }
+
     fun pause() {
         if (paused || App.playing == null) return
         paused = true
         Pads.release()
-        if (stage == Stage.Playing) Native.run(false)
+        // In a room the menu opens over the game: the others are still playing.
+        if (online != null) return
+        if (stage == Stage.Playing) halt()
         countTime()
+    }
+
+    /** The room is over: the game goes on alone, on this device's controls. */
+    fun endOnline() {
+        val was = online ?: return
+        online = null
+        was.left()
+        if (stage != Stage.Playing) return
+        Native.room(null)
+        if (paused) {
+            halt()
+            countTime()
+        }
+    }
+
+    private fun go() {
+        Native.run(true)
+        val game = App.playing ?: return
+        if (Prefs.rumble && GameSettings[game].rumble) Rumble.start()
+        watch?.cancel()
+        watch = KestrelApp.scope.launch {
+            var frames = Native.frames()
+            var time = System.nanoTime()
+            var unsaved = 0
+            while (isActive) {
+                delay(1000)
+                // Should Android end the app without a word, at most half a minute is lost.
+                if (++unsaved >= 30 && online == null && game.system.states) {
+                    unsaved = 0
+                    keepPlace(game)
+                }
+                val now = Native.frames()
+                val at = System.nanoTime()
+                rate = (now - frames) * 1e9f / (at - time)
+                frames = now
+                time = at
+                when (Native.aheadNews()) {
+                    1 -> App.notice = "Run-ahead set to 1 frame: 2 frames slowed the game down."
+                    2 -> App.notice = "Run-ahead is off for now: it slowed the game down."
+                    3, 4 -> App.notice = "Run-ahead is off: this game can't use it."
+                }
+            }
+        }
+    }
+
+    private fun keepPlace(game: Game) {
+        KestrelApp.scope.launch {
+            lock.withLock { if (App.playing?.id == game.id && !guest) withContext(Dispatchers.IO) { SaveStates.write(game.id, automatic = true) } }
+        }
+    }
+
+    private fun halt() {
+        Native.run(false)
+        Rumble.stop()
+        watch?.cancel()
+        rate = 0f
+    }
+
+    /** Puts Settings and the game's own choices into effect, also while it runs. The language needs a new start. */
+    fun applySettings() {
+        val game = App.playing ?: return
+        if (stage != Stage.Playing) return
+        val own = GameSettings[game]
+        Native.latency(own.latency().milliseconds)
+        Native.ahead(own.ahead(game.system).ordinal)
+        // Three minutes where states are small, with a picture a second; half a minute elsewhere.
+        val long = game.system in LONG_REWIND
+        Native.remember(if (!Prefs.rewind || !game.system.states) 0 else if (long) 720 else 120, if (long) 4 else 1)
+        Pads.use(game.system, Mappings.active(game), own.hold)
+        applyArea()
     }
 
     fun resume() {
         if (!paused || stage != Stage.Playing) return
         paused = false
+        rewinding = false
+        if (online != null) return
         since = System.currentTimeMillis()
-        Native.run(true)
+        go()
     }
 
     /** Ends the game, keeping where it was. */
     fun leave() {
         val game = App.playing ?: return
         val running = stage == Stage.Playing
-        if (running) Native.run(false)
+        val keep = running && !guest
+        away = false
+        rewinding = false
+        online?.left?.invoke()
+        online = null
+        if (running) halt()
         countTime()
         App.playing = null
         Pads.release()
         KestrelApp.scope.launch {
             lock.withLock {
                 withContext(Dispatchers.IO) {
-                    if (running) SaveStates.write(game.id, automatic = true)
+                    if (keep) SaveStates.write(game.id, automatic = true)
                     Native.stop()
                 }
                 savesChanged++
             }
+            Share.sync()
         }
     }
 
@@ -149,11 +280,28 @@ object Session {
         foreground = false
         val game = App.playing ?: return
         if (stage != Stage.Playing) return
+        if (online?.waits?.invoke() == true) {
+            if (away) return
+            away = true
+            halt()
+            KestrelApp.scope.launch { lock.withLock { withContext(Dispatchers.IO) { SaveStates.write(game.id, automatic = true) } } }
+            return
+        }
+        if (online != null) {
+            endOnline()
+            App.notice = "You left the room: Android ends connections of apps that are out of sight."
+        }
         pause()
+        if (guest) return
         KestrelApp.scope.launch { lock.withLock { withContext(Dispatchers.IO) { SaveStates.write(game.id, automatic = true) } } }
     }
 
-    fun foreground() { foreground = true }
+    fun foreground() {
+        foreground = true
+        if (!away) return
+        away = false
+        if (App.playing != null && stage == Stage.Playing) if (online != null || !paused) go()
+    }
 
     private fun countTime() {
         val game = App.playing ?: return
@@ -163,6 +311,7 @@ object Session {
     }
 
     fun changeSpeed(value: Float) {
+        if (online != null) return
         speed = value
         Native.speed(value)
     }
@@ -172,7 +321,47 @@ object Session {
         Native.volume(value)
     }
 
+    // ---- Rewind ----------------------------------------------------------------------------------------------------
+
+    private val LONG_REWIND = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance, GameSystem.Genesis)
+
+    /** The moments this game can go back to, the oldest first and now last, in seconds before now. */
+    class Moments(val back: FloatArray, /** Why there are none, in words for the player. */ val none: String)
+
+    val canRewind: Boolean get() = online == null && stage == Stage.Playing && Prefs.rewind && App.playing?.system?.states == true
+
+    fun openRewind() {
+        if (!canRewind || rewinding) return
+        pause()
+        rewinding = true
+    }
+
+    /** Back to the pause menu. */
+    fun closeRewind() { rewinding = false }
+
+    suspend fun moments(): Moments = withContext(Dispatchers.IO) {
+        val all = Native.moments() ?: intArrayOf(3, 0)
+        val rate = Native.rate().coerceAtLeast(1f)
+        Moments(FloatArray(all.size - 2) { (all[1] - all[it + 2]) / rate }, when (all[0]) {
+            1 -> "Rewind is off for this game: keeping its place slowed the game down."
+            2 -> "This game's emulator can't rewind."
+            3 -> "Rewind is turned off."
+            else -> "Play a little longer to have something to go back to."
+        })
+    }
+
+    /** Plays on from that moment. */
+    fun goBack(index: Int) {
+        KestrelApp.scope.launch {
+            val ok = lock.withLock { withContext(Dispatchers.IO) { Native.goBack(index) } }
+            if (ok) return@launch resume()
+            closeRewind()
+            App.notice = "That moment couldn't be brought back. The game is where it was."
+        }
+    }
+
     fun restart() {
+        if (online != null) return
         Native.reset()
         resume()
     }
@@ -187,6 +376,7 @@ object Session {
     }
 
     fun load(state: SaveState) {
+        if (online != null) return
         KestrelApp.scope.launch {
             val note = lock.withLock { withContext(Dispatchers.IO) { open(state) } }
             if (note == null) resume() else App.notice = note
@@ -206,13 +396,20 @@ object Session {
     }
 
     /** Where the picture may be, in pixels. */
-    fun area(next: Rect) {
-        if (next == area) return
+    fun area(next: Rect, touch: Boolean) {
+        if (next == area && touch == touching) return
         area = Rect(next)
+        touching = touch
         applyArea()
     }
 
     fun applyArea() {
-        if (stage == Stage.Playing) Native.viewport(area.left, area.top, area.right, area.bottom, Prefs.smoothPicture)
+        val game = App.playing ?: return
+        if (stage != Stage.Playing) return
+        val own = GameSettings[game]
+        val touch = if (touching) own.touchPicture(game.system) else TouchPicture.Fit
+        val unlit = game.system in setOf(GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance)
+        Native.viewport(area.left, area.top, area.right, area.bottom, own.smooth(), if (touch == TouchPicture.Stretch) -1f else own.shape.ratio,
+            touch == TouchPicture.Fill, own.effect(game.system).ordinal, unlit, game.system == GameSystem.Ds)
     }
 }

@@ -1,6 +1,7 @@
 // Kestrel Lab for Android: the libretro host. One game at a time, on its own thread: it runs the core, draws its
 // picture with OpenGL ES and plays its sound through AAudio. Everything that touches the core happens on that thread;
 // other threads hand it work with Host::call.
+#include <string_view>
 #include <jni.h>
 #include <dlfcn.h>
 #include <sys/resource.h>
@@ -12,12 +13,14 @@
 #include <GLES3/gl3.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -26,6 +29,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include "effects.h"
 #include "libretro.h"
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "kestrel", __VA_ARGS__)
@@ -67,7 +71,8 @@ public:
             const int burst = AAudioStream_getFramesPerBurst(stream);
             outRate = AAudioStream_getSampleRate(stream);
             AAudioStream_setBufferSizeInFrames(stream, burst * 2);
-            target = std::min<int>(int(capacity) / 2, std::max<int>(outRate * 45 / 1000, burst * 3));
+            shortest = burst;
+            aim();
             head = 0;
             tail = 0;
             AAudioStream_requestStart(stream);
@@ -87,12 +92,19 @@ public:
         memset(history, 0, sizeof history);
     }
 
+    // How much sound to keep ready, in milliseconds: less answers sooner, more rides out hiccups. 0 is automatic.
+    void latency(int milliseconds) {
+        wanted = milliseconds;
+        aim();
+    }
+
     void recover() {
         if (lost.exchange(false)) open(sourceRate);
     }
 
     void push(const int16_t *data, size_t frames) {
-        if (!stream) return;
+        if (!stream || muted) return;
+        const int target = this->target.load(std::memory_order_relaxed);
         const int queued = int(head.load(std::memory_order_relaxed) - tail.load(std::memory_order_acquire));
         const double nudge = std::clamp(double(queued - target) / target, -1.0, 1.0) * 0.005;
         const double step = sourceRate / outRate * (1.0 + nudge);
@@ -126,21 +138,31 @@ public:
 
     std::atomic<float> volume{1.0f};
     std::atomic<bool> silent{false};
+    bool muted = false; // the frames run-ahead plays out of sight; the game's thread only
     std::atomic<int> peak{0}; // loudest sample so far, for the self-test
 
 private:
     static constexpr uint64_t capacity = 16384;
 
+    void aim() {
+        target = std::min<int>(int(capacity) / 2, std::max<int>(outRate * (wanted ? wanted : 45) / 1000, shortest * (wanted ? 2 : 3)));
+        patient = wanted != 0;
+    }
+
     void fill(int16_t *out, int32_t frames) {
         uint64_t read = tail.load(std::memory_order_relaxed);
         const uint64_t available = head.load(std::memory_order_acquire) - read;
-        const bool play = !silent.load(std::memory_order_relaxed);
-        const float wanted = volume.load(std::memory_order_relaxed);
+        // With a delay of the player's choosing, an empty queue fills up to it again before anything is heard.
+        if (!patient.load(std::memory_order_relaxed)) filling = false;
+        else if (available == 0) filling = true;
+        else if (available >= uint64_t(target.load(std::memory_order_relaxed))) filling = false;
+        const bool play = !silent.load(std::memory_order_relaxed) && !filling;
+        const float loud = volume.load(std::memory_order_relaxed);
         int loudest = peak.load(std::memory_order_relaxed);
         for (int32_t i = 0; i < frames; i++) {
             // A short fade on pause, resume and gaps, so none of them clicks.
             const bool has = play && uint64_t(i) < available;
-            gain += ((has ? wanted : 0.0f) - gain) * 0.02f;
+            gain += ((has ? loud : 0.0f) - gain) * 0.02f;
             if (has) {
                 last[0] = ring[(read % capacity) * 2];
                 last[1] = ring[(read % capacity) * 2 + 1];
@@ -157,7 +179,10 @@ private:
     AAudioStream *stream = nullptr;
     std::atomic<bool> lost{false};
     double sourceRate = 48000, position = 0;
-    int outRate = 48000, target = 2160;
+    int outRate = 48000, shortest = 192, wanted = 0;
+    std::atomic<int> target{2160};
+    std::atomic<bool> patient{false};
+    bool filling = false; // AAudio's thread only
     float history[4][2]{}, gain = 0, last[2]{};
     std::vector<int16_t> ring = std::vector<int16_t>(capacity * 2);
     std::atomic<uint64_t> head{0}, tail{0};
@@ -243,12 +268,19 @@ public:
         out.wide = true;
         const size_t row = size_t(out.width) * 4;
         std::vector<uint8_t> raw(row * out.height);
-        GLint was = 0;
+        // The core's own context: what it has set is put back.
+        GLint was = 0, buffer = 0, length = 0;
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &was);
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &buffer);
+        glGetIntegerv(GL_PACK_ROW_LENGTH, &length);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, target);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
         glReadPixels(0, 0, out.width, out.height, GL_RGBA, GL_UNSIGNED_BYTE, raw.data());
         glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(was));
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, GLuint(buffer));
+        glPixelStorei(GL_PACK_ROW_LENGTH, length);
         out.pixels.resize(raw.size());
         for (unsigned y = 0; y < out.height; y++) {
             const uint8_t *a = raw.data() + row * (upward ? out.height - 1 - y : y);
@@ -289,6 +321,7 @@ public:
         }
         display = EGL_NO_DISPLAY;
         program = texture = 0;
+        for (Look &look : looks) look = {};
     }
 
     // Tells a 90, 120 or 144 Hz screen the game's rate, so it can pick a refresh that shows every frame equally long.
@@ -327,27 +360,50 @@ public:
             }
             int l = left, t = top, w = right - left, h = bottom - top;
             if (w <= 0 || h <= 0) { l = t = 0; w = sw; h = sh; }
-            // The whole picture at its own shape, centred in the space the app leaves it.
+            // The whole picture at its own shape or the player's, centred in the space the app leaves it; or the space
+            // filled, with the picture's edges cut off or its shape pulled.
             if (turn & 1) aspect = 1.0 / aspect;
+            if (shape > 0) aspect = shape;
             int pw = w, ph = int(std::lround(w / aspect));
-            if (ph > h) { ph = h; pw = int(std::lround(h * aspect)); }
+            if (shape < 0) ph = h;
+            else if (cover ? ph < h : ph > h) { ph = h; pw = int(std::lround(h * aspect)); }
             const int px = l + (w - pw) / 2, py = t + (h - ph) / 2;
             placed[0] = px;
             placed[1] = py;
             placed[2] = pw;
             placed[3] = ph;
             glViewport(px, sh - py - ph, pw, ph);
-            glUseProgram(program);
-            glUniform2f(sizeSlot, float(frame.width), float(frame.height));
+            glScissor(l, sh - t - h, w, h);
+            glEnable(GL_SCISSOR_TEST);
             const float across = float(turn & 1 ? ph : pw), down = float(turn & 1 ? pw : ph);
-            glUniform2f(scaleSlot, std::max(1.0f, across / float(frame.width)), std::max(1.0f, down / float(frame.height)));
-            glUniform1i(turnSlot, turn);
-            glUniform1i(swapSlot, frame.wide && !frame.drawn3d);
-            glUniform1i(smoothSlot, smooth || frame.drawn3d);
-            glUniform1i(flipSlot, frame.drawn3d && upward);
-            glUniform2f(partSlot, frame.drawn3d ? float(frame.width) / float(targetWidth) : 1.0f,
-                        frame.drawn3d ? float(frame.height) / float(targetHeight) : 1.0f);
+            const float partX = frame.drawn3d ? float(frame.width) / float(targetWidth) : 1.0f;
+            const float partY = frame.drawn3d ? float(frame.height) / float(targetHeight) : 1.0f;
+            if (effect > 0 && effect <= 3) {
+                const Look &look = ready(effect);
+                glUseProgram(look.program);
+                // Pictures of 480 lines or more are drawn on a grid of half as many, or a quarter, so the lines stay the
+                // size of the console's own.
+                float part = 1.0f;
+                while (!twoScreens && frame.height * part > 300) part *= 0.5f;
+                glUniform2f(look.grid, frame.width * part, frame.height * part);
+                glUniform2f(look.output, across, down);
+                glUniform1i(look.turn, turn);
+                glUniform1i(look.swapped, frame.wide && !frame.drawn3d);
+                glUniform1i(look.unlit, unlit);
+                glUniform1i(look.flipped, frame.drawn3d && upward);
+                glUniform2f(look.part, partX, partY);
+            } else {
+                glUseProgram(program);
+                glUniform2f(sizeSlot, float(frame.width), float(frame.height));
+                glUniform2f(scaleSlot, std::max(1.0f, across / float(frame.width)), std::max(1.0f, down / float(frame.height)));
+                glUniform1i(turnSlot, turn);
+                glUniform1i(swapSlot, frame.wide && !frame.drawn3d);
+                glUniform1i(smoothSlot, smooth || frame.drawn3d);
+                glUniform1i(flipSlot, frame.drawn3d && upward);
+                glUniform2f(partSlot, partX, partY);
+            }
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glDisable(GL_SCISSOR_TEST);
         }
         eglSwapBuffers(display, surface);
         rest();
@@ -357,6 +413,11 @@ public:
     bool smooth = false;
     GLuint target = 0;              // where a core that uses the graphics chip draws
     bool upward = false;            // and whether its first row is the lowest one
+    float shape = 0;                // width over height; 0 is the game's own, below 0 fills the space out of shape
+    bool cover = false;             // fills the space in shape, cutting the picture's edges off
+    int effect = 0;                 // 1 LCD grid, 2 CRT, 3 scanlines (effects.h)
+    bool unlit = false;             // a Game Boy's screen: the LCD grid darkens mid-tones as those did
+    bool twoScreens = false;        // tall because it is two screens, not because it has twice the lines
     int turn = 0;                   // quarter turns, counter-clockwise: WonderSwan and Lynx games played on their side
     std::atomic<int> placed[4]{};   // where the picture was last drawn: left, top, width, height
 
@@ -390,9 +451,30 @@ private:
         return id;
     }
 
-    void build() {
-        program = glCreateProgram();
-        glAttachShader(program, shader(GL_VERTEX_SHADER, R"(#version 300 es
+    // One screen effect's program, made the first time it is used.
+    struct Look { GLuint program = 0; GLint grid = -1, output = -1, turn = -1, swapped = -1, unlit = -1, flipped = -1, part = -1; };
+    Look looks[3];
+
+    const Look &ready(int which) {
+        Look &look = looks[which - 1];
+        if (look.program) return look;
+        const char *bodies[] = {effects::lcd, effects::crt, effects::scanlines};
+        const std::string source = std::string(effects::common) + bodies[which - 1];
+        look.program = glCreateProgram();
+        glAttachShader(look.program, shader(GL_VERTEX_SHADER, corners));
+        glAttachShader(look.program, shader(GL_FRAGMENT_SHADER, source.c_str()));
+        glLinkProgram(look.program);
+        look.grid = glGetUniformLocation(look.program, "grid");
+        look.output = glGetUniformLocation(look.program, "outputSize");
+        look.turn = glGetUniformLocation(look.program, "turn");
+        look.swapped = glGetUniformLocation(look.program, "swapped");
+        look.unlit = glGetUniformLocation(look.program, "unlit");
+        look.flipped = glGetUniformLocation(look.program, "flipped");
+        look.part = glGetUniformLocation(look.program, "part");
+        return look;
+    }
+
+    static constexpr const char *corners = R"(#version 300 es
 uniform int turn; // quarter turns, counter-clockwise
 out vec2 at;
 void main() {
@@ -402,7 +484,11 @@ void main() {
     else if (turn == 2) at = 1.0 - at;
     else if (turn == 3) at = vec2(at.y, 1.0 - at.x);
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-})"));
+})";
+
+    void build() {
+        program = glCreateProgram();
+        glAttachShader(program, shader(GL_VERTEX_SHADER, corners));
         // Sharp pixels of even size at any scale: each texel is flat, and only its edge is blended over one screen pixel.
         glAttachShader(program, shader(GL_FRAGMENT_SHADER, R"(#version 300 es
 precision highp float;
@@ -541,7 +627,208 @@ bool readWhole(const std::string &path, std::vector<uint8_t> &out) {
     return ok;
 }
 
+// Online play: Kotlin's Room, asked on the game's thread before and after each frame. The game's thread only.
+struct Room {
+    JNIEnv *env;
+    jobject object;
+    jintArray seats;
+    jmethodID before, pads, after;
+
+    Room(JNIEnv *env, jobject global) : env(env), object(global) {
+        jclass type = env->GetObjectClass(global);
+        before = env->GetMethodID(type, "before", "()I");
+        pads = env->GetMethodID(type, "pads", "([I)V");
+        after = env->GetMethodID(type, "after", "()V");
+        env->DeleteLocalRef(type);
+        jintArray local = env->NewIntArray(20);
+        seats = static_cast<jintArray>(env->NewGlobalRef(local));
+        env->DeleteLocalRef(local);
+    }
+    ~Room() {
+        env->DeleteGlobalRef(seats);
+        env->DeleteGlobalRef(object);
+    }
+    Room(const Room &) = delete;
+
+    // A mistake in there ends the room, not the game.
+    bool failed() {
+        if (!env->ExceptionCheck()) return false;
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        return true;
+    }
+};
+
+// Where the pixel shown at x, y is in a frame, with the same turn the shader makes.
+size_t spot(const Frame &f, int turn, unsigned x, unsigned y) {
+    const size_t width = turn & 1 ? f.height : f.width, k = y * width + x;
+    return turn == 1 ? size_t(x) * f.width + (f.width - 1 - y)
+         : turn == 2 ? size_t(f.width) * f.height - 1 - k
+         : turn == 3 ? size_t(f.height - 1 - x) * f.width + y : k;
+}
+
+uint32_t colour(const Frame &f, size_t i) {
+    if (f.wide) return reinterpret_cast<const uint32_t *>(f.pixels.data())[i] | 0xFF000000u;
+    const uint16_t p = reinterpret_cast<const uint16_t *>(f.pixels.data())[i];
+    const unsigned r = p >> 11, g = (p >> 5) & 63, b = p & 31;
+    return 0xFF000000u | ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31);
+}
+
+// The last stretch of a game, to go back to: its state and a small picture every quarter of a second. Only the newest
+// state is kept whole. Each older one is what differs from the one after it, so letting go of the oldest costs nothing
+// and a minute of a game takes a few megabytes. The game's thread only.
+class Rewind {
+public:
+    static constexpr int Every = 15;                  // frames
+    static constexpr size_t Budget = size_t(160) << 20, Largest = size_t(20) << 20;
+
+    struct Preview {
+        unsigned width = 0, height = 0;
+        double shape = 1;
+        std::vector<uint16_t> pixels;
+    };
+    struct Moment {
+        uint64_t at = 0;
+        bool whole = false;
+        std::vector<uint8_t> state; // empty for the newest
+        std::shared_ptr<Preview> picture;
+        bool own = false;           // the first moment with this picture
+    };
+
+    std::deque<Moment> moments;
+    size_t used = 0;
+    unsigned limit = 0, pictureEvery = 1, sincePicture = 0;
+
+    void clear() {
+        moments.clear();
+        newest = {};
+        used = 0;
+        sincePicture = 0;
+    }
+
+    // Whether the next moment gets a picture of its own.
+    bool due() const { return moments.empty() || sincePicture + 1 >= pictureEvery; }
+
+    // `state` is swapped for a buffer to use again.
+    void add(std::vector<uint8_t> &state, uint64_t at, const Frame &frame, int turn, double aspect) {
+        if (!moments.empty()) {
+            Moment &last = moments.back();
+            last.whole = newest.size() != state.size();
+            last.state = last.whole ? newest : difference(newest, state);
+            used += last.state.size();
+        }
+        used += state.size() - newest.size();
+        newest.swap(state);
+        Moment next;
+        next.at = at;
+        if (!moments.empty() && ++sincePicture < pictureEvery) {
+            next.picture = moments.back().picture;
+        } else {
+            sincePicture = 0;
+            next.picture = small(frame, turn, aspect);
+            next.own = true;
+            used += next.picture->pixels.size() * 2;
+        }
+        moments.push_back(std::move(next));
+        while (moments.size() > 1 && (moments.size() > limit || used > Budget)) {
+            Moment &first = moments.front();
+            used -= first.state.size();
+            if (first.own) {
+                // The next one may still show the same picture.
+                if (moments[1].picture == first.picture) moments[1].own = true;
+                else used -= first.picture->pixels.size() * 2;
+            }
+            moments.pop_front();
+        }
+    }
+
+    std::vector<uint8_t> state(size_t index) const {
+        std::vector<uint8_t> now = newest;
+        for (size_t i = moments.size() - 1; i-- > index;) {
+            if (moments[i].whole) now = moments[i].state;
+            else apply(moments[i].state, now);
+        }
+        return now;
+    }
+
+    // Everything after this moment never happened.
+    void keep(size_t index, std::vector<uint8_t> &&state) {
+        while (moments.size() > index + 1) {
+            used -= moments.back().state.size();
+            if (moments.back().own) used -= moments.back().picture->pixels.size() * 2;
+            moments.pop_back();
+        }
+        used -= moments.back().state.size();
+        moments.back().state = {};
+        moments.back().whole = false;
+        used += state.size();
+        used -= newest.size();
+        newest = std::move(state);
+        sincePicture = pictureEvery; // the next one gets a picture of its own
+    }
+
+private:
+    std::vector<uint8_t> newest, scratch;
+
+    // Runs of eight bytes: how many are the same in both, how many aren't, and the older ones of those. The bytes left
+    // over at the end are always kept.
+    const std::vector<uint8_t> &difference(const std::vector<uint8_t> &older, const std::vector<uint8_t> &newer) {
+        scratch.clear();
+        const size_t words = older.size() / 8;
+        auto differs = [&](size_t i) { return memcmp(&older[i * 8], &newer[i * 8], 8) != 0; };
+        auto put = [&](const void *data, size_t size) {
+            const size_t at = scratch.size();
+            scratch.resize(at + size);
+            memcpy(&scratch[at], data, size);
+        };
+        for (size_t i = 0; i < words;) {
+            uint32_t run[2] = {0, 0};
+            while (i < words && !differs(i)) i++, run[0]++;
+            const size_t from = i;
+            while (i < words && differs(i)) i++, run[1]++;
+            put(run, sizeof run);
+            if (run[1]) put(&older[from * 8], size_t(run[1]) * 8);
+        }
+        if (older.size() % 8) put(&older[words * 8], older.size() % 8);
+        return scratch;
+    }
+
+    static void apply(const std::vector<uint8_t> &change, std::vector<uint8_t> &state) {
+        const size_t words = state.size() / 8, rest = state.size() % 8;
+        size_t at = 0;
+        for (size_t i = 0; i < words;) {
+            uint32_t run[2];
+            memcpy(run, &change[at], sizeof run);
+            at += sizeof run;
+            i += run[0];
+            if (run[1]) memcpy(&state[i * 8], &change[at], size_t(run[1]) * 8);
+            at += size_t(run[1]) * 8;
+            i += run[1];
+        }
+        if (rest) memcpy(&state[words * 8], &change[at], rest);
+    }
+
+    static std::shared_ptr<Preview> small(const Frame &f, int turn, double aspect) {
+        auto out = std::make_shared<Preview>();
+        if (!f.width || !f.height) return out;
+        const unsigned width = turn & 1 ? f.height : f.width, height = turn & 1 ? f.width : f.height;
+        const unsigned longest = std::max(width, height), to = std::min(longest, 320u);
+        out->width = std::max(1u, width * to / longest);
+        out->height = std::max(1u, height * to / longest);
+        out->shape = turn & 1 ? 1.0 / aspect : aspect;
+        out->pixels.resize(size_t(out->width) * out->height);
+        for (unsigned y = 0; y < out->height; y++) {
+            for (unsigned x = 0; x < out->width; x++) {
+                const uint32_t c = colour(f, spot(f, turn, x * width / out->width, y * height / out->height));
+                out->pixels[size_t(y) * out->width + x] = uint16_t(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x1F));
+            }
+        }
+        return out;
+    }
+};
+
 struct Request {
+    bool room = false; // for online play: a pad in every port
     std::string core, path, system, saves, battery, content;
     std::vector<uint8_t> data;
     std::map<std::string, std::string> options;
@@ -558,6 +845,9 @@ public:
     Frame frame;
     Core core{};
     std::atomic<float> speed{1.0f};
+    std::atomic<uint8_t> rumble[4][2]{};  // each player's strong and weak motor, as the game last asked
+    std::atomic<int> aheadNews{0};        // what run-ahead has to tell the player: 1 stepped down, 2 too slow, 3 can't go back, 4 no states
+    int ahead = 0, aheadSlow = 0, aheadMisses = 0;
     std::atomic<uint64_t> frames{0};
     std::string coreName;
     double aspect = 4.0 / 3.0, fps = 60;
@@ -597,8 +887,9 @@ public:
         if (thread.joinable()) thread.join();
     }
 
-    // Runs `work` on the game's thread and waits for it.
+    // Runs `work` on the game's thread and waits for it. A room already is on it, between two frames.
     void call(std::function<void()> job) {
+        if (std::this_thread::get_id() == thread.get_id()) return job();
         std::unique_lock<std::mutex> hold(lock);
         if (!alive) return;
         const uint64_t ticket = ++issued;
@@ -617,14 +908,9 @@ public:
     }
 
     bool save(const std::string &path) {
-        bool ok = false;
-        call([&] {
-            const size_t size = core.serialize_size();
-            if (!size) return;
-            std::vector<uint8_t> state(size);
-            ok = core.serialize(state.data(), size) && writeWhole(path, state.data(), size);
-        });
-        return ok;
+        // Only the copy is made on the game's thread, so saving while it plays isn't felt.
+        const std::vector<uint8_t> now = state();
+        return !now.empty() && writeWhole(path, now.data(), now.size());
     }
 
     bool restore(const std::string &path) {
@@ -642,9 +928,288 @@ public:
         return ok;
     }
 
+    // How far back the game can go: so many moments, with a picture for every so many. None turns it off.
+    void remember(unsigned limit, unsigned pictureEvery) {
+        call([&] {
+            if (limit == rewind.limit && pictureEvery == rewind.pictureEvery) return;
+            rewind.clear();
+            rewind.limit = limit;
+            rewind.pictureEvery = std::max(1u, pictureEvery);
+            rewindOff = rewindSlow = rewindMisses = sinceMoment = 0;
+        });
+    }
+
+    // Why there is nothing to go back to (0 no reason, 1 it slowed the game, 2 it has no states, 3 turned off), the
+    // frame the game is at, and the frame of every moment, the oldest first. The last one is now.
+    std::vector<jint> moments() {
+        std::vector<jint> out;
+        call([&] {
+            if (rewind.limit && !rewindOff && !room && !rewind.moments.empty() && rewind.moments.back().at != played) moment();
+            out.push_back(rewind.limit && !room ? rewindOff : 3);
+            out.push_back(jint(played));
+            if (!room) for (const auto &one : rewind.moments) out.push_back(jint(one.at));
+        });
+        return out;
+    }
+
+    // Like `picture`: width, height, shape, then one ARGB value a pixel.
+    std::vector<jint> momentPicture(size_t index) {
+        std::vector<jint> out;
+        call([&] {
+            if (index >= rewind.moments.size()) return;
+            const Rewind::Preview &p = *rewind.moments[index].picture;
+            if (p.pixels.empty()) return;
+            out.reserve(p.pixels.size() + 3);
+            out.push_back(jint(p.width));
+            out.push_back(jint(p.height));
+            out.push_back(jint(p.shape * 10000));
+            for (const uint16_t c : p.pixels) {
+                const unsigned r = c >> 11, g = (c >> 5) & 63, b = c & 31;
+                out.push_back(jint(0xFF000000u | ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31)));
+            }
+        });
+        return out;
+    }
+
+    // Plays on from a moment; what came after it is forgotten. When the game can't go there it stays where it is.
+    bool goBack(size_t index) {
+        bool ok = false;
+        call([&] {
+            if (room || index >= rewind.moments.size()) return;
+            std::vector<uint8_t> then = rewind.state(index);
+            std::vector<uint8_t> now(core.serialize_size());
+            const bool safe = !now.empty() && core.serialize(now.data(), now.size());
+            if (!core.unserialize(then.data(), then.size())) {
+                if (safe) core.unserialize(now.data(), now.size());
+                return;
+            }
+            played = rewind.moments[index].at;
+            rewind.keep(index, std::move(then));
+            sinceMoment = 0;
+            core.run();
+            played++;
+            present(true);
+            ok = true;
+        });
+        return ok;
+    }
+
+    // Whether the game comes out the same when it goes back to a state and plays on: what run-ahead relies on. Every
+    // picture has to be the same, and the console's memory after it. The states themselves needn't be: some cores keep
+    // a place in their sound buffer or a clock of their own in them, which says nothing about the game.
+    // 1 the same, 0 not, -1 without states. It leaves the game where the second run ended.
+    int exact(int count) {
+        int result = -1;
+        call([&] {
+            std::vector<uint8_t> first(core.serialize_size());
+            if (first.empty() || !core.serialize(first.data(), first.size())) return;
+            sound.muted = true;
+            auto sum = [](const void *data, size_t size) {
+                return data && size ? std::hash<std::string_view>{}(std::string_view(static_cast<const char *>(data), size)) : 0;
+            };
+            auto play = [&] {
+                std::vector<size_t> seen;
+                for (int i = 0; i < count; i++) {
+                    core.run();
+                    seen.push_back(sum(frame.pixels.data(), frame.pixels.size()));
+                    seen.push_back(sum(core.get_memory_data(RETRO_MEMORY_SYSTEM_RAM), core.get_memory_size(RETRO_MEMORY_SYSTEM_RAM)));
+                }
+                return seen;
+            };
+            const auto one = play();
+            if (core.unserialize(first.data(), first.size())) {
+                const auto two = play();
+                const size_t at = size_t(std::mismatch(one.begin(), one.end(), two.begin()).first - one.begin());
+                result = at == one.size();
+                if (!result) LOG("exact: frame %zu has another %s", at / 2, at % 2 ? "memory" : "picture");
+                if (!core.get_memory_size(RETRO_MEMORY_SYSTEM_RAM)) LOG("exact: no memory to compare, only pictures");
+            }
+            sound.muted = false;
+        });
+        return result;
+    }
+
+    // Takes over a global reference, or none to play on alone.
+    void enter(JavaVM *vm, jobject global) {
+        bool taken = false;
+        call([&] {
+            room.reset();
+            held = pads;
+            taken = true;
+            rewind.clear();
+            if (!global) return;
+            JNIEnv *env = nullptr;
+            if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK && vm->AttachCurrentThread(&env, nullptr) != JNI_OK) {
+                taken = false;
+                return;
+            }
+            attached = vm;
+            room = std::make_unique<Room>(env, global);
+            if (room->failed()) {
+                room.reset();
+                return;
+            }
+            for (Pad &seat : seats) empty(seat);
+            held = seats;
+            rumble[0][0] = rumble[0][1] = 0;
+        });
+        JNIEnv *env = nullptr;
+        if (!taken && global && vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK) env->DeleteGlobalRef(global);
+    }
+
+    // For a room: states in memory, and a frame nobody sees or hears, with nothing pressed.
+    std::vector<uint8_t> state() {
+        std::vector<uint8_t> out;
+        call([&] {
+            out.resize(core.serialize_size());
+            if (out.empty() || !core.serialize(out.data(), out.size())) out.clear();
+        });
+        return out;
+    }
+
+    bool state(const std::vector<uint8_t> &from) {
+        bool ok = false;
+        call([&] { ok = !from.empty() && core.unserialize(from.data(), from.size()); });
+        return ok;
+    }
+
+    void quiet() {
+        call([&] {
+            for (Pad &pad : frozen) empty(pad);
+            const Pad *was = held;
+            const bool had = drawn;
+            held = frozen;
+            sound.muted = hidden = true;
+            core.run();
+            sound.muted = hidden = false;
+            held = was;
+            drawn = had;
+        });
+    }
+
+    std::map<std::string, std::string> chosen() {
+        std::map<std::string, std::string> out;
+        call([&] { out = values; });
+        return out;
+    }
+
     void present(bool changed) { picture.draw(frame, aspect, changed); }
 
 private:
+    // Keeps this moment for rewinding.
+    void moment() {
+        const size_t size = core.serialize_size();
+        if (size > Rewind::Largest) {
+            rewindOff = 2;
+            return rewind.clear();
+        }
+        spare.resize(size);
+        if (!size || !core.serialize(spare.data(), size)) {
+            if (++rewindMisses >= 8) {
+                rewindOff = 2;
+                rewind.clear();
+            }
+            return;
+        }
+        rewindMisses = 0;
+        // A picture on the graphics chip is fetched only when it is needed.
+        const bool fetch = frame.drawn3d && rewind.due();
+        const Frame fetched = fetch ? picture.read(frame) : Frame{};
+        rewind.add(spare, played, fetch ? fetched : frame, picture.turn, aspect);
+    }
+
+    // After every frame. A game that keeping them slows down does without.
+    void keepMoment() {
+        played++;
+        if (!rewind.limit || rewindOff || ++sinceMoment < Rewind::Every) return;
+        sinceMoment = 0;
+        const double began = now();
+        moment();
+        if (frames < 120) return; // still loading
+        if (now() - began > 0.6 / fps) rewindSlow++;
+        else if (rewindSlow > 0) rewindSlow--;
+        if (rewindSlow < 8) return;
+        LOG("rewind off: keeping a moment took %.1f ms", (now() - began) * 1000);
+        rewindOff = 1;
+        rewind.clear();
+    }
+
+    // One frame with run-ahead, as RetroArch does with a single core: the real frame moves the game on with its sound,
+    // its state is kept, the game runs on with the same buttons out of hearing, and that picture is the one shown.
+    void runAhead() {
+        const double began = now();
+        core.run();
+        const size_t size = core.serialize_size();
+        if (kept.size() < size) kept.resize(size);
+        if (!size || !core.serialize(kept.data(), size)) {
+            if (++aheadMisses >= 30) stopAhead(4);
+            return;
+        }
+        aheadMisses = 0;
+        for (int port = 0; port < 4; port++) {
+            frozen[port].buttons = pads[port].buttons.load();
+            for (int i = 0; i < 4; i++) frozen[port].axes[i] = pads[port].axes[i].load();
+        }
+        sound.muted = hidden = true;
+        held = frozen;
+        for (int i = 0; i < ahead; i++) core.run();
+        held = pads;
+        sound.muted = hidden = false;
+        if (!core.unserialize(kept.data(), size)) return stopAhead(3);
+        // The first two seconds load the game; they don't count.
+        if (frames < 120) return;
+        if (now() - began > 1.0 / fps) aheadSlow++;
+        else if (aheadSlow > 0) aheadSlow--;
+        if (aheadSlow < 6) return;
+        aheadSlow = 0;
+        if (ahead > 1) {
+            ahead--;
+            aheadNews = 1;
+        } else {
+            stopAhead(2);
+        }
+    }
+
+    static void empty(Pad &pad) {
+        pad.buttons = 0;
+        for (auto &axis : pad.axes) axis = 0;
+    }
+
+    // One pass in a room: a frame when everyone's buttons for it are here, and one more when this game is behind.
+    // False when it has to wait.
+    bool together() {
+        for (int i = 0; i < 2; i++) {
+            const int go = room->env->CallIntMethod(room->object, room->before);
+            if (room->failed()) return alone();
+            if (!go) return i > 0;
+            room->env->CallVoidMethod(room->object, room->pads, room->seats);
+            if (room->failed()) return alone();
+            jint all[20];
+            room->env->GetIntArrayRegion(room->seats, 0, 20, all);
+            for (int port = 0; port < 4; port++) {
+                seats[port].buttons = uint32_t(all[port * 5]);
+                for (int axis = 0; axis < 4; axis++) seats[port].axes[axis] = int16_t(all[port * 5 + 1 + axis]);
+            }
+            core.run();
+            frames++;
+            room->env->CallVoidMethod(room->object, room->after);
+            if (room->failed()) return alone();
+            if (go < 2) break;
+        }
+        return true;
+    }
+
+    bool alone() {
+        room.reset();
+        held = pads;
+        return false;
+    }
+
+    void stopAhead(int why) {
+        ahead = aheadSlow = aheadMisses = 0;
+        aheadNews = why;
+    }
+
     // The battery save, written only when the game changed it.
     void flush() {
         const void *memory = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
@@ -697,7 +1262,7 @@ private:
         loaded = true;
         const auto chosen = request.options.find("kestrel_device");
         const unsigned device = chosen == request.options.end() ? RETRO_DEVICE_JOYPAD : unsigned(std::stoul(chosen->second));
-        for (unsigned port = 0; port < 2; port++) core.set_controller_port_device(port, device);
+        for (unsigned port = 0; port < (request.room ? 4 : 2); port++) core.set_controller_port_device(port, device);
         retro_system_av_info av{};
         core.get_system_av_info(&av);
         apply(av);
@@ -778,9 +1343,20 @@ private:
             flushed = false;
             sound.recover();
             drawn = false;
-            core.run();
-            frames++;
-            const float pace = std::max(0.1f, speed.load());
+            const float pace = room ? 1.0f : std::max(0.1f, speed.load());
+            if (room) {
+                if (!together()) {
+                    // Nothing here blocks for long, so leaving and the menu still answer at once.
+                    std::unique_lock<std::mutex> hold(lock);
+                    wake.wait_for(hold, std::chrono::milliseconds(2), [&] { return quitting || !work.empty(); });
+                    next = std::max(next, now() - 1.0 / fps);
+                    continue;
+                }
+            } else {
+                if (ahead > 0 && pace < 1.01f) runAhead(); else core.run();
+                frames++;
+                keepMoment();
+            }
             next += 1.0 / (fps * pace);
             const double time = now();
             // Running fast, the screen only needs its own rate. And when the screen can't keep up, pictures are left
@@ -805,6 +1381,8 @@ private:
     void unload() {
         sound.close();
         if (drawing && graphics.context_destroy) graphics.context_destroy();
+        room.reset();
+        if (attached) attached->DetachCurrentThread();
         if (loaded) core.unload_game();
         if (initialised) core.deinit();
         if (!copied.empty()) remove(copied.c_str());
@@ -844,7 +1422,7 @@ private:
 
     static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id) {
         if (port >= 4) return 0;
-        const Pad &pad = current->pads[port];
+        const Pad &pad = current->held[port];
         switch (device & RETRO_DEVICE_MASK) {
             case RETRO_DEVICE_JOYPAD: {
                 const uint32_t buttons = pad.buttons.load(std::memory_order_relaxed);
@@ -854,7 +1432,7 @@ private:
             case RETRO_DEVICE_ANALOG:
                 return index < 2 && id < 2 ? pad.axes[index * 2 + id].load(std::memory_order_relaxed) : int16_t(0);
             case RETRO_DEVICE_POINTER:
-                if (port || index) return 0;
+                if (port || index || current->room) return 0;
                 switch (id) {
                     case RETRO_DEVICE_ID_POINTER_X: return current->pointX;
                     case RETRO_DEVICE_ID_POINTER_Y: return current->pointY;
@@ -880,6 +1458,13 @@ private:
             case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY: *static_cast<const char **>(data) = h.request.system.c_str(); return true;
             case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: *static_cast<const char **>(data) = h.request.saves.c_str(); return true;
             case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: h.format = *static_cast<const retro_pixel_format *>(data); return true;
+            case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE:
+                static_cast<retro_rumble_interface *>(data)->set_rumble_state = [](unsigned port, retro_rumble_effect motor, uint16_t strength) {
+                    if (port >= 4 || current->hidden) return false;
+                    current->rumble[port][motor == RETRO_RUMBLE_STRONG ? 0 : 1] = uint8_t(strength >> 8);
+                    return true;
+                };
+                return true;
             case RETRO_ENVIRONMENT_GET_CAN_DUPE: *static_cast<bool *>(data) = true; return true;
             case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: static_cast<retro_log_callback *>(data)->log = log; return true;
             case RETRO_ENVIRONMENT_GET_LANGUAGE: *static_cast<unsigned *>(data) = RETRO_LANGUAGE_ENGLISH; return true;
@@ -910,7 +1495,7 @@ private:
             case RETRO_ENVIRONMENT_SET_GEOMETRY: h.geometry(*static_cast<const retro_game_geometry *>(data)); return true;
             case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: h.apply(*static_cast<const retro_system_av_info *>(data)); return true;
             case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE: if (data) *static_cast<int *>(data) = 3; return true;
-            case RETRO_ENVIRONMENT_GET_FASTFORWARDING: *static_cast<bool *>(data) = h.speed > 1.01f; return true;
+            case RETRO_ENVIRONMENT_GET_FASTFORWARDING: *static_cast<bool *>(data) = !h.room && h.speed > 1.01f; return true;
             // The game is handed over in memory whenever the core can take it that way, so nothing is copied to storage.
             case RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE: {
                 const size_t dot = h.request.path.rfind('.');
@@ -955,7 +1540,16 @@ private:
     std::string folder, name, extension, problem, copied;
     retro_game_info_ext extended{};
     retro_pixel_format format = RETRO_PIXEL_FORMAT_0RGB1555;
-    std::vector<uint8_t> battery;
+    std::vector<uint8_t> battery, kept, spare;
+    Rewind rewind;
+    uint64_t played = 0; // frames of the game as it stands: goes back with it
+    int rewindOff = 0, rewindSlow = 0, rewindMisses = 0, sinceMoment = 0;
+    Pad frozen[4];       // the buttons as they were, for the frames run ahead of the game
+    bool hidden = false; // one of those frames is running
+    std::unique_ptr<Room> room;
+    JavaVM *attached = nullptr;
+    Pad seats[4];             // everyone's buttons, as the room decided them
+    const Pad *held = pads;   // the buttons the game reads
     retro_hw_render_callback graphics{};
     bool uses3d = false, drawing = false;
     bool inMemory = false, initialised = false, loaded = false, drawn = false, flushed = true;
@@ -1032,9 +1626,10 @@ extern "C" JNIEXPORT int kestrel_open(const char *name) {
 #define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_com_samgoldsteinm_kestrellab_emulation_Native_##name
 
 JNI(jstring, start)(JNIEnv *env, jobject, jstring core, jbyteArray data, jstring path, jstring system, jstring saves,
-                    jstring battery, jstring content, jobjectArray options) {
+                    jstring battery, jstring content, jobjectArray options, jboolean room) {
     if (auto old = swap(nullptr)) old->stop();
     Request request;
+    request.room = room;
     request.core = text(env, core);
     request.path = text(env, path);
     request.system = text(env, system);
@@ -1071,7 +1666,8 @@ JNI(void, surface)(JNIEnv *env, jobject, jobject surface) {
     });
 }
 
-JNI(void, viewport)(JNIEnv *, jobject, jint left, jint top, jint right, jint bottom, jboolean smooth) {
+JNI(void, viewport)(JNIEnv *, jobject, jint left, jint top, jint right, jint bottom, jboolean smooth, jfloat shape,
+                      jboolean cover, jint effect, jboolean unlit, jboolean twoScreens) {
     auto host = game();
     if (!host) return;
     host->call([=, &host] {
@@ -1081,6 +1677,11 @@ JNI(void, viewport)(JNIEnv *, jobject, jint left, jint top, jint right, jint bot
         p.right = right;
         p.bottom = bottom;
         p.smooth = smooth;
+        p.shape = shape;
+        p.cover = cover;
+        p.effect = effect;
+        p.unlit = unlit;
+        p.twoScreens = twoScreens;
         host->present(false);
     });
 }
@@ -1089,12 +1690,80 @@ JNI(void, run)(JNIEnv *, jobject, jboolean on) { if (auto host = game()) host->r
 JNI(void, reset)(JNIEnv *, jobject) { if (auto host = game()) host->call([&host] { host->core.reset(); }); }
 JNI(void, speed)(JNIEnv *, jobject, jfloat value) { if (auto host = game()) host->speed = value; }
 JNI(void, volume)(JNIEnv *, jobject, jfloat value) { if (auto host = game()) host->sound.volume = value; }
+JNI(void, latency)(JNIEnv *, jobject, jint value) { if (auto host = game()) host->call([value, &host] { host->sound.latency(value); }); }
+JNI(void, ahead)(JNIEnv *, jobject, jint value) {
+    if (auto host = game()) host->call([value, &host] { host->ahead = value; host->aheadSlow = host->aheadMisses = 0; });
+}
+JNI(jint, aheadNews)(JNIEnv *, jobject) { auto host = game(); return host ? host->aheadNews.exchange(0) : 0; }
+JNI(jint, exact)(JNIEnv *, jobject, jint count) { auto host = game(); return host ? host->exact(count) : -1; }
+// Eight bits a motor, player 1's strong one lowest.
+JNI(jlong, rumble)(JNIEnv *, jobject) {
+    auto host = game();
+    uint64_t all = 0;
+    if (host) for (int i = 0; i < 8; i++) all |= uint64_t(host->rumble[i / 2][i % 2].load()) << (i * 8);
+    return jlong(all);
+}
 JNI(jboolean, save)(JNIEnv *env, jobject, jstring path) { auto host = game(); return host && host->save(text(env, path)); }
 JNI(jboolean, load)(JNIEnv *env, jobject, jstring path) { auto host = game(); return host && host->restore(text(env, path)); }
 JNI(jfloat, rate)(JNIEnv *, jobject) { auto host = game(); return host ? jfloat(host->fps) : 0; }
 JNI(jlong, frames)(JNIEnv *, jobject) { auto host = game(); return host ? jlong(host->frames.load()) : 0; }
 JNI(jint, peak)(JNIEnv *, jobject) { auto host = game(); return host ? host->sound.peak.load() : 0; }
 JNI(jstring, coreName)(JNIEnv *env, jobject) { auto host = game(); return env->NewStringUTF(host ? host->coreName.c_str() : ""); }
+
+static jintArray numbers(JNIEnv *env, const std::vector<jint> &all) {
+    if (all.empty()) return nullptr;
+    jintArray result = env->NewIntArray(jsize(all.size()));
+    if (result) env->SetIntArrayRegion(result, 0, jsize(all.size()), all.data());
+    return result;
+}
+JNI(void, remember)(JNIEnv *, jobject, jint limit, jint pictureEvery) {
+    if (auto host = game()) host->remember(unsigned(std::max(0, limit)), unsigned(std::max(1, pictureEvery)));
+}
+JNI(jintArray, moments)(JNIEnv *env, jobject) { auto host = game(); return numbers(env, host ? host->moments() : std::vector<jint>()); }
+JNI(jintArray, momentPicture)(JNIEnv *env, jobject, jint index) {
+    auto host = game();
+    return numbers(env, host && index >= 0 ? host->momentPicture(size_t(index)) : std::vector<jint>());
+}
+JNI(jboolean, goBack)(JNIEnv *, jobject, jint index) { auto host = game(); return host && index >= 0 && host->goBack(size_t(index)); }
+
+JNI(void, room)(JNIEnv *env, jobject, jobject room) {
+    auto host = game();
+    if (!host) return;
+    JavaVM *vm = nullptr;
+    env->GetJavaVM(&vm);
+    host->enter(vm, room ? env->NewGlobalRef(room) : nullptr);
+}
+JNI(jbyteArray, state)(JNIEnv *env, jobject) {
+    auto host = game();
+    const std::vector<uint8_t> data = host ? host->state() : std::vector<uint8_t>();
+    if (data.empty()) return nullptr;
+    jbyteArray result = env->NewByteArray(jsize(data.size()));
+    if (result) env->SetByteArrayRegion(result, 0, jsize(data.size()), reinterpret_cast<const jbyte *>(data.data()));
+    return result;
+}
+JNI(jboolean, takeState)(JNIEnv *env, jobject, jbyteArray state) {
+    auto host = game();
+    if (!host) return false;
+    std::vector<uint8_t> data(size_t(env->GetArrayLength(state)));
+    env->GetByteArrayRegion(state, 0, jsize(data.size()), reinterpret_cast<jbyte *>(data.data()));
+    return host->state(data);
+}
+JNI(void, runQuietly)(JNIEnv *, jobject) { if (auto host = game()) host->quiet(); }
+JNI(jobjectArray, options)(JNIEnv *env, jobject) {
+    auto host = game();
+    const auto all = host ? host->chosen() : std::map<std::string, std::string>();
+    jclass type = env->FindClass("java/lang/String");
+    jobjectArray result = env->NewObjectArray(jsize(all.size() * 2), type, nullptr);
+    jsize i = 0;
+    for (const auto &option : all) {
+        for (const std::string *part : {&option.first, &option.second}) {
+            jstring value = env->NewStringUTF(part->c_str());
+            env->SetObjectArrayElement(result, i++, value);
+            env->DeleteLocalRef(value);
+        }
+    }
+    return result;
+}
 
 JNI(void, input)(JNIEnv *, jobject, jint port, jint buttons, jint lx, jint ly, jint rx, jint ry) {
     auto host = game();
@@ -1134,18 +1803,7 @@ JNI(jintArray, picture)(JNIEnv *env, jobject) {
         out.push_back(jint(height));
         out.push_back(jint((turn & 1 ? 1.0 / host->aspect : host->aspect) * 10000));
         for (size_t k = 0; k < count; k++) {
-            // The same turn the shader makes, pixel by pixel.
-            const unsigned x = unsigned(k % width), y = unsigned(k / width);
-            const size_t i = turn == 1 ? size_t(x) * f.width + (f.width - 1 - y)
-                           : turn == 2 ? count - 1 - k
-                           : turn == 3 ? size_t(f.height - 1 - x) * f.width + y : k;
-            if (f.wide) {
-                out.push_back(jint(reinterpret_cast<const uint32_t *>(f.pixels.data())[i] | 0xFF000000u));
-            } else {
-                const uint16_t p = reinterpret_cast<const uint16_t *>(f.pixels.data())[i];
-                const unsigned r = p >> 11, g = (p >> 5) & 63, b = p & 31;
-                out.push_back(jint(0xFF000000u | ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31)));
-            }
+            out.push_back(jint(colour(f, spot(f, turn, unsigned(k % width), unsigned(k / width)))));
         }
     });
     if (out.empty()) return nullptr;

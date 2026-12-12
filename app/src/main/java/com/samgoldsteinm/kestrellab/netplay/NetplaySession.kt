@@ -1,0 +1,937 @@
+package com.samgoldsteinm.kestrellab.netplay
+
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.math.ceil
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+
+/**
+ * A room: up to four devices running the same game from the same state, each frame only once everyone's buttons for it are here
+ * (docs/netplay.md). The host is the hub. It speaks what Kestrel Lab on the iPhone (PCNetplaySession) and Windows
+ * (NetplaySession) speak, byte for byte.
+ *
+ * [host] and [join] return at once and everything after shows in [status]. The emulation thread calls, for each frame:
+ * [before], [pads], the frame, [after]. The socket's thread, the lobby's, a 15 ms ticker and the emulation thread share one lock,
+ * and nothing that can wait for the network happens while it is held.
+ */
+class NetplaySession private constructor(private val hosting: Boolean, name: String, private val wanted: String?, game: GameDescription?, address: String) {
+    private val name = name.trim().take(40).ifEmpty { "Android" }
+    private val lock = Any()
+    private val work = Executors.newCachedThreadPool { task -> Thread(task, "netplay-work").apply { isDaemon = true } }
+    private val lobby = LobbyClient(address)
+    internal val socket = NetSocket(::received)
+
+    private val shown = MutableStateFlow(NetplayStatus(if (hosting) NetplayPhase.OPENING else NetplayPhase.FINDING, hosting, wanted, game = game))
+    val status: StateFlow<NetplayStatus> = shown.asStateFlow()
+
+    // ---- The room (everything below is under the lock) -------------------------------------------------------------
+
+    private class Player(val slot: Int, val lobbyId: String, var name: String) {
+        var candidates = emptyList<Endpoint>()
+        var path: Endpoint? = null
+        var relayed = false
+        /** When to stop trying to connect; 0 until its addresses are known. */
+        var until = 0L
+        var heard = now()
+        /** Milliseconds; below 0 until measured. */
+        var roundTrip = -1.0
+        var pinged = 0L
+        var welcomed = false
+        var hello = false
+        var ready = false
+        var inGame = false
+
+        // Messages that must arrive, in order.
+        var sent = 0
+        var next = 0
+        val waiting = ArrayDeque<ByteArray>()
+        val unanswered = LinkedHashMap<Int, Sent>()
+        val early = HashMap<Int, ByteArray>()
+        /** When it last took one. */
+        var progress = now()
+
+        /** The newest frame of this player's buttons that the host holds, on both sides. */
+        var theirs = -1
+        /** The host: the newest complete frame that this player holds. */
+        var ours = -1
+
+        /** The host: the frame this player last said its game differs at, and how often it may ask for ours. */
+        var differed = 0
+        val patience = Patience()
+    }
+
+    /**
+     * How often a game that differs is sent again. Some cores keep a counter in their states that loading doesn't put
+     * back, so every check differs though the games are the same. Each sending stops the game for a moment: when the last
+     * one didn't help, the next waits twice as long. One that did help starts this over.
+     */
+    private class Patience {
+        private var wait = 0L
+        private var asked = 0L
+
+        fun allows(helped: Boolean): Boolean {
+            val now = now()
+            if (helped) wait = 0
+            if (now - asked < wait) return false
+            asked = now
+            wait = if (wait == 0L) 20 * SECOND else wait * 2
+            return true
+        }
+    }
+
+    private class Sent(val packet: ByteArray, var at: Long)
+
+    private val players = arrayOfNulls<Player>(PLAYERS)
+    private val names = arrayOfNulls<String>(PLAYERS)
+    private var code = wanted
+    private var game = game
+    private var slot = 0
+    private var token = if (hosting) SecureRandom().nextInt(Int.MAX_VALUE) else 0
+    private var hostId: String? = null
+    private var closed = false
+    private var lobbyOpen = false
+    /** The lobby has let this device in, even if it has gone since. */
+    private var entered = false
+    private var notice: String? = null
+    /** Addresses known, or given up on. */
+    private var gathered = false
+    private var attached = false
+    private var accepted = false
+    private var greeted = false
+    private var frameRate = 60.0
+    private val joinBy = now() + 30 * SECOND
+
+    // ---- Frames ----------------------------------------------------------------------------------------------------
+
+    private var generation = 0
+    private var delay = 0
+    private var frame = 0
+    private var nextLocal = 0
+    /** The newest frame with everyone's buttons. */
+    private var confirmed = -1
+    private var mask = 1
+    private val buttons = Array(PLAYERS) { IntArray(RING) }
+    private val axes = Array(PLAYERS) { ShortArray(RING * 4) }
+    private val frameOf = Array(PLAYERS) { IntArray(RING) { -1 } }
+    private val maskOf = IntArray(RING)
+    /** Only the emulation thread's. */
+    private var current = arrayOfNulls<NetPad>(PLAYERS)
+
+    private var syncing = false
+    /** The host's state is to be taken before its next frame. */
+    private var take = false
+    /** A state to load, and the generation it is for. */
+    private var arrived: Pair<Int, ByteArray>? = null
+    private var chunks: Array<ByteArray?>? = null
+    private var chunksLeft = 0
+    private var stateSize = 0
+    private var loadedOnce = false
+    private val ourChecks = HashMap<Int, ByteArray>()
+    private val hostChecks = HashMap<Int, ByteArray>()
+    private var checked = 0
+    /** The joiner: a check has matched since the game was last asked for. */
+    private var matched = false
+    private val patience = Patience()
+    private var resynced = 0L
+    private var stalled = 0L
+    private var stallShown = false
+
+    // The ticker's.
+    private var probed = 0L
+    private var inputsSent = 0L
+    private var showed = 0L
+
+    init {
+        names[0] = if (hosting) this.name else null
+        if (hosting) start(0, 1)
+        thread(name = "netplay-lobby", isDaemon = true) { enter() }
+        thread(name = "netplay-tick", isDaemon = true) { while (tick()) Thread.sleep(15) }
+    }
+
+    // ---- What the app calls ----------------------------------------------------------------------------------------
+
+    /** The host's core is running: its options go to whoever joins. Friends who came earlier have been waiting for this. */
+    fun attach(options: Map<String, String>, frameRate: Double) {
+        synchronized(lock) {
+            game = game?.copy(options = options)
+            if (frameRate > 1) this.frameRate = frameRate
+            attached = true
+            show()
+        }
+        welcome()
+    }
+
+    /** The joiner's game is open, with the host's options: connect. */
+    fun accept() {
+        synchronized(lock) {
+            if (closed || hosting || accepted || players[0] == null) return
+            accepted = true
+            syncing = true
+            show()
+        }
+        answer()
+    }
+
+    /** The joiner can't play the host's game. `why` is for the host to read ("they don't have the game"), `problem` for here. */
+    fun decline(why: String, problem: String? = null) {
+        val to = synchronized(lock) { hostId }
+        end(problem) { if (to != null) lobby.signal(to, buildJsonObject { put("kind", "no"); put("why", why) }) }
+    }
+
+    /** Leaves the room. From any thread. */
+    fun leave() = end(null)
+
+    /**
+     * Before each frame. 0: not yet, ask again in a moment. 1: run one. 2: run one, then ask again at once, because this game is
+     * behind. Never waits for the network. Once the room has ended the answer is 1, with this device as player 1.
+     */
+    fun before(game: NetplayGame): Int {
+        val taking: Int
+        val loading: Pair<Int, ByteArray>?
+        synchronized(lock) {
+            if (closed) return alone(game)
+            taking = if (take) generation else -1
+            take = false
+            loading = arrived
+            arrived = null
+        }
+        if (taking >= 0) give(game, taking)
+        if (loading != null) load(game, loading.first, loading.second)
+
+        // A fingerprint of the game every 300 frames, to find one that has drifted.
+        val check = synchronized(lock) { if (!closed && !syncing && mask != 1 && frame > checked && frame % CHECK_EVERY == 0) frame else -1 }
+        val print = if (check >= 0) game.state()?.let { MessageDigest.getInstance("SHA-1").digest(it).copyOf(8) } else null
+
+        synchronized(lock) {
+            if (closed) return alone(game)
+            if (syncing || (!hosting && !accepted)) return stall()
+            if (check == frame) {
+                checked = frame
+                if (print != null && hosting) sendCheck(print) else if (print != null) { ourChecks[frame] = print; compare(frame) }
+            }
+            if (nextLocal <= frame + delay) {
+                val pad = game.pad()
+                while (nextLocal <= frame + delay) hold(slot, nextLocal++, pad.buttons and 0xFFFF, pad.lx, pad.ly, pad.rx, pad.ry)
+                if (hosting) confirm()
+                sendInputs()
+            }
+            if (frame > confirmed) return stall()
+            val at = frame % RING
+            current = Array(PLAYERS) { p ->
+                if (maskOf[at] and (1 shl p) == 0 || frameOf[p][at] != frame) null
+                else NetPad(buttons[p][at], axes[p][at * 4], axes[p][at * 4 + 1], axes[p][at * 4 + 2], axes[p][at * 4 + 3])
+            }
+            stalled = 0
+            stallShown = false
+            return if (confirmed >= frame + delay + 2) 2 else 1
+        }
+    }
+
+    /** Everyone's controllers for the frame [before] allowed, by player. Null where no one plays. */
+    fun pads(): Array<NetPad?> = current
+
+    /** After that frame. */
+    fun after() { synchronized(lock) { if (!closed && !syncing) frame++ } }
+
+    private fun alone(game: NetplayGame): Int {
+        current = arrayOf(game.pad(), null, null, null)
+        return 1
+    }
+
+    /** The host's state, for everyone. It loads the same one: cores keep a little outside their states. */
+    private fun give(game: NetplayGame, taken: Int) {
+        val state = game.state()?.takeIf(game::load)
+        val packed = state?.let(::zip)
+        synchronized(lock) {
+            if (closed) return
+            if (state == null || packed == null || state.size > MAX_STATE) {
+                for (player in players) if (player != null) { goodbye(player); players[player.slot] = null }
+                take = false
+                start(0, 1)
+                tell("This game can't be played online: its state can't be shared")
+            } else if (taken == generation) {
+                // Otherwise someone came or went meanwhile, and it is taken again.
+                send(packed, state.size)
+                go()
+            }
+        }
+    }
+
+    private fun load(game: NetplayGame, loaded: Int, state: ByteArray) {
+        var fine = game.load(state)
+        if (fine && !loadedOnce) {
+            // What a core keeps outside its state comes from the frame before. Now that is the host's too.
+            game.runQuietly()
+            fine = game.load(state)
+            loadedOnce = true
+        }
+        if (!fine) return end("The host's game didn't load on this device")
+        synchronized(lock) {
+            // For the one that was loaded: a newer one may be on its way already.
+            if (!closed) players[0]?.waiting?.addLast(message(READY, 4) { putInt(loaded) })
+        }
+    }
+
+    private fun stall(): Int {
+        val now = now()
+        if (stalled == 0L) stalled = now
+        if (!stallShown && now - stalled > 3 * SECOND / 2 && (hosting || accepted)) {
+            stallShown = true
+            tell(
+                when {
+                    !syncing -> "Waiting for ${missing().joinToString { it.name }}…"
+                    hosting -> "Sending the game…"
+                    players[0]?.path != null -> "Receiving the game…"
+                    else -> "Connecting…"
+                },
+            )
+        }
+        return 0
+    }
+
+    private fun missing(): List<Player> {
+        if (!hosting) return listOfNotNull(players[0])
+        val next = confirmed + 1
+        return players.filterNotNull().filter { it.inGame && frameOf[it.slot][next % RING] != next }
+    }
+
+    // ---- The lobby -------------------------------------------------------------------------------------------------
+
+    private fun enter() {
+        try {
+            val room = wanted ?: lobby.newRoom()
+            if (!room.matches(CODE)) return end("A room code has six letters and numbers")
+            synchronized(lock) { code = room }
+            lobby.connect(room, name)
+        } catch (error: java.io.IOException) {
+            log("the lobby: $error")
+            return end("The lobby didn't answer. Check the internet connection and try again.")
+        }
+        synchronized(lock) { lobbyOpen = !closed; entered = true; show() }
+        lobby.listen(::heard)
+        val lost = synchronized(lock) {
+            lobbyOpen = false
+            if (hosting && !closed) tell("The lobby has gone, so no one else can join")
+            show()
+            !hosting && players[0]?.path == null
+        }
+        if (lost) end("The connection to the lobby was lost")
+    }
+
+    private fun heard(message: JsonObject) {
+        when (message.text("t")) {
+            "joined" -> {
+                val me = message.text("you")
+                synchronized(lock) { if (!hosting) hostId = message.text("host") }
+                if (!hosting && message.text("host") == me) return end("No one is in that room. Check the code with your friend.")
+                run { gather((message["iceServers"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()) }
+            }
+            "peer" -> if (hosting) arrive(message.text("id") ?: return, message.text("name") ?: "Player")
+            "left" -> {
+                val id = message.text("id")
+                val gone = synchronized(lock) {
+                    // Someone who left before answering. After that the connection itself tells.
+                    if (hosting) players.firstOrNull { it != null && it.lobbyId == id && it.path == null && it.until == 0L }?.let { players[it.slot] = null; tell("${it.name} left") }
+                    show()
+                    !hosting && id == hostId && players[0]?.path == null
+                }
+                if (gone) end("The host left")
+            }
+            "full" -> end("That room is full")
+            "signal" -> signalled(message.text("from") ?: return, message["data"] as? JsonObject ?: return)
+        }
+    }
+
+    /** The host: someone is at the door. */
+    private fun arrive(id: String, theirName: String) {
+        val full = synchronized(lock) {
+            if (closed) return
+            val free = (1 until PLAYERS).firstOrNull { players[it] == null }
+            if (free != null) {
+                players[free] = Player(free, id, theirName)
+                tell("$theirName is joining…")
+            }
+            free == null
+        }
+        if (full) run { lobby.signal(id, buildJsonObject { put("kind", "full") }) } else welcome()
+    }
+
+    /** The host: what to play and where to find this device, to everyone who hasn't had it, once both are known. */
+    private fun welcome() {
+        val messages = synchronized(lock) {
+            val game = game
+            if (closed || !hosting || !gathered || !attached || game == null) return
+            players.filterNotNull().filter { !it.welcomed }.map { player ->
+                player.welcomed = true
+                player.lobbyId to buildJsonObject {
+                    put("kind", "welcome")
+                    put("slot", player.slot)
+                    put("token", token)
+                    put("game", game.json())
+                    put("candidates", addresses())
+                    put("host", name)
+                }
+            }
+        }
+        for ((id, message) in messages) run { lobby.signal(id, message) }
+    }
+
+    /** The joiner: ready to connect, and where to find this device. */
+    private fun answer() {
+        val to = synchronized(lock) {
+            if (closed || !accepted || !gathered || greeted) return
+            greeted = true
+            players[0]?.until = now() + 25 * SECOND
+            hostId ?: return
+        }
+        run { lobby.signal(to, buildJsonObject { put("kind", "hello"); put("candidates", addresses()) }) }
+    }
+
+    private fun signalled(from: String, data: JsonObject) {
+        val reach: List<Endpoint>
+        when (data.text("kind")) {
+            "welcome" -> {
+                if (hosting) return
+                val theirs = data["game"] as? JsonObject ?: return end("The host's game couldn't be read")
+                synchronized(lock) {
+                    if (closed || players[0] != null) return
+                    val host = Player(0, from, data.text("host") ?: "Host")
+                    host.candidates = candidates(data)
+                    reach = host.candidates
+                    hostId = from
+                    slot = data.text("slot")?.toIntOrNull()?.takeIf { it in 1 until PLAYERS } ?: 1
+                    token = data.text("token")?.toIntOrNull() ?: 0
+                    players[0] = host
+                    names[0] = host.name
+                    names[slot] = name
+                    game = GameDescription.from(theirs)
+                    show()
+                }
+            }
+            "full" -> return if (hosting) Unit else end("That room is full")
+            "hello" -> synchronized(lock) {
+                val player = players.firstOrNull { hosting && it?.lobbyId == from } ?: return
+                player.candidates = candidates(data)
+                reach = player.candidates
+                player.until = now() + 25 * SECOND
+            }
+            "no" -> return synchronized(lock) {
+                val player = players.firstOrNull { hosting && it?.lobbyId == from } ?: return
+                players[player.slot] = null
+                tell("${player.name} can't join: ${data.text("why").orEmpty()}")
+            }
+            else -> return
+        }
+        run { socket.permit(reach.filter { it.isPublic }) }
+    }
+
+    private fun candidates(data: JsonObject): List<Endpoint> =
+        (data["candidates"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.let(Endpoint::parse) }.distinct().take(32)
+
+    private fun addresses(): JsonArray = buildJsonArray { (socket.local() + listOfNotNull(socket.mapped, socket.relayed)).forEach { add(it.toString()) } }
+
+    /** This device's internet address and its relay, for at most six seconds. */
+    private fun gather(servers: List<JsonObject>) {
+        val urls = servers.flatMap { server ->
+            val all = (server["urls"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: listOfNotNull(server.text("urls"))
+            all.map { it to server }
+        }
+        val tasks = urls.filter { it.first.startsWith("stun:", ignoreCase = true) }.take(2).map { (url, _) -> Runnable { NetSocket.resolve(url)?.let(socket::map) } } +
+            Runnable {
+                for ((url, server) in urls) {
+                    if (!url.startsWith("turn:", ignoreCase = true)) continue
+                    val place = NetSocket.resolve(url) ?: continue
+                    val open = socket.allocate(place, server.text("username").orEmpty(), server.text("credential").orEmpty())
+                    log(if (open) "the relay is ready" else "the relay didn't answer")
+                    // It may have come after the other side's addresses did.
+                    if (open) synchronized(lock) { players.filterNotNull().flatMap { it.candidates } }.filter { it.isPublic }.let { if (it.isNotEmpty()) socket.permit(it) }
+                    break
+                }
+            }
+        val done = java.util.concurrent.CountDownLatch(tasks.size)
+        for (task in tasks) run { try { task.run() } finally { done.countDown() } }
+        done.await(6, TimeUnit.SECONDS)
+        synchronized(lock) { gathered = true }
+        if (hosting) welcome() else answer()
+    }
+
+    // ---- Packets ---------------------------------------------------------------------------------------------------
+
+    private inline fun packet(kind: Int, size: Int, fill: ByteBuffer.() -> Unit = {}): ByteArray {
+        val packet = ByteArray(7 + size)
+        packet.little().put(MARK).put(kind.toByte()).put(slot.toByte()).putInt(token).fill()
+        return packet
+    }
+
+    private inline fun message(type: Int, size: Int, fill: ByteBuffer.() -> Unit = {}): ByteArray {
+        val message = ByteArray(1 + size)
+        message.little().put(type.toByte()).fill()
+        return message
+    }
+
+    private fun send(to: Player, packet: ByteArray) { to.path?.let { socket.send(it, to.relayed, packet) } }
+
+    private fun received(from: Endpoint, relayed: Boolean, data: ByteArray) {
+        if (data.size < 7 || data[0] != MARK) return
+        val body = data.little()
+        synchronized(lock) {
+            if (closed || body.getInt(3) != token) return
+            val sender = data[2].toInt()
+            if (sender !in 0 until PLAYERS || (sender == 0) == hosting) return
+            val player = players[sender] ?: return
+            player.heard = now()
+            val kind = data[1].toInt()
+            // The first path that answers, until a direct one does.
+            if ((kind == PROBE || kind == ANSWER) && (player.path == null || (player.relayed && !relayed))) {
+                log("${if (player.path == null) "connected to" else "a direct path to"} player ${sender + 1}${if (relayed) " through the relay" else ""}")
+                player.path = from
+                player.relayed = relayed
+                show()
+            }
+            body.position(7)
+            when (kind) {
+                PROBE, ANSWER -> {
+                    if (kind == PROBE) socket.send(from, relayed, packet(ANSWER, 0))
+                    if (!hosting && !player.hello) {
+                        player.hello = true
+                        player.waiting.addLast(message(HELLO, 0) + name.toByteArray())
+                        tell("Connected to ${player.name}${if (player.relayed) " through the relay" else ""}. Receiving the game…")
+                    }
+                }
+                PING_PACKET -> if (body.remaining() >= 8) { val stamp = body.getLong(); send(player, packet(PONG_PACKET, 8) { putLong(stamp) }) }
+                PONG_PACKET -> if (body.remaining() >= 8) {
+                    val trip = (System.nanoTime() - body.getLong()) / 1e6
+                    if (trip in 0.0..5000.0) player.roundTrip = if (player.roundTrip < 0) trip else player.roundTrip * 0.8 + trip * 0.2
+                }
+                TAKEN -> if (body.remaining() >= 4) { if (player.unanswered.remove(body.getInt()) != null) player.progress = now() }
+                RELIABLE -> if (body.remaining() >= 4) {
+                    val number = body.getInt()
+                    send(player, packet(TAKEN, 4) { putInt(number) })
+                    if (number < player.next || number > player.next + 4096) return
+                    player.early.putIfAbsent(number, data.copyOfRange(11, data.size))
+                    while (!closed && players[player.slot] === player) {
+                        val message = player.early.remove(player.next) ?: break
+                        player.next++
+                        if (message.isNotEmpty()) understand(player, message)
+                    }
+                }
+                INPUTS -> inputs(player, body)
+            }
+        }
+    }
+
+    private fun understand(from: Player, message: ByteArray) {
+        val body = message.little()
+        body.position(1)
+        val left = body.remaining()
+        when (message[0].toInt()) {
+            HELLO -> if (hosting) {
+                from.hello = true
+                from.name = message.decodeToString(1).take(40).ifEmpty { "Player" }
+                names[from.slot] = from.name
+                tell("${from.name} joined. Sending the game…")
+                again()
+            }
+            BEGIN -> if (!hosting && left >= 12) {
+                generation = body.getInt()
+                stateSize = body.getInt()
+                val count = body.getInt()
+                if (stateSize !in 1..MAX_STATE || count !in 1..MAX_STATE / CHUNK + 1024) return end("The host's game can't be read")
+                chunks = arrayOfNulls(count)
+                chunksLeft = count
+                // One that came before and wasn't loaded yet is out of date.
+                arrived = null
+                syncing = true
+                show()
+            }
+            PIECE -> if (!hosting && left >= 8 && body.getInt() == generation) {
+                val all = chunks ?: return
+                val index = body.getInt()
+                if (index !in all.indices || all[index] != null) return
+                all[index] = message.copyOfRange(9, message.size)
+                if (--chunksLeft > 0) return
+                chunks = null
+                val packed = ByteArray(all.sumOf { it!!.size })
+                all.fold(0) { at, piece -> piece!!.copyInto(packed, at); at + piece.size }
+                arrived = generation to (unzip(packed, stateSize) ?: return end("The host's game didn't arrive whole"))
+            }
+            READY -> if (hosting && left >= 4 && body.getInt() == generation) { from.ready = true; go() }
+            GO -> if (!hosting && left >= 6 && body.getInt() == generation) {
+                val newDelay = body.get().toInt() and 0xFF
+                val newMask = body.get().toInt()
+                for (s in 0 until PLAYERS) {
+                    if (newMask and (1 shl s) == 0 || !body.hasRemaining()) continue
+                    val name = ByteArray(minOf(body.get().toInt() and 0xFF, body.remaining())).also(body::get)
+                    names[s] = name.decodeToString()
+                }
+                if (newDelay >= RING / 2) return end("The host's game can't be read")
+                start(newDelay, newMask)
+                tell("Playing with ${others()} · you're player ${slot + 1}")
+            }
+            CHECK -> if (!hosting && left >= 16 && body.getInt() == generation) {
+                val at = body.getInt()
+                hostChecks[at] = message.copyOfRange(9, 17)
+                compare(at)
+            }
+            RESYNC -> if (hosting && !syncing) {
+                // Differing at one check after the other, from the first: sending it didn't help.
+                val helped = frame - from.differed > CHECK_EVERY * 3 / 2
+                from.differed = frame
+                if (now() - resynced > 3 * SECOND && from.patience.allows(helped)) {
+                    log("player ${from.slot + 1}'s game drifted; sending it again")
+                    again()
+                }
+            }
+            LEAVE -> drop(from, if (hosting) "${from.name} left" else "The host left")
+        }
+    }
+
+    private fun others() = (0 until PLAYERS).filter { mask and (1 shl it) != 0 && it != slot }.joinToString { names[it] ?: "Player" }
+
+    // ---- Lockstep --------------------------------------------------------------------------------------------------
+
+    private fun hold(player: Int, at: Int, pressed: Int, lx: Short, ly: Short, rx: Short, ry: Short) {
+        val i = at % RING
+        frameOf[player][i] = at
+        buttons[player][i] = pressed
+        val sticks = axes[player]
+        sticks[i * 4] = lx
+        sticks[i * 4 + 1] = ly
+        sticks[i * 4 + 2] = rx
+        sticks[i * 4 + 3] = ry
+    }
+
+    /** Frame 0 again, with everyone's first `delay` frames empty. */
+    private fun start(newDelay: Int, newMask: Int) {
+        delay = newDelay
+        mask = newMask
+        frame = 0
+        checked = 0
+        frameOf.forEach { it.fill(-1) }
+        for (f in 0 until newDelay) {
+            maskOf[f] = newMask
+            for (p in 0 until PLAYERS) if (newMask and (1 shl p) != 0) hold(p, f, 0, 0, 0, 0, 0)
+        }
+        confirmed = newDelay - 1
+        nextLocal = newDelay
+        for (player in players) if (player != null) { player.theirs = newDelay - 1; player.ours = newDelay - 1; player.differed = 0 }
+        ourChecks.clear()
+        hostChecks.clear()
+        // How long the state took doesn't count against whoever is a frame late now.
+        stalled = 0
+        stallShown = false
+        syncing = false
+        show()
+    }
+
+    /** The host: everyone gets its game again, and no one's runs until all have it. */
+    private fun again() {
+        resynced = now()
+        generation++
+        syncing = true
+        take = true
+        for (player in players) if (player != null && player.hello) { player.ready = false; player.inGame = true; player.progress = now() }
+        show()
+    }
+
+    private fun send(packed: ByteArray, size: Int) {
+        val count = (packed.size + CHUNK - 1) / CHUNK
+        val messages = listOf(message(BEGIN, 12) { putInt(generation); putInt(size); putInt(count) }) + List(count) { index ->
+            val from = index * CHUNK
+            val length = minOf(CHUNK, packed.size - from)
+            message(PIECE, 8 + length) { putInt(generation); putInt(index); put(packed, from, length) }
+        }
+        for (player in players) if (player != null && player.inGame) player.waiting.addAll(messages)
+        log("sending the game: ${size / 1024} KB, ${packed.size / 1024} KB packed")
+    }
+
+    /** The host: everyone has the state, so everyone starts. */
+    private fun go() {
+        val playing = players.filterNotNull().filter { it.inGame }
+        if (!syncing || take || playing.any { !it.ready }) return
+        val newMask = playing.fold(1) { all, player -> all or (1 shl player.slot) }
+        val worst = playing.maxOfOrNull { if (it.roundTrip < 0) 60.0 else it.roundTrip } ?: 0.0
+        val newDelay = if (playing.isEmpty()) 0 else (ceil(worst / 2 * frameRate / 1000).toInt() + 2).coerceIn(2, 8)
+        val labels = (0 until PLAYERS).filter { newMask and (1 shl it) != 0 }.map { short(names[it] ?: "Player") }
+        val message = message(GO, 6 + labels.sumOf { it.size + 1 }) {
+            putInt(generation).put(newDelay.toByte()).put(newMask.toByte())
+            for (label in labels) put(label.size.toByte()).put(label)
+        }
+        for (player in playing) player.waiting.addLast(message)
+        start(newDelay, newMask)
+        if (playing.isNotEmpty()) tell("Playing with ${others()}${if (newDelay > 3) " · $newDelay frames of input delay" else ""}")
+    }
+
+    /** At most 60 bytes, and no half a letter at the end. */
+    private fun short(text: String): ByteArray {
+        var cut = text
+        while (cut.toByteArray().size > 60) cut = cut.dropLast(if (cut.last().isLowSurrogate()) 2 else 1)
+        return cut.toByteArray()
+    }
+
+    /** The host: frames with everyone's buttons are final. */
+    private fun confirm() {
+        while (true) {
+            val next = confirmed + 1
+            for (p in 0 until PLAYERS) if (mask and (1 shl p) != 0 && frameOf[p][next % RING] != next) return
+            maskOf[next % RING] = mask
+            confirmed = next
+        }
+    }
+
+    /** From the first frame the other side hasn't said it has, so a lost packet costs nothing. */
+    private fun sendInputs() {
+        val to = if (hosting) confirmed else nextLocal - 1
+        if (to < 0) return
+        for (player in players) {
+            if (player?.path == null || (hosting && !player.inGame)) continue
+            // With nothing new, the newest again: the other side still learns what this one has.
+            val from = maxOf((if (hosting) player.ours else player.theirs) + 1, to - 23, 0).coerceAtMost(to)
+            var size = 9
+            for (f in from..to) size += 1 + 12 * Integer.bitCount(if (hosting) maskOf[f % RING] else 1)
+            send(
+                player,
+                packet(INPUTS, size) {
+                    put(generation.toByte()).putInt(if (hosting) player.theirs else confirmed).putInt(from)
+                    for (f in from..to) {
+                        val i = f % RING
+                        val who = if (hosting) maskOf[i] else 1 shl slot
+                        put(who.toByte())
+                        for (p in 0 until PLAYERS) {
+                            if (who and (1 shl p) == 0) continue
+                            putInt(buttons[p][i])
+                            for (a in 0 until 4) putShort(axes[p][i * 4 + a])
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    private fun inputs(from: Player, body: ByteBuffer) {
+        if (syncing || body.remaining() < 9 || body.get() != generation.toByte()) return
+        val has = body.getInt()
+        if (hosting) from.ours = maxOf(from.ours, minOf(has, confirmed)) else from.theirs = maxOf(from.theirs, minOf(has, nextLocal - 1))
+        var at = body.getInt()
+        while (body.hasRemaining()) {
+            val who = body.get().toInt() and (1 shl PLAYERS) - 1
+            if (body.remaining() < 12 * Integer.bitCount(who)) return
+            // The host takes only a player's own buttons; a joiner takes the host's whole frames.
+            val fresh = if (hosting) at == from.theirs + 1 && at <= confirmed + RING / 2 && who and (1 shl from.slot) != 0 else at == confirmed + 1
+            for (p in 0 until PLAYERS) {
+                if (who and (1 shl p) == 0) continue
+                val pressed = body.getInt()
+                val lx = body.getShort()
+                val ly = body.getShort()
+                val rx = body.getShort()
+                val ry = body.getShort()
+                if (fresh && (!hosting || p == from.slot)) hold(p, at, pressed, lx, ly, rx, ry)
+            }
+            if (fresh && hosting) from.theirs = at else if (fresh) { maskOf[at % RING] = who; confirmed = at }
+            at++
+        }
+        if (hosting) confirm()
+    }
+
+    private fun sendCheck(print: ByteArray) {
+        val message = message(CHECK, 16) { putInt(generation).putInt(frame).put(print) }
+        for (player in players) if (player != null && player.inGame) player.waiting.addLast(message)
+    }
+
+    private fun compare(at: Int) {
+        val ours = ourChecks[at] ?: return
+        val theirs = hostChecks[at] ?: return
+        ourChecks.remove(at)
+        hostChecks.remove(at)
+        if (ours.contentEquals(theirs)) { matched = true; return }
+        if (!patience.allows(matched)) return
+        matched = false
+        log("this game drifted by frame $at; asking for the host's")
+        players[0]?.waiting?.addLast(message(RESYNC, 0))
+    }
+
+    // ---- The ticker: connecting, sending again, giving up ------------------------------------------------------------
+
+    /** False once the room is over. */
+    private fun tick(): Boolean {
+        synchronized(lock) {
+            if (closed) return false
+            val now = now()
+            if (!hosting && players[0] == null && now > joinBy) { end("No one answered in that room. Check the code with your friend."); return false }
+            val probe = now - probed > SECOND / 10
+            if (probe) probed = now
+            for (s in 0 until PLAYERS) {
+                val player = players[s] ?: continue
+                tend(player, now, probe)
+                if (closed) return false
+            }
+            if (now - inputsSent > SECOND * 3 / 100 && !syncing && mask != 1) { inputsSent = now; sendInputs() }
+            if (hosting && !syncing && stalled != 0L && now - stalled > 20 * SECOND) {
+                stalled = now
+                for (player in missing()) drop(player, "${player.name} stopped answering")
+            }
+            if (now - showed > SECOND / 2) { showed = now; show() }
+            return true
+        }
+    }
+
+    private fun tend(player: Player, now: Long, probe: Boolean) {
+        if (probe && now < player.until && (player.path == null || player.relayed)) {
+            val knock = packet(PROBE, 0)
+            for (candidate in player.candidates) {
+                socket.send(candidate, false, knock)
+                if (socket.relayed != null && candidate.isPublic) socket.send(candidate, true, knock)
+            }
+        }
+        if (player.path == null) {
+            if (player.until == 0L || now < player.until) return
+            if (!hosting) return end("Couldn't connect to the host")
+            players[player.slot] = null
+            return tell("Couldn't connect to ${player.name}")
+        }
+        if (now - player.heard > 10 * SECOND) return drop(player, "Lost the connection to ${player.name}")
+        // Connected, but its game never becomes ready: the others shouldn't wait for ever.
+        if (hosting && syncing && !take && player.inGame && !player.ready && now - player.progress > 45 * SECOND) return drop(player, "${player.name} stopped answering")
+        if (now - player.pinged > SECOND / 2) {
+            player.pinged = now
+            send(player, packet(PING_PACKET, 8) { putLong(System.nanoTime()) })
+        }
+        val patience = ((if (player.roundTrip < 0) 200.0 else player.roundTrip * 2).coerceIn(80.0, 1000.0) * 1e6).toLong()
+        for (sent in player.unanswered.values) if (now - sent.at > patience) { send(player, sent.packet); sent.at = now }
+        while (player.unanswered.size < 128) {
+            val message = player.waiting.removeFirstOrNull() ?: break
+            val packet = packet(RELIABLE, 4 + message.size) { putInt(player.sent).put(message) }
+            player.unanswered[player.sent++] = Sent(packet, now)
+            send(player, packet)
+        }
+    }
+
+    private fun goodbye(player: Player) {
+        // Three times, as no one waits for the answer.
+        val packet = packet(RELIABLE, 5) { putInt(player.sent).put(LEAVE.toByte()) }
+        repeat(3) { send(player, packet) }
+    }
+
+    private fun drop(player: Player, why: String) {
+        if (!hosting) return end(why)
+        if (players[player.slot] !== player) return
+        goodbye(player)
+        players[player.slot] = null
+        tell(why)
+        // The others go on from the host's game as it is now.
+        if (player.inGame) again()
+    }
+
+    private fun end(why: String?, last: () -> Unit = {}) {
+        synchronized(lock) {
+            if (closed) return
+            closed = true
+            if (why != null) log(why)
+            shown.value = shown.value.copy(phase = NetplayPhase.ENDED, problem = why, open = false)
+        }
+        // The app may have called from its main thread, which may not touch the network.
+        run {
+            last()
+            synchronized(lock) { players.forEach { if (it != null) goodbye(it) } }
+            lobby.close()
+            socket.close()
+        }
+        work.shutdown()
+    }
+
+    private fun run(task: () -> Unit) {
+        try {
+            work.execute { try { task() } catch (error: Exception) { log("$error") } }
+        } catch (_: RejectedExecutionException) {}
+    }
+
+    // ---- What the player sees --------------------------------------------------------------------------------------
+
+    private fun tell(text: String) { notice = text; show() }
+
+    private fun show() {
+        if (closed) return
+        val here = players.filterNotNull().filter { if (hosting) it.inGame else it.path != null }
+        val phase = when {
+            hosting && !entered -> NetplayPhase.OPENING
+            hosting && here.isEmpty() -> NetplayPhase.WAITING
+            !hosting && players[0] == null -> NetplayPhase.FINDING
+            !hosting && !accepted -> NetplayPhase.FOUND
+            !hosting && here.isEmpty() -> NetplayPhase.CONNECTING
+            syncing || mask == 1 -> NetplayPhase.SYNCING
+            else -> NetplayPhase.PLAYING
+        }
+        shown.value = NetplayStatus(
+            phase = phase,
+            host = hosting,
+            code = code.takeIf { !hosting || entered },
+            slot = slot,
+            game = game,
+            players = (0 until PLAYERS).filter { it == slot || (if (phase == NetplayPhase.PLAYING) mask and (1 shl it) != 0 else players[it] in here) }
+                .associateWith { if (it == slot) name else names[it] ?: "Player" },
+            roundTrip = here.map { it.roundTrip }.filter { it >= 0 }.maxOrNull()?.toInt(),
+            delay = delay,
+            relayed = here.any { it.relayed },
+            open = lobbyOpen && (1 until PLAYERS).any { players[it] == null },
+            notice = notice,
+        )
+    }
+
+    companion object {
+        const val PLAYERS = 4
+
+        /** Where the session writes what happens. Never a code, a name or an address. */
+        @Volatile var log: (String) -> Unit = {}
+
+        /** Opens a room for a game that this device runs. Its options may follow with [attach]. */
+        fun host(game: GameDescription, name: String): NetplaySession = host(game, name, LobbyClient.ADDRESS)
+
+        /** Enters a friend's room. */
+        fun join(code: String, name: String): NetplaySession = join(code, name, LobbyClient.ADDRESS)
+
+        internal fun host(game: GameDescription, name: String, lobby: String) = NetplaySession(true, name, null, game, lobby)
+        internal fun join(code: String, name: String, lobby: String) = NetplaySession(false, name, code.trim().uppercase(java.util.Locale.ROOT), null, lobby)
+
+        private val CODE = Regex("[A-Z2-9]{6}")
+        private const val SECOND = 1_000_000_000L
+        private const val RING = 512
+        private const val CHUNK = 1000
+        private const val CHECK_EVERY = 300
+        private const val MAX_STATE = 64 shl 20
+
+        private const val MARK = 0xC5.toByte()
+        private const val PROBE = 1
+        private const val ANSWER = 2
+        private const val INPUTS = 3
+        private const val RELIABLE = 4
+        private const val TAKEN = 5
+        private const val PING_PACKET = 6
+        private const val PONG_PACKET = 7
+
+        private const val HELLO = 10
+        private const val BEGIN = 12
+        private const val PIECE = 13
+        private const val READY = 14
+        private const val GO = 15
+        private const val CHECK = 16
+        private const val RESYNC = 17
+        private const val LEAVE = 18
+
+        private fun now() = System.nanoTime()
+    }
+}

@@ -1,0 +1,12 @@
+diff --git a/flash.cpp b/flash.cpp
+index 80f048b..b8a38d3 100644
+--- a/flash.cpp
++++ b/flash.cpp
+@@ -37,6 +37,7 @@ VE_VMS_FLASH::VE_VMS_FLASH(VE_VMS_RAM *_ram)
+ 	IsRealFlash   = true;
+ 	IsSaveEnabled = true;
+ 	
++	flashWriter   = NULL;
+ 	ram           = _ram;
+ }
+ 

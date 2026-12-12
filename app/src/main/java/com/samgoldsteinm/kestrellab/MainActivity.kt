@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab
 
+import com.samgoldsteinm.kestrellab.ui.raised
 import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -31,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,12 +41,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.Session
+import com.samgoldsteinm.kestrellab.library.GameSystem
+import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.Manuals
+import com.samgoldsteinm.kestrellab.music.Music
+import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.ui.ConsoleGrid
 import com.samgoldsteinm.kestrellab.ui.GamePage
+import com.samgoldsteinm.kestrellab.ui.GameSettingsScreen
+import com.samgoldsteinm.kestrellab.ui.MappingScreen
 import com.samgoldsteinm.kestrellab.ui.GridState
 import com.samgoldsteinm.kestrellab.ui.Home
 import com.samgoldsteinm.kestrellab.ui.HomeDesign
@@ -57,10 +67,22 @@ import com.samgoldsteinm.kestrellab.ui.PadMenus
 import com.samgoldsteinm.kestrellab.ui.Palette
 import com.samgoldsteinm.kestrellab.ui.Player
 import com.samgoldsteinm.kestrellab.ui.Pill
+import com.samgoldsteinm.kestrellab.ui.RewindKeys
+import com.samgoldsteinm.kestrellab.ui.SaveBackupScreen
+import com.samgoldsteinm.kestrellab.ui.SaveImportScreen
 import com.samgoldsteinm.kestrellab.ui.SettingsScreen
 import com.samgoldsteinm.kestrellab.ui.SystemFilesScreen
 import com.samgoldsteinm.kestrellab.ui.SwitchRow
 import com.samgoldsteinm.kestrellab.ui.Txt
+import com.samgoldsteinm.kestrellab.ui.CoversScreen
+import com.samgoldsteinm.kestrellab.ui.ManualReader
+import com.samgoldsteinm.kestrellab.ui.ManualScreen
+import com.samgoldsteinm.kestrellab.ui.ManualsScreen
+import com.samgoldsteinm.kestrellab.ui.MenuMusicScreen
+import com.samgoldsteinm.kestrellab.ui.OnlineScreen
+import com.samgoldsteinm.kestrellab.ui.WifiGetScreen
+import com.samgoldsteinm.kestrellab.ui.WifiSendScreen
+import com.samgoldsteinm.kestrellab.ui.WifiScreen
 import com.samgoldsteinm.kestrellab.ui.barInsets
 import com.samgoldsteinm.kestrellab.ui.colours
 import com.samgoldsteinm.kestrellab.ui.glass
@@ -84,11 +106,16 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Session.foreground()
+        Share.foreground()
+        Music.foreground()
     }
 
     override fun onStop() {
         super.onStop()
         Session.background()
+        Share.background()
+        Music.background()
+        Manuals.Batch.stop("Stopped when Kestrel Lab left the screen. Start again to carry on.")
     }
 
     override fun onWindowFocusChanged(focused: Boolean) {
@@ -101,6 +128,7 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (inGame && event.keyCode != KeyEvent.KEYCODE_BACK && Pads.key(event)) return true
+        if (Session.rewinding && App.reading == null && RewindKeys.key(event)) return true
         if (!Pads.isPadKey(event)) return super.dispatchKeyEvent(event)
         App.controller = true
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
@@ -114,7 +142,7 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_BUTTON_Y -> menu(PadKey.Favorite)
             KeyEvent.KEYCODE_BUTTON_X -> menu(PadKey.Secondary)
             KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_MODE -> {
-                if (pressed) { if (App.playing != null) Session.resume() else if (App.quickMenu) App.quickMenu = false else PadMenus.send(PadKey.Menu) }
+                if (pressed) { if (App.reading != null) App.reading = null else if (App.playing != null) Session.resume() else if (App.quickMenu) App.quickMenu = false else PadMenus.send(PadKey.Menu) }
                 true
             }
             else -> super.dispatchKeyEvent(event)
@@ -124,6 +152,7 @@ class MainActivity : ComponentActivity() {
     /** In menus the stick and the hat are left to Android, which turns them into the d-pad. */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (inGame && Pads.motion(event)) return true
+        if (Session.rewinding) RewindKeys.motion(event)
         return super.dispatchGenericMotionEvent(event)
     }
 
@@ -135,8 +164,14 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Root() {
-    val home = remember { HomeState() }
+    val home = remember { HomeState().also { HomeState.open = it } }
     val grid = remember { GridState() }
+    val view = LocalView.current
+    val awake = Share.awake || App.reading != null || Manuals.Batch.running || Art.All.running
+    DisposableEffect(awake) {
+        view.keepScreenOn = awake
+        onDispose { view.keepScreenOn = false }
+    }
     Box(Modifier.fillMaxSize().background(colours.graphite)) {
         val playing = App.playing
         if (playing != null) {
@@ -152,12 +187,28 @@ private fun Root() {
                         Page.HomeDesign -> HomeDesign()
                         Page.Icons -> IconsScreen()
                         Page.Licences -> Licences()
+                        is Page.Covers -> CoversScreen(page.id)
+                        is Page.Manual -> ManualScreen(page.id)
+                        Page.Manuals -> ManualsScreen()
+                        Page.MenuMusic -> MenuMusicScreen()
+                        Page.SaveBackup -> SaveBackupScreen()
+                        Page.SaveImport -> SaveImportScreen()
+                        is Page.Online -> OnlineScreen(page.id)
+                        is Page.GameSettings -> GameSettingsScreen(page.id)
+                        is Page.Mapping -> MappingScreen(page.system?.let(GameSystem::of), page.mapping)
                         Page.SystemFiles -> SystemFilesScreen()
+                        Page.Wifi -> WifiScreen()
+                        is Page.WifiGet -> WifiGetScreen(page.system)
+                        is Page.WifiSend -> WifiSendScreen(page.system)
                     }
                 }
             }
             BackHandler(App.pages.isNotEmpty()) { App.back() }
             AnimatedVisibility(App.quickMenu, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) { QuickMenu() }
+        }
+        App.reading?.let { game ->
+            val manual = remember(game.id) { Manuals.of(game) }
+            if (manual != null) ManualReader(game, manual) { App.reading = null } else LaunchedEffect(game.id) { App.reading = null }
         }
         Notices(Modifier.align(Alignment.BottomCenter))
     }
@@ -170,14 +221,14 @@ private fun QuickMenu() {
     BackHandler { App.quickMenu = false }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { App.quickMenu = false }) {
         Column(Modifier.align(Alignment.TopEnd).windowInsetsPadding(barInsets()).padding(12.dp).widthIn(max = 380.dp)
-            .glow(Color.Black.copy(alpha = 0.4f), 24.dp, 18.dp, 8.dp).clip(RoundedCornerShape(24.dp)).background(colours.substrate).glass(24.dp)
+            .glow(colours.violet.copy(alpha = 0.3f), 24.dp, 26.dp).glow(Color.Black.copy(alpha = 0.55f), 24.dp, 20.dp, 10.dp).clip(RoundedCornerShape(24.dp)).background(colours.substrate).glass(24.dp, lifted = false)
             .clickable(null, null) {}.verticalScroll(rememberScrollState()).padding(18.dp), Arrangement.spacedBy(12.dp)) {
             Txt("Quick menu", 20f, weight = 800)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 Palette.entries.forEachIndexed { index, palette ->
                     val size = if (Prefs.palette == palette) 40.dp else 34.dp
                     Box(Modifier.weight(1f).then(if (index == 0) Modifier.focusRequester(start) else Modifier).tap(20.dp) { Prefs.palette = palette }, Alignment.Center) {
-                        Box(Modifier.size(size).clip(RoundedCornerShape(20.dp)).background(palette.brand))
+                        Box(Modifier.size(size).raised(20.dp, if (Prefs.palette == palette) 9.dp else 3.dp, palette.brand, palette.u))
                     }
                 }
             }
@@ -202,7 +253,7 @@ private fun Notices(modifier: Modifier) {
         if (App.notice == shown) App.notice = null
     }
     if (text != null) Row(modifier.windowInsetsPadding(barInsets()).padding(20.dp).widthIn(max = 560.dp).clip(RoundedCornerShape(18.dp))
-        .background(colours.substrate).glass(18.dp).padding(horizontal = 18.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        .background(colours.substrate).glass(18.dp, lifted = false).padding(horizontal = 18.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         if (Library.progress != null) CircularProgressIndicator(Modifier.size(18.dp), color = colours.v, strokeWidth = 2.dp)
         Txt(text, 14f, weight = 600)
     }

@@ -7,12 +7,23 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import com.samgoldsteinm.kestrellab.emulation.GameLanguage
+import com.samgoldsteinm.kestrellab.emulation.GameSettings
+import com.samgoldsteinm.kestrellab.emulation.Mappings
+import com.samgoldsteinm.kestrellab.emulation.RunAhead
+import com.samgoldsteinm.kestrellab.emulation.ScreenEffect
 import com.samgoldsteinm.kestrellab.emulation.Session
+import com.samgoldsteinm.kestrellab.emulation.SoundLatency
+import com.samgoldsteinm.kestrellab.emulation.TouchPicture
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.LibrarySort
+import com.samgoldsteinm.kestrellab.library.Manuals
 import com.samgoldsteinm.kestrellab.library.SystemFiles
+import com.samgoldsteinm.kestrellab.music.Music
+import com.samgoldsteinm.kestrellab.sync.Share
+import com.samgoldsteinm.kestrellab.ui.SettingsPart
 import com.samgoldsteinm.kestrellab.ui.DeckStyle
 import com.samgoldsteinm.kestrellab.ui.Palette
 import com.samgoldsteinm.kestrellab.ui.TileStyle
@@ -26,7 +37,7 @@ class KestrelApp : Application() {
         super.onCreate()
         context = this
         // Made here, before any screen: Compose state first made inside a screen can't be read elsewhere until it's done.
-        listOf(App, Prefs, Library, Art, Session, SystemFiles).hashCode()
+        listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share, Manuals, Manuals.Batch, Art.All, Music).hashCode()
     }
 
     companion object {
@@ -44,6 +55,8 @@ object App {
     var quickMenu by mutableStateOf(false)
     /** True while the last thing touched was a controller: button hints and the controller's layout follow it. */
     var controller by mutableStateOf(false)
+    /** The game whose manual is open, over whatever else is on screen. */
+    var reading by mutableStateOf<Game?>(null)
     /** A sentence for the player, shown briefly at the bottom. */
     var notice by mutableStateOf<String?>(null)
 
@@ -58,9 +71,26 @@ sealed interface Page {
     data class GameDetails(val id: String) : Page
     data object Settings : Page
     data object HomeDesign : Page
+    data class GameSettings(val id: String) : Page
+    /** The consoles, one console's mappings, or one mapping. */
+    data class Mapping(val system: String? = null, val mapping: String? = null) : Page
     data object Icons : Page
+    /** Covers to choose from for a game. */
+    data class Covers(val id: String) : Page
+    /** One game's manual: which it is, and where to get one. */
+    data class Manual(val id: String) : Page
+    data object Manuals : Page
+    data object MenuMusic : Page
+    data object SaveBackup : Page
+    data object SaveImport : Page
+    /** Playing with friends; from a game's page, with that game. */
+    data class Online(val id: String? = null) : Page
     data object Licences : Page
     data object SystemFiles : Page
+    data object Wifi : Page
+    /** What to bring from the iPhone, or to send to it: the list of consoles, or one of them. */
+    data class WifiGet(val system: String? = null) : Page
+    data class WifiSend(val system: String? = null) : Page
 }
 
 /** The player's settings. Each is Compose state, so a change shows at once everywhere. */
@@ -79,12 +109,20 @@ object Prefs {
     private fun flag(key: String, default: Boolean) =
         Setting({ store.getBoolean(key, default) }, { store.edit { putBoolean(key, it) } })
 
+    private fun text(key: String) = Setting({ store.getString(key, null).orEmpty() }, { store.edit { putString(key, it) } })
+
+    private fun word(key: String, default: String) = Setting({ store.getString(key, null) ?: default }, { store.edit { putString(key, it) } })
+
     private fun number(key: String, default: Float) =
         Setting({ store.getFloat(key, default) }, { store.edit { putFloat(key, it) } })
 
     private inline fun <reified E : Enum<E>> choice(key: String, default: E) = Setting(
         { store.getString(key, null).let { saved -> enumValues<E>().firstOrNull { it.name == saved } } ?: default },
         { value -> store.edit { putString(key, value.name) } })
+
+    private inline fun <reified E : Enum<E>> maybe(key: String) = Setting<E?>(
+        { store.getString(key, null).let { saved -> enumValues<E>().firstOrNull { it.name == saved } } },
+        { value -> store.edit { putString(key, value?.name) } })
 
     var palette by choice("appearance.palette", Palette.Neon)
     var tiles by choice("home.tileStyle", TileStyle.Plain)
@@ -94,11 +132,32 @@ object Prefs {
     var touchGrid by flag("layout.touch", false)
     var controllerGrid by flag("layout.controller", true)
     var onlineCovers by flag("covers.online", true)
+    var autoManuals by flag("manuals.automatic", false)
+    var music by flag("music.on", false)
+    var musicLevel by number("music.level", 0.5f)
+    /** A MenuTrack's name, or a Song's choice. */
+    var musicTrack by word("music.track", "Glass")
+    var backupStates by flag("saveBackup.includeStates", false)
+    var manualsOnMobile by flag("manuals.mobile", false)
 
     var smoothPicture by flag("picture.smooth", false)
+    var handheldEffect by choice("screenEffect.handheld", ScreenEffect.None)
+    var televisionEffect by choice("screenEffect.tv", ScreenEffect.None)
+    var touchPicture by choice("touchPicture.default", TouchPicture.Fit)
+    var showClock by flag("play.clock", false)
+    var showRate by flag("play.frameRate", false)
+    var latency by choice("sound.latency", SoundLatency.Automatic)
+    var runAhead by choice("runAhead.frames", RunAhead.Off)
+    /** Null follows the device's own language. */
+    var language by maybe<GameLanguage>("gameLanguage")
+    var rumble by flag("controllerRumble", true)
+    var rumbleStrength by number("controllerRumble.strength", 1f)
     var padOpacity by number("touch.opacity", 0.75f)
     var padSize by number("touch.size", 1f)
     var vibration by flag("touch.vibration", true)
+    var playerName by text("online.name")
     var resumeGames by flag("play.resume", true)
+    var rewind by flag("play.rewind", true)
     var volume by number("sound.volume", 1f)
+    var settingsPart by choice("settings.part", SettingsPart.Display)
 }

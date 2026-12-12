@@ -101,6 +101,9 @@ object SystemFiles {
         }
     }
 
+    /** One of the player's files has come from their other device. */
+    fun arrived() { changed++ }
+
     fun remove(file: SystemFile) {
         File(folder, file.name).delete()
         changed++

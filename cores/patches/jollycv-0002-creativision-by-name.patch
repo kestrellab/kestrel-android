@@ -1,0 +1,14 @@
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index c4ddedd..1398eb9 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -671,6 +671,9 @@ bool retro_load_game(const struct retro_game_info *info) {
+     if (!strcmp(ext, "myv")) {
+         systype = JCV_SYS_MYVISION;
+     }
++    else if (!strcmp(ext, "crv")) { // Kestrel Lab: the library already knows which console it is for
++        systype = JCV_SYS_CRVISION;
++    }
+     else if (!strcmp(ext, "rom") || !strcmp(ext, "bin")) { // CreatiVision?
+         int detected = jcv_detect_system(md5);
+ 

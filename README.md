@@ -8,6 +8,12 @@ A few need a file from your own console. More consoles are on the way: see [docs
 Kestrel Lab comes with no games and doesn't help find any. Use the ones you own: choose the folder they are in, and they
 stay where they are.
 
+## Installing
+
+Download [KestrelLab.apk](https://github.com/kestrellab/kestrel-android/releases/latest/download/KestrelLab.apk) on the
+phone or tablet and open it. If Android asks, allow your browser to install apps. A newer one installs over it and keeps
+your games and saves.
+
 ## Building
 
 GitHub Actions builds everything (`.github/workflows/build.yml`): each core from its published source at a fixed

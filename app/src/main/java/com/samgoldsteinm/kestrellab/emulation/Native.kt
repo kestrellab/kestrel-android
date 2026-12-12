@@ -8,10 +8,21 @@ object Native {
 
     /** Null when the game started, else what went wrong, in words for the player. It starts paused. */
     external fun start(core: String, data: ByteArray, path: String, system: String, saves: String, battery: String,
-                       content: String, options: Array<String>): String?
+                       content: String, options: Array<String>, room: Boolean): String?
     external fun stop()
     external fun surface(surface: Surface?)
-    external fun viewport(left: Int, top: Int, right: Int, bottom: Int, smooth: Boolean)
+    external fun viewport(left: Int, top: Int, right: Int, bottom: Int, smooth: Boolean,
+                          shape: Float, cover: Boolean, effect: Int, unlit: Boolean, twoScreens: Boolean)
+    /** Milliseconds of sound kept ready; 0 is automatic. */
+    external fun latency(value: Int)
+    /** Frames played ahead out of sight. */
+    external fun ahead(value: Int)
+    /** Since the last call: 1 run-ahead went from two frames to one, 2 it was too slow, 3 and 4 the game can't use it. */
+    external fun aheadNews(): Int
+    /** Whether going back to a state and playing on gives the same game: 1 yes, 0 no, -1 no states. */
+    external fun exact(frames: Int): Int
+    /** What each player's two motors should do, eight bits each, player 1's strong one lowest. */
+    external fun rumble(): Long
     external fun run(on: Boolean)
     external fun reset()
     external fun speed(value: Float)
@@ -22,10 +33,40 @@ object Native {
     external fun save(path: String): Boolean
     external fun load(path: String): Boolean
     external fun picture(): IntArray?
+    /** How many moments to keep for rewinding, one every 15 frames, and one picture for every so many; 0 for none. */
+    external fun remember(limit: Int, pictureEvery: Int)
+    /** Why there are none (0 no reason, 1 it slowed the game, 2 the game has no states, 3 off), the frame the game is at,
+     * then the frame of every moment, oldest first. */
+    external fun moments(): IntArray?
+    /** A moment's small picture, as `picture` gives it. */
+    external fun momentPicture(index: Int): IntArray?
+    /** Plays on from that moment. */
+    external fun goBack(index: Int): Boolean
     external fun frames(): Long
     /** The console's own speed, in frames a second. */
     external fun rate(): Float
     /** The loudest sample played so far, for the self-test. */
     external fun peak(): Int
     external fun coreName(): String
+
+    // ---- Online play ----
+
+    /** From now on `room` decides when a frame runs and what is pressed; null to play on alone. */
+    external fun room(room: Room?)
+    /** The game as it is now, and back to one; null or false when the emulator can't. */
+    external fun state(): ByteArray?
+    external fun takeState(state: ByteArray): Boolean
+    /** A frame without picture, sound or buttons. */
+    external fun runQuietly()
+    /** Every option of the emulator as the game runs with it: key, value, key, value. */
+    external fun options(): Array<String>
+}
+
+/** Asked on the game's own thread, so nothing here may wait. Only there may it use Native's state, takeState and runQuietly. */
+interface Room {
+    /** 0 wait, 1 run a frame, 2 run one and ask again at once, to catch up. */
+    fun before(): Int
+    /** Everyone's buttons for that frame, five numbers a port: buttons, left x and y, right x and y. */
+    fun pads(into: IntArray)
+    fun after()
 }

@@ -1,0 +1,145 @@
+package com.samgoldsteinm.kestrellab.netplay
+
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.zip.CRC32
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+
+/** The running game, as a room sees it. Called only from inside [NetplaySession.before], on its thread, between two frames. */
+interface NetplayGame {
+    /** The whole state, or null when this game has none. */
+    fun state(): ByteArray?
+    fun load(state: ByteArray): Boolean
+    /** One frame without picture or sound, with nothing pressed. */
+    fun runQuietly()
+    /** This device's player 1 now. Must not call the session. */
+    fun pad(): NetPad
+}
+
+/** One player's controller for one frame: bit n of `buttons` is RETRO_DEVICE_ID_JOYPAD n. */
+class NetPad(val buttons: Int, val lx: Short, val ly: Short, val rx: Short, val ry: Short)
+
+/** What the host plays. A joiner needs the same file, core and core options. */
+data class GameDescription(
+    val title: String,
+    /** The console, by the iPhone's name for it. */
+    val system: String,
+    /** The file's SHA-256 in lower case; null above 64 MB. */
+    val sha256: String?,
+    val contentKey: String?,
+    val size: Long,
+    /** "mgba_libretro" */
+    val core: String,
+    /** Every core option's value. */
+    val options: Map<String, String> = emptyMap(),
+) {
+    /** The same game file. Its name and title don't matter. */
+    fun sameGame(other: GameDescription): Boolean =
+        system == other.system && ((sha256 != null && sha256 == other.sha256) || (contentKey != null && contentKey == other.contentKey))
+
+    fun sameCore(other: GameDescription): Boolean = core.equals(other.core, ignoreCase = true)
+
+    internal fun json(): JsonObject = buildJsonObject {
+        put("title", title)
+        put("system", system)
+        put("sha256", sha256)
+        put("contentKey", contentKey)
+        put("size", size)
+        put("core", core)
+        put("options", buildJsonObject { options.forEach { (key, value) -> put(key, value) } })
+    }
+
+    /** The fingerprints two devices compare a game by. */
+    class Identity(val sha256: String?, val contentKey: String)
+
+    companion object {
+        internal fun from(json: JsonObject): GameDescription = GameDescription(
+            title = json.text("title").orEmpty(),
+            system = json.text("system").orEmpty(),
+            sha256 = json.text("sha256"),
+            contentKey = json.text("contentKey"),
+            size = json.text("size")?.toLongOrNull() ?: 0,
+            core = json.text("core").orEmpty(),
+            options = (json["options"] as? JsonObject).orEmpty().mapNotNull { (key, value) -> (value as? JsonPrimitive)?.contentOrNull?.let { key to it } }.toMap(),
+        )
+
+        /**
+         * Reads a game of `size` bytes once, from the start. For a zipped game pass the game inside, or use [contentKey] with the
+         * CRC the zip already holds.
+         */
+        fun identify(size: Long, open: () -> InputStream): Identity = open().use { input ->
+            val sha = MessageDigest.getInstance("SHA-256")
+            if (size > WHOLE) {
+                sha.update(input.readNBytesOrFail(PART))
+                var left = size - 2L * PART
+                while (left > 0) {
+                    val skipped = input.skip(left)
+                    if (skipped > 0) left -= skipped else if (input.read() >= 0) left-- else throw java.io.EOFException()
+                }
+                sha.update(input.readNBytesOrFail(PART))
+                return Identity(null, "ends:${sha.digest().hex()}:$size")
+            }
+            val crc = CRC32()
+            val buffer = ByteArray(1 shl 18)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                crc.update(buffer, 0, read)
+                if (size <= HASHED) sha.update(buffer, 0, read)
+            }
+            Identity(if (size <= HASHED) sha.digest().hex() else null, contentKey(crc.value, size))
+        }
+
+        fun contentKey(crc: Long, size: Long): String = "crc:%08x:%d".format(java.util.Locale.ROOT, crc, size)
+
+        private const val PART = 1 shl 20
+        private const val HASHED = 64L shl 20
+        private const val WHOLE = 512L shl 20
+
+        private fun InputStream.readNBytesOrFail(count: Int) = ByteArray(count).also { java.io.DataInputStream(this).readFully(it) }
+    }
+}
+
+enum class NetplayPhase {
+    /** Asking the lobby for a room. */
+    OPENING,
+    /** The host's room is open, with no one else playing yet. The game runs. */
+    WAITING,
+    /** A joiner, waiting for the host to say which game it plays. */
+    FINDING,
+    /** [NetplayStatus.game] is the host's game: [NetplaySession.accept] or [NetplaySession.decline]. */
+    FOUND,
+    CONNECTING,
+    /** The host's game is on its way to everyone. No one's game runs. */
+    SYNCING,
+    PLAYING,
+    /** Over, for the reason in [NetplayStatus.problem]. */
+    ENDED,
+}
+
+data class NetplayStatus(
+    val phase: NetplayPhase,
+    val host: Boolean,
+    /** Null until the lobby has given a room. */
+    val code: String? = null,
+    /** This device's player, from 0. */
+    val slot: Int = 0,
+    val game: GameDescription? = null,
+    /** Everyone in the game, by player from 0, this device included. */
+    val players: Map<Int, String> = emptyMap(),
+    /** The slowest player's, in milliseconds. Null until it is known. */
+    val roundTrip: Int? = null,
+    /** In frames. */
+    val delay: Int = 0,
+    /** Someone's packets go through the relay. */
+    val relayed: Boolean = false,
+    /** Friends can still join: the lobby is there and a player's place is free. */
+    val open: Boolean = false,
+    /** The latest thing to tell the player. */
+    val notice: String? = null,
+    val problem: String? = null,
+)

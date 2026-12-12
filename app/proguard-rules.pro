@@ -1,2 +1,4 @@
 -keep class com.samgoldsteinm.kestrellab.emulation.Native { *; }
 -keep class com.samgoldsteinm.kestrellab.emulation.GameFiles { *; }
+-keep interface com.samgoldsteinm.kestrellab.emulation.Room { *; }
+-keepclassmembers class * implements com.samgoldsteinm.kestrellab.emulation.Room { *; }

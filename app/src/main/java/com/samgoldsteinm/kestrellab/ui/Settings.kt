@@ -1,10 +1,16 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.horizontalScroll
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -52,7 +58,10 @@ import com.samgoldsteinm.kestrellab.BuildConfig
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.Page
 import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.Manuals
+import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.library.SystemFile
 import com.samgoldsteinm.kestrellab.library.SystemFiles
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +72,7 @@ const val SOURCE = "https://github.com/kestrellab/kestrel-android"
 
 /** A page of settings: the title with a way back, and cards down the middle. */
 @Composable
-private fun SettingsPage(title: String, action: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsPage(title: String, action: @Composable () -> Unit = {}, tabs: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Aurora()
     Column(Modifier.fillMaxSize().windowInsetsPadding(barInsets()), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -71,6 +80,7 @@ private fun SettingsPage(title: String, action: @Composable () -> Unit = {}, con
             Txt(title, 24f, weight = 800, modifier = Modifier.weight(1f), lines = 1)
             action()
         }
+        tabs()
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 720.dp).padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(18.dp), content = content)
             Spacer(Modifier.height(30.dp))
@@ -79,16 +89,16 @@ private fun SettingsPage(title: String, action: @Composable () -> Unit = {}, con
 }
 
 @Composable
-private fun Card(title: String, footer: String = "", content: @Composable ColumnScope.() -> Unit) {
+fun Card(title: String, footer: String = "", content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Txt(title.uppercase(), 12f, weight = 800, spacing = 1.2f, colour = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(start = 6.dp))
-        Column(Modifier.fillMaxWidth().glass(20.dp, 0.22f).padding(horizontal = 16.dp, vertical = 8.dp), content = content)
+        Column(Modifier.fillMaxWidth().glow(colours.u.copy(alpha = 0.16f), 20.dp, 18.dp, hollow = true).glass(20.dp, 0.22f).padding(horizontal = 16.dp, vertical = 8.dp), content = content)
         if (footer.isNotEmpty()) Txt(footer, 12f, weight = 500, colour = Color.White.copy(alpha = 0.55f), modifier = Modifier.padding(horizontal = 6.dp))
     }
 }
 
 @Composable
-private fun LinkRow(title: String, detail: String = "", action: () -> Unit) {
+fun LinkRow(title: String, detail: String = "", action: () -> Unit) {
     Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f, action = action).padding(vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Txt(title, 15f, weight = 600)
@@ -99,7 +109,7 @@ private fun LinkRow(title: String, detail: String = "", action: () -> Unit) {
 }
 
 @Composable
-private fun ChoiceRow(title: String, detail: String, picked: Boolean, action: () -> Unit) {
+fun ChoiceRow(title: String, detail: String, picked: Boolean, action: () -> Unit) {
     Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f, action = action).padding(vertical = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Txt(title, 15f, weight = 600)
@@ -109,48 +119,110 @@ private fun ChoiceRow(title: String, detail: String, picked: Boolean, action: ()
     }
 }
 
+enum class SettingsPart(val icon: ImageVector) {
+    Display(Icons.Outlined.Tv), Playing(Icons.Outlined.SportsEsports), Library(Icons.Outlined.GridView), Controls(Icons.Outlined.TouchApp),
+    Data(Icons.Outlined.Wifi), About(Symbols.Info)
+}
+
 @Composable
 fun SettingsScreen() {
     val context = LocalContext.current
     val add = rememberAddGames()
     var removing by remember { mutableStateOf<String?>(null) }
-    SettingsPage("Settings") {
-        Card("Appearance") {
-            LinkRow("Home design", "The theme, the game tiles and the sideways row, with a preview") { App.open(Page.HomeDesign) }
-            LinkRow("App icon", "Nine kestrels to choose from") { App.open(Page.Icons) }
-            SwitchRow("Hide game names", "Covers only in the library.", Prefs.hideNames) { Prefs.hideNames = it }
+    val part = Prefs.settingsPart
+    SettingsPage("Settings", tabs = {
+        Row(Modifier.widthIn(max = 720.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
+            SettingsPart.entries.forEach { Choice(it.name, it == part, icon = it.icon) { Prefs.settingsPart = it } }
         }
-        Card("Layout", "Each can have its own. The controller works in both.") {
-            SwitchRow("Console grid by touch", "", Prefs.touchGrid) { Prefs.touchGrid = it }
-            SwitchRow("Console grid with a controller", "", Prefs.controllerGrid) { Prefs.controllerGrid = it }
-        }
-        Card("Games", "The games stay where they are. Kestrel Lab can only read the folders you choose, and never changes them.") {
-            Library.data.folders.forEach { folder ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                    Txt(Library.folderName(folder), 15f, weight = 600, modifier = Modifier.weight(1f), lines = 2)
-                    Pill("Remove") { removing = folder }
+    }) {
+        when (part) {
+            SettingsPart.Display -> {
+                Card("Appearance") {
+                    LinkRow("Home design", "The theme, the game tiles and the sideways row, with a preview") { App.open(Page.HomeDesign) }
+                    LinkRow("App icon", "Nine kestrels to choose from") { App.open(Page.Icons) }
+                    SwitchRow("Hide game names", "Covers only in the library.", Prefs.hideNames) { Prefs.hideNames = it }
+                }
+                Card("Music") {
+                    LinkRow("Menu music", if (Prefs.music) "On" else "Off. Built-in tracks, or songs of your own") { App.open(Page.MenuMusic) }
+                }
+                Card("Layout", "Each can have its own. The controller works in both.") {
+                    SwitchRow("Console grid by touch", "", Prefs.touchGrid) { Prefs.touchGrid = it }
+                    SwitchRow("Console grid with a controller", "", Prefs.controllerGrid) { Prefs.controllerGrid = it }
+                }
+                Card("Picture", "The defaults for every game. A game can have its own, on its page or in the pause menu.") {
+                    PickRow("Screen effect, handhelds", effectOptions(), Prefs.handheldEffect, "Game Boy, Game Boy Advance, DS, Game Gear and the like") { Prefs.handheldEffect = it }
+                    PickRow("Screen effect, TV consoles", effectOptions(), Prefs.televisionEffect, "NES, Super NES, Genesis, Atari and the like") { Prefs.televisionEffect = it }
+                    PickRow("Picture with touch buttons", touchPictureOptions(), Prefs.touchPicture, "Only while the touch buttons show. Not for DS games.") { Prefs.touchPicture = it }
+                    SwitchRow("Smooth picture", "Softens the pixels instead of keeping them sharp. Not used with a screen effect.", Prefs.smoothPicture) { Prefs.smoothPicture = it }
+                }
+                Card("While playing") {
+                    SwitchRow("Show the time", "Small and faint, in the top corner.", Prefs.showClock) { Prefs.showClock = it }
+                    SwitchRow("Show the frame rate", "How many frames the game makes each second.", Prefs.showRate) { Prefs.showRate = it }
                 }
             }
-            LinkRow("Add a folder of games") { add.folder() }
-            LinkRow("Add game files") { add.files() }
-            if (Library.data.folders.isNotEmpty()) LinkRow("Look for new games", "Also done each time Kestrel Lab opens") { Library.rescan() }
-            LinkRow("System files", "Files from your own consoles, which some games need") { App.open(Page.SystemFiles) }
-        }
-        Card("Covers", "Only the game's name is sent, to the community's libretro-thumbnails collection on GitHub.") {
-            SwitchRow("Find box art online", "For games that have no cover yet.", Prefs.onlineCovers) { Prefs.onlineCovers = it }
-        }
-        Card("Playing") {
-            SwitchRow("Continue where you left off", "Play returns to the moment you stopped. “Start again” is on the game's page.", Prefs.resumeGames) { Prefs.resumeGames = it }
-            SwitchRow("Smooth picture", "Softens the pixels instead of keeping them sharp.", Prefs.smoothPicture) { Prefs.smoothPicture = it }
-            SwitchRow("Vibration", "A small tap for each touch button.", Prefs.vibration) { Prefs.vibration = it }
-            SliderRow("Touch buttons", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
-            SliderRow("Touch button size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }
-        }
-        Card("About", "Kestrel Lab is free, with no ads. It comes with no games: play the ones you own.") {
-            LinkRow("Licences and credits") { App.open(Page.Licences) }
-            LinkRow("Source code", "GPL-3.0") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE))) } }
-            Txt("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", 13f, weight = 600, colour = Wafer.copy(alpha = 0.6f),
-                modifier = Modifier.padding(vertical = 8.dp))
+            SettingsPart.Playing -> {
+                Card("Playing") {
+                    SwitchRow("Continue where you left off", "Play returns to the moment you stopped. “Start again” is on the game's page.", Prefs.resumeGames) { Prefs.resumeGames = it }
+                    SwitchRow("Rewind", "Keeps the last 30 seconds to 3 minutes of a game to go back to. Open it from the menu, or with both triggers on consoles that don't use them.", Prefs.rewind) { Prefs.rewind = it }
+                    PickRow("Game language", languageOptions(), Prefs.language, "For consoles that had a language setting: DS, Neo Geo Pocket, WonderSwan") { Prefs.language = it }
+                }
+                Card("Response", "Run-ahead plays a frame or two ahead out of sight to hide a game's own lag. It takes more power, works on the lighter consoles, " +
+                    "and steps back by itself when a game can't keep up. A shorter sound delay answers sooner; a longer one stops crackling.") {
+                    PickRow("Run-ahead", aheadOptions(), Prefs.runAhead) { Prefs.runAhead = it }
+                    PickRow("Sound delay", latencyOptions(), Prefs.latency) { Prefs.latency = it }
+                }
+            }
+            SettingsPart.Library -> {
+                Card("Games", "The games stay where they are. Kestrel Lab can only read the folders you choose, and never changes them.") {
+                    Library.data.folders.forEach { folder ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                            Txt(Library.folderName(folder), 15f, weight = 600, modifier = Modifier.weight(1f), lines = 2)
+                            Pill("Remove") { removing = folder }
+                        }
+                    }
+                    LinkRow("Add a folder of games") { add.folder() }
+                    LinkRow("Add game files") { add.files() }
+                    if (Library.data.folders.isNotEmpty()) LinkRow("Look for new games", "Also done each time Kestrel Lab opens") { Library.rescan() }
+                    LinkRow("System files", "Files from your own consoles, which some games need") { App.open(Page.SystemFiles) }
+                }
+                Card("Covers", "Only the game's name is sent: to the community's libretro-thumbnails collection on GitHub" + (if (Art.catalog) ", and to SteamGridDB when it has none." else ".")) {
+                    SwitchRow("Find box art online", "Covers for games without one, and wide art for Cinema.", Prefs.onlineCovers) { Prefs.onlineCovers = it }
+                    val all = Art.All
+                    LinkRow(if (all.running) "Stop looking for covers" else "Find all missing covers",
+                        if (all.running) "${all.done} of ${all.total}, ${all.found} found" else all.report ?: "Looks every game without one up now") { if (all.running) all.stop() else all.start() }
+                }
+                Card("Manuals") {
+                    LinkRow("Game manuals", if (Manuals.Batch.running) "Looking: ${Manuals.Batch.done} of ${Manuals.Batch.total}, ${Manuals.Batch.found} found"
+                        else "Your own, or found on ScreenScraper.fr") { App.open(Page.Manuals) }
+                }
+            }
+            SettingsPart.Controls -> {
+                Card("Controllers", "A controller needs no setting up: connect it and play.") {
+                    LinkRow("Controller buttons", "Give them other jobs, for a console or one game") { App.open(Page.Mapping()) }
+                    SwitchRow("Rumble", "Shakes the controller when the game does, or taps this device gently without one.", Prefs.rumble) { Prefs.rumble = it }
+                    if (Prefs.rumble) SliderRow("Rumble strength", "${(Prefs.rumbleStrength * 100).toInt()}%", Prefs.rumbleStrength, 0.1f..1f) { Prefs.rumbleStrength = it }
+                }
+                Card("Touch buttons") {
+                SliderRow("How clearly they show", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
+                SliderRow("Size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }
+                SwitchRow("Vibration", "A small tap for each button.", Prefs.vibration) { Prefs.vibration = it }
+                }
+            }
+            SettingsPart.Data -> {
+                Card("Saves") {
+                    LinkRow("Save backup", "Every save in one file, and back from one") { App.open(Page.SaveBackup) }
+                    LinkRow("Import saves", "From other emulators") { App.open(Page.SaveImport) }
+                }
+                Card("Your iPhone", "Both devices have to be on the same Wi-Fi. Nothing goes through the internet.") {
+                LinkRow("Share with iPhone", if (Share.on) "On: games and saves go both ways" else "Send games and saves between this device and Kestrel Lab on an iPhone") { App.open(Page.Wifi) }
+                }
+            }
+            SettingsPart.About -> Card("About", "Kestrel Lab is free, with no ads. It comes with no games: play the ones you own.") {
+                LinkRow("Licences and credits") { App.open(Page.Licences) }
+                LinkRow("Source code", "GPL-3.0") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE))) } }
+                Txt("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", 13f, weight = 600, colour = Wafer.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(vertical = 8.dp))
+            }
         }
     }
     removing?.let { folder ->
@@ -210,14 +282,12 @@ fun HomeDesign() {
                 Prefs.tiles = look.tiles
                 Prefs.deck = look.deck
                 if (matched) KestrelIcons.matching(look.palette)
-            }.height(42.dp).clip(RoundedCornerShape(21.dp)).background(look.palette.brand).padding(horizontal = 20.dp), Alignment.Center) { Txt("Apply", 15f, weight = 800) }
+            }.raised(21.dp, 10.dp, look.palette.brand, look.palette.u).height(42.dp).padding(horizontal = 20.dp), Alignment.Center) { Txt("Apply", 15f, weight = 800) }
         }
     }) {
         Row(Modifier.align(Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) {
             listOf(false to "Upright", true to "Sideways").forEach { (value, label) ->
-                Box(Modifier.tap(17.dp) { sideways = value }.height(34.dp).clip(RoundedCornerShape(17.dp))
-                    .then(if (sideways == value) Modifier.background(colours.brand) else Modifier.background(Color.White.copy(alpha = 0.12f)))
-                    .padding(horizontal = 18.dp), Alignment.Center) { Txt(label, 13f) }
+                Choice(label, sideways == value) { sideways = value }
             }
         }
         HomePreview(look, sideways, Modifier.align(Alignment.CenterHorizontally))
@@ -230,8 +300,11 @@ fun HomeDesign() {
                         val picked = palette == look.palette
                         val shape = RoundedCornerShape(11.dp)
                         Column(Modifier.weight(1f).tap(11.dp) { look = look.copy(palette = palette) }, Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally) {
-                            Box(Modifier.fillMaxWidth().height(36.dp).clip(shape).background(palette.brand)
-                                .border(if (picked) 2.5.dp else 1.dp, Color.White.copy(alpha = if (picked) 1f else 0.15f), shape))
+                            // The white outline is the swatch's own edge, so the two always fit.
+                            Box(Modifier.fillMaxWidth().height(38.dp).raised(11.dp, if (picked) 11.dp else 3.dp, palette.brand, palette.u)
+                                .then(if (picked) Modifier.border(2.5.dp, Color.White, shape) else Modifier), Alignment.Center) {
+                                if (picked) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), Color.White)
+                            }
                             Txt(palette.name, 12f, weight = if (picked) 800 else 600, colour = Color.White.copy(alpha = if (picked) 1f else 0.6f))
                         }
                     }
@@ -282,7 +355,7 @@ fun Licences() {
                 "The iPhone app it follows is based on Texel by hernan0078 (github.com/hernan0078/Texel), also GPL-3.0.\n\n" +
                 "The consoles are played by Mesen (NES) and Mesen-S (Super NES) by Sour, mGBA (Game Boy, Game Boy Color, Game Boy Advance) by Vicki Pfau, " +
                 "and ClownMDEmu (Genesis) by Clownacy; and by Stella (Atari 2600), a5200 (Atari 5200), ProSystem (Atari 7800), Handy (Atari Lynx), Virtual Jaguar (Atari Jaguar), Gearsystem (Master System, Game Gear, SG-1000), Gearcoleco (ColecoVision), Beetle PCE Fast (PC Engine), Beetle SuperGrafx (SuperGrafx), Beetle VB (Virtual Boy), Beetle NeoPop (Neo Geo Pocket), Beetle WonderSwan (WonderSwan), Geolith (Neo Geo), melonDS (Nintendo DS), PokeMini (Pokémon Mini), FreeIntv (Intellivision), vecx (Vectrex), gw-libretro (Game & Watch), O2EM (Odyssey² and Videopac), FreeChaF (Channel F), Potator (Supervision), SameDuck (Mega Duck), JollyCV (CreatiVision, My Vision), EmuSCV (Super Cassette Vision), VeMUlator (VMU), Uzem (Uzebox), fake-08 (PICO-8), TIC-80 (TIC-80), WASM-4 (WASM-4), LowRes NX (LowRes NX), Arduous (Arduboy), JAXE (CHIP-8), MicroW8 (MicroW8), GameTank (GameTank), PCSX-ReARMed (PlayStation), mupen64plus-next with GLideN64 (Nintendo 64), Beetle Saturn (Sega Saturn), Flycast (Dreamcast). The Vectrex system ROM comes with vecx, as its owners allow. Each is built from its published source at a fixed version. Box art comes from the " +
-                "libretro-thumbnails community. The text is set in Nunito.\n\nNone of them endorse this app. Console names belong to their owners.",
+                "libretro-thumbnails community. The screen effects are Greg Hogan's zfast LCD and CRT shaders and Timothy Lottes's public domain CRT shader, from the libretro shader collections, as adapted by Texel. The menu music is made by the app; the track Glass is Texel's. Manuals found online come from ScreenScraper.fr and its contributors. The text is set in Nunito.\n\nNone of them endorse this app. Console names belong to their owners.",
                 14f, weight = 500, modifier = Modifier.padding(vertical = 8.dp))
         }
         Card("Licence texts") {

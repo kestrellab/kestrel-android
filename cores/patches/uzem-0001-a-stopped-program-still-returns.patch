@@ -1,0 +1,18 @@
+diff --git a/uzem_libretro.cpp b/uzem_libretro.cpp
+index 0cc893d..7d2c591 100644
+--- a/uzem_libretro.cpp
++++ b/uzem_libretro.cpp
+@@ -323,9 +323,11 @@ void retro_run(void)
+ 	}
+    
+     
+-	while (uzebox.scanline_count == -999)
++	/* Kestrel Lab: a program that has stopped drawing must not keep us here for ever. A frame is under 480,000 cycles. */
++	int left = 600000;
++	while (uzebox.scanline_count == -999 && left-- > 0)
+ 		uzebox.exec();
+-	while (uzebox.scanline_count != -999)
++	while (uzebox.scanline_count != -999 && left-- > 0)
+ 		uzebox.exec();
+   
+    /*

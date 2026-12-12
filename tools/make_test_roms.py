@@ -207,7 +207,8 @@ def nds() -> bytes:
 def z80_tms(ports: bool = True) -> bytes:
     """Z80 code for the TMS9918 picture chip: the display on and the border colour, which an empty screen shows, blue."""
     code = bytes([0xF3])  # DI
-    for value in (0xC0, 0x81, 0x04, 0x87):  # register 1 = $C0, register 7 = 4 (blue)
+    # Registers 0 and 2 to 6 are zero, as a Master System's chip starts in its own mode; 1 = $C0, 7 = 4 (blue).
+    for value in (0x00, 0x80, 0x00, 0x82, 0x00, 0x83, 0x00, 0x84, 0x00, 0x85, 0x00, 0x86, 0xC0, 0x81, 0x04, 0x87):
         code += bytes([0x3E, value]) + (bytes([0xD3, 0xBF]) if ports else bytes([0x32, 0x02, 0xE0]))  # LD A,value; OUT ($BF),A or LD ($E002),A
     return code + bytes([0x18, 0xFE])  # JR to itself
 
@@ -472,24 +473,54 @@ def saturn_disc() -> bytes:
     return disc("SEGA SEGASATURN", {"0.BIN": bytes(2048)}, bytes(head))
 
 
+def superh(writes: list, order: str, tail: list) -> bytes:
+    """Saturn and Dreamcast code: stores each (address, value, bytes) and goes on with `tail`, which finds the last
+    address in r1 and the last value in r0."""
+    code, pool = [], []
+    for address, value, size in writes:
+        for register, word in ((1, address), (0, value)):
+            code.append((register, len(pool)))
+            pool.append(word)
+        code.append({1: 0x2100, 2: 0x2101, 4: 0x2102}[size])  # MOV.B/W/L R0,@R1
+    code += tail
+    start = (len(code) + 1) // 2 * 2  # in halfwords, on a whole word
+    out = bytearray()
+    for at, one in enumerate(code):
+        if isinstance(one, tuple):  # MOV.L @(d,PC),Rn counts from the next whole word
+            one = 0xD000 | one[0] << 8 | ((start + one[1] * 2) * 2 - (at * 2 & ~3) - 4) // 4
+        out += one.to_bytes(2, order)
+    return bytes(out.ljust(start * 2, b"\0")) + b"".join(word.to_bytes(4, order) for word in pool)
+
+
 def saturn_bios() -> bytes:
-    """Stands in for the console's startup program: SH-2 code that loops."""
+    """Stands in for the console's startup program: SH-2 code that makes the back screen blue. Expected middle pixel: blue."""
     rom = bytearray(0x80000)
     for at, value in ((0, 0x200), (4, 0x06002000), (8, 0x200), (12, 0x06002000)):
         rom[at:at + 4] = value.to_bytes(4, "big")
-    rom[0x200:0x204] = bytes([0xAF, 0xFE, 0x00, 0x09])  # BRA to itself; NOP
+    vdp2 = 0x25F80000
+    code = superh([(vdp2 + 0x20, 0, 2), (vdp2 + 0xAC, 0, 2), (vdp2 + 0xAE, 0, 2), (0x25E00000, 0x7C00, 2), (vdp2, 0x8000, 2)], "big",
+                  [0xAFFE, 0x0009])  # BRA to itself; NOP
+    rom[0x200:0x200 + len(code)] = code
     return bytes(rom)
 
 
 def dreamcast_disc() -> bytes:
-    """The high-density track: its header names a program, and the header's own startup code loops."""
+    """The high-density track: its header names a program, and the header's own startup code fills the picture with
+    blue, then keeps writing to it. Expected middle pixel: blue."""
     head = bytearray(0x8000)
     for at, words in ((0, b"SEGA SEGAKATANA "), (0x10, b"SEGA ENTERPRISES"), (0x20, b"0000 GD-ROM1/1  "), (0x30, b"JUE     "), (0x38, b"E000F10"),
                       (0x40, b"T00000    V1.000"), (0x50, b"20260101        "), (0x60, b"1ST_READ.BIN    "), (0x70, b"KESTREL         "),
                       (0x80, b"KESTREL TEST".ljust(128))):
         head[at:at + len(words)] = words
     loop = bytes([0xFE, 0xAF, 0x09, 0x00])
-    head[0x300:0x304] = loop
+    video = 0xA05F8000
+    # 640x480 in 16-bit colour from the start of video memory, its 153,600 pairs of pixels 75 * 2048 of them counted in r2.
+    code = superh([(video + 0xE8, 0x00160000, 4), (video + 0x50, 0, 4), (video + 0x54, 0, 4), (video + 0x5C, 319 | 479 << 10 | 1 << 20, 4),
+                   (video + 0x44, 0x00800005, 4), (0xA5000000, 0x001F001F, 4)], "little",
+                  [0xE24B, 0x4218, 0x4208, 0x4200,          # MOV #75,R2; SHLL8; SHLL2; SHLL
+                   0x2102, 0x7104, 0x4210, 0x8BFB,          # MOV.L R0,@R1; ADD #4,R1; DT R2; BF back
+                   0x71FC, 0x2102, 0xAFFD, 0x0009])         # ADD #-4,R1; MOV.L R0,@R1; BRA to the store; NOP
+    head[0x300:0x300 + len(code)] = code
     return disc("SEGA SEGAKATANA", {"1ST_READ.BIN": loop.ljust(2048, b"\0")}, bytes(head), base=45000)
 
 

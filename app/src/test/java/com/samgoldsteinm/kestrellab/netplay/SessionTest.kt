@@ -1,0 +1,496 @@
+package com.samgoldsteinm.kestrellab.netplay
+
+import java.nio.ByteBuffer
+import java.util.Random
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Whole rooms on this machine: real sockets, a lobby and a relay of our own, and a game that shows at once when it is out of step. */
+class SessionTest {
+    private val closing = mutableListOf<() -> Unit>()
+    private val random = Random(1)
+    private val later = ScheduledThreadPoolExecutor(2) { Thread(it).apply { isDaemon = true } }
+
+    @After fun close() { closing.asReversed().forEach { it() }; later.shutdownNow() }
+
+    private val game = GameDescription("Test", "gba", "ab", "crc:00000001:4", 4, "mgba_libretro")
+    private val options = mapOf("mgba_idle_optimization" to "Remove Known")
+
+    /**
+     * A console whose whole state depends on every button ever pressed. As real cores do, it keeps something outside its state
+     * (`hidden`) that the next frames depend on.
+     */
+    private inner class Device(val session: NetplaySession, seed: Int, val rate: Int = 240, val clock: Byte? = null) : NetplayGame {
+        private val buttons = Random(seed.toLong())
+        var memory = LongArray(4096) { it * 31L + seed }
+        private var hidden = seed.toLong()
+        @Volatile var frames = 0
+        @Volatile var loads = 0
+        @Volatile var doubles = 0
+        @Volatile var slow = 0L
+        @Volatile var broken = false
+        @Volatile var paused = false
+        @Volatile private var running = true
+        /** Each frame's game since the last load, by frame: what two devices compare. */
+        val history = CopyOnWriteArrayList<Long>()
+        @Volatile var error: Throwable? = null
+        @Volatile var longest = 0L
+
+        private val thread = thread(isDaemon = true) { try { loop() } catch (failed: Throwable) { error = failed } }
+
+        private fun loop() {
+            var due = System.nanoTime()
+            while (running) {
+                if (paused) { Thread.sleep(2); continue }
+                var again = true
+                var runs = 0
+                while (again && runs < 2) {
+                    val began = System.nanoTime()
+                    val answer = session.before(this)
+                    longest = maxOf(longest, System.nanoTime() - began)
+                    again = answer == 2
+                    if (answer == 0) { Thread.sleep(2); break }
+                    frame(session.pads())
+                    session.after()
+                    runs++
+                }
+                if (runs == 0) continue
+                if (runs == 2) doubles++
+                due += 1_000_000_000L / rate + slow
+                val wait = due - System.nanoTime()
+                if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt()) else due = System.nanoTime()
+            }
+        }
+
+        private fun frame(pads: Array<NetPad?>) {
+            var all = 17L
+            for (pad in pads) all = all * 1_000_003 + if (pad == null) 0 else pad.buttons * 65_537L + pad.lx * 257L + pad.ly * 17L + pad.rx * 3L + pad.ry
+            val at = frames and 4095
+            memory[at] = memory[at] * 6_364_136_223_846_793_005L + all + hidden
+            hidden = hidden * 31 + memory[(at * 7) and 4095]
+            frames++
+            history += memory[at]
+        }
+
+        override fun state(): ByteArray? = if (broken) null else ByteBuffer.allocate(4096 * 8 + 4 + if (clock == null) 0 else 1)
+            .apply { putInt(frames); memory.forEach(::putLong); clock?.let(::put) }.array()
+
+        override fun load(state: ByteArray): Boolean {
+            val buffer = ByteBuffer.wrap(state)
+            frames = buffer.getInt()
+            memory = LongArray(4096) { buffer.getLong() }
+            // A core's leftovers settle from what it loads.
+            hidden = memory[0]
+            history.clear()
+            loads++
+            return true
+        }
+
+        override fun runQuietly() = frame(arrayOfNulls(4))
+
+        override fun pad() = NetPad(buttons.nextInt(65536), buttons.nextInt(65536).toShort(), buttons.nextInt(65536).toShort(), buttons.nextInt(65536).toShort(), buttons.nextInt(65536).toShort())
+
+        /** Makes this game differ from the others', as a core that isn't exact would. */
+        fun drift() { memory[4095] = memory[4095] + 1 }
+
+        fun stop() { running = false; thread.join(5000) }
+    }
+
+    private fun device(session: NetplaySession, seed: Int, rate: Int = 240, clock: Byte? = null) = Device(session, seed, rate, clock).also { closing += it::stop }
+
+    private fun wait(what: String, seconds: Int = 30, done: () -> Boolean) {
+        val until = System.nanoTime() + seconds * 1_000_000_000L
+        while (!done()) {
+            if (System.nanoTime() > until) throw AssertionError("not in $seconds s: $what")
+            Thread.sleep(5)
+        }
+    }
+
+    private fun lobby(relay: TestRelay? = null) = (if (relay == null) TestLobby() else TestLobby(relay.servers)).also { closing += it::close }
+
+    private fun host(lobby: TestLobby, name: String = "Host", attach: Boolean = true) = NetplaySession.host(game, name, lobby.address).also {
+        closing += it::leave
+        if (attach) it.attach(options, 240.0)
+        // Whoever is first in a room is its host.
+        if (attach) wait("the room is open") { it.status.value.phase == NetplayPhase.WAITING }
+    }
+
+    private fun join(lobby: TestLobby, name: String) = NetplaySession.join(" abc234 ", name, lobby.address).also { closing += it::leave }
+
+    private fun found(session: NetplaySession) = wait("the host's game is known") { session.status.value.phase == NetplayPhase.FOUND }
+    private fun playing(vararg sessions: NetplaySession, players: Int = sessions.size) = wait("everyone plays: ${sessions.map { it.status.value }}") {
+        sessions.all { it.status.value.phase == NetplayPhase.PLAYING && it.status.value.players.size == players }
+    }
+
+    /** Lets `frames` more go by, then compares every frame that all have run since the last state. */
+    private fun inStep(vararg devices: Device, frames: Int = 700) {
+        val from = devices.map { it.history.size }
+        val loads = devices.map { it.loads }
+        wait("$frames frames: ${devices.map { it.session.status.value }}", 60) { devices.indices.all { devices[it].history.size >= from[it] + frames || devices[it].error != null } }
+        devices.forEach { device -> device.error?.let { throw AssertionError("a device failed", it) } }
+        assertEquals("a game was sent again", loads, devices.map { it.loads })
+        val histories = devices.map { it.history.toList() }
+        val common = histories.minOf { it.size }
+        assertTrue(common >= frames)
+        for (other in histories.drop(1)) assertEquals(histories[0].take(common), other.take(common))
+    }
+
+    private fun badNetwork(session: NetplaySession, lost: Double, late: Int, twice: Double = 0.05) {
+        session.socket.tamper = { _, send ->
+            val (gone, again, wait) = synchronized(random) { Triple(random.nextDouble() < lost, random.nextDouble() < twice, random.nextInt(late + 1)) }
+            if (!gone) runCatching { later.schedule(send, wait.toLong(), TimeUnit.MILLISECONDS) }
+            if (again) runCatching { later.schedule(send, wait + 15L, TimeUnit.MILLISECONDS) }
+        }
+    }
+
+    @Test fun twoPlayers() {
+        val lobby = lobby()
+        val host = host(lobby, attach = false)
+        val hostGame = device(host, 1)
+        wait("the room is open") { host.status.value.phase == NetplayPhase.WAITING }
+        assertEquals("ABC234", host.status.value.code)
+        assertTrue(host.status.value.open)
+        val alone = hostGame.frames
+        wait("the host plays alone meanwhile") { hostGame.frames > alone + 50 }
+
+        val friend = join(lobby, "Friend")
+        Thread.sleep(300)
+        assertEquals("a friend waits for the host's options", NetplayPhase.FINDING, friend.status.value.phase)
+        host.attach(options, 240.0)
+        found(friend)
+        assertEquals(game.copy(options = options), friend.status.value.game)
+        assertEquals(1, friend.status.value.slot)
+
+        friend.accept()
+        val friendGame = device(friend, 2)
+        playing(host, friend)
+        inStep(hostGame, friendGame)
+        assertEquals(mapOf(0 to "Host", 1 to "Friend"), host.status.value.players)
+        assertEquals(mapOf(0 to "Host", 1 to "Friend"), friend.status.value.players)
+        assertTrue(friend.status.value.delay in 2..8)
+        wait("the round trip is measured") { friend.status.value.roundTrip != null && host.status.value.roundTrip != null }
+        assertEquals("the first state is loaded twice", 2, friendGame.loads)
+
+        friend.leave()
+        wait("the host hears of it") { host.status.value.phase == NetplayPhase.WAITING }
+        assertEquals("Friend left", host.status.value.notice)
+        assertEquals(NetplayPhase.ENDED, friend.status.value.phase)
+        assertNull(friend.status.value.problem)
+        val (a, b) = hostGame.frames to friendGame.frames
+        wait("both play on alone") { hostGame.frames > a + 50 && friendGame.frames > b + 50 }
+    }
+
+    /** Kestrel Lab for Windows' own code as the other player (tools/netplay-windows), where the job has built it. */
+    private inner class Windows(lobby: TestLobby, vararg arguments: String) {
+        private val process = ProcessBuilder("dotnet", System.getenv("KESTREL_WINDOWS_PLAYER"), *arguments)
+            .apply { environment()["KESTREL_LOBBY"] = lobby.address }.redirectErrorStream(true).start()
+        val lines = CopyOnWriteArrayList<String>()
+
+        init {
+            closing += { process.destroyForcibly() }
+            thread(isDaemon = true) { runCatching { process.inputStream.bufferedReader().forEachLine(lines::add) } }
+        }
+
+        fun said(start: String) = lines.lastOrNull { it.startsWith(start) }
+        fun leave() { process.outputStream.run { write("leave\n".toByteArray()); flush() } }
+
+        /** 700 more frames, the same here and there. */
+        fun inStep(device: Device) {
+            fun count() = said("frame ")?.split(' ')?.get(1)?.toInt() ?: 0
+            val to = count() + 700
+            wait("700 frames: ${lines.takeLast(5)}") { count() >= to && device.history.size >= to }
+            val here = device.history.toList()
+            var compared = 0
+            for (line in lines.takeLastWhile { !it.startsWith("frame 100 ") }) {
+                val (_, number, value) = line.takeIf { it.startsWith("frame ") }?.split(' ') ?: continue
+                if (number.toInt() <= here.size) { assertEquals("frame $number", value.toLong(), here[number.toInt() - 1]); compared++ }
+            }
+            assertTrue(compared >= 5)
+            assertTrue(lines.none { "drifted" in it })
+        }
+    }
+
+    private fun windows(lobby: TestLobby, vararg arguments: String): Windows {
+        org.junit.Assume.assumeTrue("the Windows player isn't built here", System.getenv("KESTREL_WINDOWS_PLAYER") != null)
+        return Windows(lobby, *arguments)
+    }
+
+    @Test fun joiningWindows() {
+        val lobby = lobby()
+        val pc = windows(lobby, "host")
+        wait("the PC's room: ${pc.lines}") { pc.said("code ") != null }
+        val here = join(lobby, "Android")
+        found(here)
+        assertEquals(game.copy(options = options), here.status.value.game)
+        here.accept()
+        val device = device(here, 2)
+        playing(here, players = 2)
+        assertEquals(mapOf(0 to "Windows", 1 to "Android"), here.status.value.players)
+        pc.inStep(device)
+        pc.leave()
+        wait("the PC's goodbye arrives", 5) { here.status.value.phase == NetplayPhase.ENDED }
+        assertEquals("The host left", here.status.value.problem)
+    }
+
+    @Test fun hostingWindows() {
+        val lobby = lobby()
+        val here = host(lobby, "Android")
+        val device = device(here, 1)
+        val pc = windows(lobby, "join", "ABC234")
+        playing(here, players = 2)
+        assertEquals("game Test gba ab crc:00000001:4 4 mgba_libretro [mgba_idle_optimization, Remove Known]", pc.said("game "))
+        assertEquals(mapOf(0 to "Android", 1 to "Windows"), here.status.value.players)
+        pc.inStep(device)
+        // A third player, whose state the PC has to load too.
+        val friend = join(lobby, "Friend")
+        found(friend)
+        friend.accept()
+        val third = device(friend, 3)
+        playing(here, friend, players = 3)
+        inStep(device, third, frames = 300)
+        pc.inStep(device)
+        here.leave()
+        wait("the goodbye arrives at the PC", 5) { pc.said("ended ") != null }
+        assertEquals("ended Android left", pc.said("ended "))
+    }
+
+    /** The real lobby and its relay, once, only when a commit asks for it ([live]). */
+    @Test fun theRealLobby() {
+        org.junit.Assume.assumeTrue("only when asked", System.getenv("KESTREL_LIVE") == "true")
+        for (relayed in listOf(false, true)) {
+            val host = NetplaySession.host(game, "Test host").also { closing += it::leave }
+            if (relayed) host.socket.tamper = { relay, send -> if (relay) send() }
+            host.attach(options, 60.0)
+            wait("a room") { host.status.value.phase != NetplayPhase.OPENING }
+            assertEquals(NetplayPhase.WAITING, host.status.value.phase)
+            val hostGame = device(host, 1, 60)
+            val friend = NetplaySession.join(host.status.value.code!!, "Test friend").also { closing += it::leave }
+            if (relayed) friend.socket.tamper = { relay, send -> if (relay) send() }
+            found(friend)
+            friend.accept()
+            val friendGame = device(friend, 2, 60)
+            playing(host, friend)
+            assertEquals(relayed, host.status.value.relayed)
+            assertTrue("an internet address", host.socket.mapped?.isPublic == true)
+            inStep(hostGame, friendGame, frames = 400)
+            println("live, relayed $relayed: ${friend.status.value.roundTrip} ms, ${friend.status.value.delay} frames")
+            friend.leave()
+            host.leave()
+        }
+    }
+
+    @Test fun theHostLeaves() {
+        val lobby = lobby()
+        val host = host(lobby)
+        device(host, 1)
+        val friend = join(lobby, "Friend")
+        found(friend)
+        friend.accept()
+        device(friend, 2)
+        playing(host, friend)
+        host.leave()
+        wait("the friend hears of it", 5) { friend.status.value.phase == NetplayPhase.ENDED }
+        assertEquals("The host left", friend.status.value.problem)
+    }
+
+    @Test fun aBadNetwork() {
+        val lobby = lobby()
+        val host = host(lobby)
+        badNetwork(host, lost = 0.2, late = 60)
+        val hostGame = device(host, 1)
+        val friend = join(lobby, "Friend")
+        badNetwork(friend, lost = 0.2, late = 60)
+        found(friend)
+        friend.accept()
+        val friendGame = device(friend, 2)
+        playing(host, friend)
+        inStep(hostGame, friendGame)
+        assertTrue("nothing waits for the network: ${hostGame.longest / 1_000_000} ms", hostGame.longest < 500_000_000)
+    }
+
+    @Test fun fourPlayersComingAndGoing() {
+        val lobby = lobby()
+        val host = host(lobby)
+        badNetwork(host, lost = 0.05, late = 10)
+        val games = mutableListOf(device(host, 1))
+        for (number in 2..4) {
+            val friend = join(lobby, "Player $number")
+            found(friend)
+            friend.accept()
+            games += device(friend, number)
+            playing(*games.map { it.session }.toTypedArray())
+            inStep(*games.toTypedArray(), frames = 350)
+        }
+        assertEquals(setOf(0, 1, 2, 3), games[2].session.status.value.players.keys)
+        val fifth = join(lobby, "One too many")
+        wait("there is no room for a fifth") { fifth.status.value.phase == NetplayPhase.ENDED }
+        assertEquals("That room is full", fifth.status.value.problem)
+
+        games[2].session.leave()
+        val left = listOf(games[0], games[1], games[3])
+        playing(*left.map { it.session }.toTypedArray())
+        assertEquals(setOf(0, 1, 3), left[2].session.status.value.players.keys)
+        inStep(*left.toTypedArray(), frames = 350)
+
+        val back = join(lobby, "Back again")
+        found(back)
+        assertEquals("the free place", 2, back.status.value.slot)
+        back.accept()
+        val all = left + device(back, 9)
+        playing(*all.map { it.session }.toTypedArray())
+        inStep(*all.toTypedArray(), frames = 350)
+    }
+
+    @Test fun throughTheRelay() {
+        val relay = TestRelay().also { closing += it::close }
+        val lobby = lobby(relay)
+        val host = host(lobby)
+        // Two routers that let nothing direct through.
+        host.socket.tamper = { relayed, send -> if (relayed) send() }
+        val hostGame = device(host, 1)
+        val friend = join(lobby, "Friend")
+        friend.socket.tamper = { relayed, send -> if (relayed) send() }
+        found(friend)
+        friend.accept()
+        val friendGame = device(friend, 2)
+        playing(host, friend)
+        assertTrue(host.status.value.relayed && friend.status.value.relayed)
+        inStep(hostGame, friendGame)
+        assertTrue(relay.carried > 1000)
+        assertTrue("the internet address is offered", lobby.signals.any { signal -> signal["candidates"].toString().contains("198.51.100.7:") })
+
+        // The way clears: the game goes on, directly or not.
+        host.socket.tamper = null
+        friend.socket.tamper = null
+        inStep(hostGame, friendGame, frames = 300)
+        friend.leave()
+        host.leave()
+        wait("both relays are given back") { relay.given == 0 }
+    }
+
+    @Test fun aGameThatDrifts() {
+        val lobby = lobby()
+        val host = host(lobby)
+        val hostGame = device(host, 1)
+        val friend = join(lobby, "Friend")
+        found(friend)
+        friend.accept()
+        val friendGame = device(friend, 2)
+        playing(host, friend)
+        wait("a while in step") { friendGame.history.size > 100 }
+        val loads = friendGame.loads
+        // The host ignores a request within 3 seconds of the last.
+        Thread.sleep(3200)
+        friendGame.drift()
+        wait("the game is sent again") { friendGame.loads > loads }
+        playing(host, friend)
+        inStep(hostGame, friendGame)
+    }
+
+    /** A core with a counter that loading doesn't put back: every check differs, and sending the game again can't help. */
+    @Test fun aCounterInTheStates() {
+        val lobby = lobby()
+        val host = host(lobby)
+        val hostGame = device(host, 1, 60, clock = 1)
+        val friend = join(lobby, "Friend")
+        found(friend)
+        friend.accept()
+        val friendGame = device(friend, 2, 60, clock = 2)
+        playing(host, friend)
+        val loads = friendGame.loads
+        // Checks at 5, 10 and 15 seconds: sent again at the first only.
+        Thread.sleep(18_000)
+        playing(host, friend)
+        assertEquals(loads + 1, friendGame.loads)
+        inStep(hostGame, friendGame, frames = 100)
+    }
+
+    /** The same with a friend on Windows: whichever of the two waits, the game is sent again once only. */
+    @Test fun aCounterInTheStatesWithWindows() {
+        val lobby = lobby()
+        val here = host(lobby, "Android")
+        device(here, 1, 60, clock = 1)
+        val pc = windows(lobby, "join", "ABC234")
+        playing(here, players = 2)
+        Thread.sleep(18_000)
+        assertTrue("the PC saw that the games differ: ${pc.lines}", pc.lines.any { "drifted" in it })
+        assertEquals("sent at the start and once more", 2, pc.lines.count { it.startsWith("frame 100 ") })
+    }
+
+    @Test fun aSlowHostAndAFastFriend() {
+        val lobby = lobby()
+        val host = host(lobby)
+        val hostGame = device(host, 1)
+        val friend = join(lobby, "Friend")
+        found(friend)
+        friend.accept()
+        val friendGame = device(friend, 2)
+        playing(host, friend)
+        // The friend stops for a moment, then has frames to make up.
+        friendGame.paused = true
+        Thread.sleep(400)
+        friendGame.paused = false
+        inStep(hostGame, friendGame, frames = 300)
+        hostGame.slow = 4_000_000
+        inStep(hostGame, friendGame, frames = 300)
+    }
+
+    @Test fun declining() {
+        val lobby = lobby()
+        val host = host(lobby)
+        device(host, 1)
+        val friend = join(lobby, "Friend")
+        found(friend)
+        friend.decline("they don't have the game", "Add your own copy to play")
+        assertEquals("Add your own copy to play", friend.status.value.problem)
+        wait("the host hears why") { host.status.value.notice == "Friend can't join: they don't have the game" }
+        wait("and the place is free again") { host.status.value.open && host.status.value.phase == NetplayPhase.WAITING }
+    }
+
+    @Test fun leavingBeforeAnswering() {
+        val lobby = lobby()
+        val host = host(lobby)
+        device(host, 1)
+        for (turn in 1..5) {
+            val friend = join(lobby, "Friend $turn")
+            found(friend)
+            assertEquals("no place is lost", 1, friend.status.value.slot)
+            friend.leave()
+            wait("the place is free again") { host.status.value.notice == "Friend $turn left" }
+        }
+    }
+
+    @Test fun noOneThere() {
+        val lobby = lobby()
+        val friend = join(lobby, "Friend")
+        wait("an empty room ends at once", 5) { friend.status.value.phase == NetplayPhase.ENDED }
+        assertEquals("No one is in that room. Check the code with your friend.", friend.status.value.problem)
+        val wrong = NetplaySession.join("nope", "Friend", lobby.address)
+        wait("a code that can't be one", 5) { wrong.status.value.phase == NetplayPhase.ENDED }
+        val dead = NetplaySession.host(game, "Host", "http://127.0.0.1:1")
+        wait("no lobby", 15) { dead.status.value.phase == NetplayPhase.ENDED }
+        assertNotEquals(null, dead.status.value.problem)
+    }
+
+    @Test fun aGameWithoutStates() {
+        val lobby = lobby()
+        val host = host(lobby)
+        val hostGame = device(host, 1).also { it.broken = true }
+        val friend = join(lobby, "Friend")
+        found(friend)
+        friend.accept()
+        device(friend, 2)
+        wait("the friend is let go", 15) { friend.status.value.phase == NetplayPhase.ENDED }
+        val frames = hostGame.frames
+        wait("the host plays on") { hostGame.frames > frames + 50 }
+        assertEquals(NetplayPhase.WAITING, host.status.value.phase)
+    }
+}

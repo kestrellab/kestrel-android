@@ -1,5 +1,7 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -105,7 +107,8 @@ fun RenameDialog(game: Game, close: () -> Unit) {
 
 @Composable
 fun RemoveDialog(game: Game, close: () -> Unit) = Ask("Remove ${game.title}?",
-    "It leaves the library. The game file, its saves and its save states are kept, and adding the game again brings everything back.",
+    if (game.isCopy) "It leaves the library. Its saves and save states are kept, and your iPhone's copy isn't touched. To free its space too, use Clear the waiting files under Share with iPhone."
+    else "It leaves the library. The game file, its saves and its save states are kept, and adding the game again brings everything back.",
     "Remove", close) {
     App.pages.removeAll { it == Page.GameDetails(game.id) }
     Library.remove(game.id)
@@ -115,5 +118,6 @@ fun RemoveDialog(game: Game, close: () -> Unit) = Ask("Remove ${game.title}?",
 fun Ask(title: String, text: String, yes: String, close: () -> Unit, action: () -> Unit) {
     AlertDialog(close, { TextButton({ close(); action() }) { Txt(yes, 15f, colour = colours.rose) } },
         dismissButton = { TextButton(close) { Txt("Cancel", 15f) } },
-        title = { Txt(title, 20f, weight = 800) }, text = { Txt(text, 15f, weight = 500, colour = Wafer.copy(alpha = 0.8f)) })
+        title = { Txt(title, 20f, weight = 800) }, // A long one scrolls where the screen is short.
+        text = { Txt(text, 15f, weight = 500, colour = Wafer.copy(alpha = 0.8f), modifier = Modifier.verticalScroll(rememberScrollState())) })
 }

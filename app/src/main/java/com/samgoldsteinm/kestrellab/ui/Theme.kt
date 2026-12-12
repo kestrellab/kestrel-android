@@ -1,5 +1,11 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.State
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.interaction.PressInteraction
+import android.os.SystemClock
 import android.graphics.BlurMaskFilter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -10,7 +16,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -35,6 +40,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -58,6 +65,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.Shapes
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.R
 
@@ -124,16 +139,20 @@ fun KestrelTheme(look: Look = Look(Prefs.palette, Prefs.tiles, Prefs.deck), cont
     MaterialTheme(darkColorScheme(primary = p.v, onPrimary = p.graphite, secondary = p.u, background = p.graphite, surface = p.substrate,
         surfaceContainer = p.substrate, surfaceContainerHigh = lerp(p.substrate, Color.White, 0.04f),
         surfaceContainerHighest = lerp(p.substrate, Color.White, 0.1f), onSurface = Wafer, onSurfaceVariant = Wafer.copy(alpha = 0.7f),
-        onBackground = Wafer, error = p.rose)) {
+        onBackground = Wafer, error = p.rose), shapes = Shapes(extraSmall = RoundedCornerShape(16.dp))) {
         CompositionLocalProvider(LocalLook provides look, content = content)
     }
 }
 
+/** Under a title that stands on art. */
+private val textShadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 3f), 12f)
+
 @Composable
 fun Txt(text: String, size: Float, modifier: Modifier = Modifier, weight: Int = 700, colour: Color = Color.White, lines: Int = Int.MAX_VALUE,
-        spacing: Float = 0f, align: TextAlign? = null, reserve: Boolean = false) {
+        spacing: Float = 0f, align: TextAlign? = null, reserve: Boolean = false, shadow: Boolean = false) {
     Text(text, modifier, style = TextStyle(colour, size.sp, FontWeight(weight), fontFamily = Rounded, letterSpacing = spacing.sp,
-        lineHeight = 1.2.em, fontFeatureSettings = "tnum"), maxLines = lines, minLines = if (reserve) lines else 1,
+        lineHeight = 1.2.em, fontFeatureSettings = "tnum",
+        shadow = if (shadow) textShadow else null), maxLines = lines, minLines = if (reserve) lines else 1,
         overflow = TextOverflow.Ellipsis, textAlign = align)
 }
 
@@ -145,28 +164,96 @@ fun Aurora(modifier: Modifier = Modifier) {
     }
 }
 
-/** A soft shadow or glow from a plain rounded shape: cheap to draw, unlike one worked out from a picture. */
-fun Modifier.glow(colour: Color, radius: Dp, blur: Dp, y: Dp = 0.dp) = if (colour.alpha == 0f) this else drawWithCache {
-    val paint = android.graphics.Paint().apply {
-        isAntiAlias = true
-        color = colour.toArgb()
-        maskFilter = BlurMaskFilter(blur.toPx().coerceAtLeast(0.1f), BlurMaskFilter.Blur.NORMAL)
+/**
+ * A soft shadow or glow from a plain rounded shape: cheap to draw, unlike one worked out from a picture. `hollow`
+ * leaves out the shape itself, for glass, which would otherwise show its own shadow through it. `picture` lends the
+ * glow its colours instead of `colour`.
+ */
+fun Modifier.glow(colour: Color, radius: Dp, blur: Dp, y: Dp = 0.dp, hollow: Boolean = false, picture: ImageBitmap? = null,
+                  strength: () -> Float = { 1f }) =
+    if (colour.alpha == 0f) this else drawWithCache {
+        val down = y.toPx()
+        val paint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = colour.toArgb()
+            if (picture != null) {
+                isFilterBitmap = true
+                shader = android.graphics.BitmapShader(picture.asAndroidBitmap(), android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP).apply {
+                    setLocalMatrix(android.graphics.Matrix().apply {
+                        setScale(size.width / picture.width, size.height / picture.height)
+                        postTranslate(0f, down)
+                    })
+                }
+            }
+            maskFilter = BlurMaskFilter(blur.toPx().coerceAtLeast(0.1f), BlurMaskFilter.Blur.NORMAL)
+        }
+        val r = radius.toPx()
+        val inside = if (hollow) android.graphics.Path().apply { addRoundRect(0f, 0f, size.width, size.height, r, r, android.graphics.Path.Direction.CW) } else null
+        val full = paint.alpha
+        onDrawBehind {
+            paint.alpha = (full * strength().coerceIn(0f, 1f)).toInt()
+            drawIntoCanvas {
+                val canvas = it.nativeCanvas
+                val saved = canvas.save()
+                if (inside != null) canvas.clipOutPath(inside)
+                canvas.drawRoundRect(0f, down, size.width, size.height + down, r, r, paint)
+                canvas.restoreToCount(saved)
+            }
+        }
     }
-    val r = radius.toPx()
-    val down = y.toPx()
-    onDrawBehind {
-        drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, down, size.width, size.height + down, r, r, paint) }
+
+/** Light on an edge: bright where it comes from, at the top left, and caught again at the bottom right. */
+private val rim = Brush.linearGradient(0f to Color.White.copy(alpha = 0.60f), 0.32f to Color.White.copy(alpha = 0.18f),
+    0.68f to Color.White.copy(alpha = 0.10f), 1f to Color.White.copy(alpha = 0.34f))
+
+/**
+ * What lies behind the home screen's glass, softened: the colours of the games in the deck. Over sharp art the glass
+ * shows these in its place, which looks like a blur and costs one small picture.
+ */
+class Frost(private val pictures: List<ImageBitmap?>, private val position: () -> Float) {
+    var size = Size.Zero
+    fun DrawScope.draw(at: Offset) {
+        if (this@Frost.size.minDimension <= 0f) return
+        val now = position().coerceIn(0f, (pictures.size - 1f).coerceAtLeast(0f))
+        val lower = now.toInt()
+        for ((index, alpha) in listOf(lower to 1f, lower + 1 to now - lower)) {
+            val picture = pictures.getOrNull(index) ?: continue
+            if (alpha > 0.01f) drawImage(picture, dstOffset = IntOffset(-at.x.toInt(), -at.y.toInt()),
+                dstSize = IntSize(this@Frost.size.width.toInt(), this@Frost.size.height.toInt()), alpha = alpha, filterQuality = FilterQuality.Low)
+        }
     }
 }
 
-/** The app's glass: a light tint with a lit top edge. What is behind it is already softly blurred. */
+val LocalFrost = compositionLocalOf<Frost?> { null }
+
+/**
+ * The app's glass: it stands a little off the page, is lit from above, and its edge catches the light. `lit` adds a soft
+ * glow of the theme's colour all the way round.
+ */
 @Composable
-fun Modifier.glass(radius: Dp, dark: Float = 0f): Modifier {
+fun Modifier.glass(radius: Dp, dark: Float = 0f, lifted: Boolean = true, lit: Boolean = false): Modifier {
     val shape = RoundedCornerShape(radius)
-    return clip(shape)
-        .background(Color.Black.copy(alpha = dark))
-        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.08f))))
-        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f))), shape)
+    val frost = LocalFrost.current
+    val at = remember { mutableStateOf(Offset.Zero) }
+    return (if (lifted) glow(Color.Black.copy(alpha = 0.42f), radius, 8.dp, 4.dp, hollow = true) else this)
+        .then(if (lit) Modifier.glow(colours.v.copy(alpha = 0.42f), radius, 11.dp, hollow = true) else Modifier)
+        .then(if (frost != null) Modifier.onGloballyPositioned { at.value = it.positionInRoot() } else Modifier)
+        .clip(shape)
+        .drawBehind {
+            if (frost != null) with(frost) { draw(at.value) }
+            drawRect(Color.Black, alpha = if (frost != null) (dark + 0.1f).coerceAtMost(1f) else dark)
+            drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.20f), 0.5f to Color.White.copy(alpha = 0.09f), 1f to Color.White.copy(alpha = 0.06f)))
+        }
+        .border(1.dp, rim, shape)
+}
+
+/** A button in the theme's colours: raised, with a lit upper edge and its own glow under it. */
+@Composable
+fun Modifier.raised(radius: Dp, glow: Dp = 12.dp, brush: Brush = colours.brand, light: Color = colours.u): Modifier {
+    val shape = RoundedCornerShape(radius)
+    return glow(light.copy(alpha = 0.6f), radius, glow, 4.dp).clip(shape).background(brush)
+        .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.26f), 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.10f)))
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.20f))), shape)
 }
 
 /** The gradient ring and glow around what a controller is on, or around the game in the spotlight. */
@@ -186,6 +273,48 @@ fun Modifier.ring(on: Boolean, radius: Dp, width: Dp = 4.dp): Modifier {
 }
 
 /**
+ * The game chosen on the shelf: it springs up larger and its ring and glow come up with it, then it settles back when
+ * another is chosen. Only its layer and its drawing change.
+ */
+@Composable
+fun Modifier.chosen(on: Boolean, radius: Dp): Modifier {
+    val up = animateFloatAsState(if (on) 1f else 0f, spring(0.6f, 480f), label = "chosen")
+    val grown = graphicsLayer {
+        scaleX = 1 + 0.06f * up.value
+        scaleY = scaleX
+    }
+    val shows by remember { derivedStateOf { up.value > 0.01f } }
+    if (!on && !shows) return grown
+    val brand = colours.brand
+    return grown.glow(colours.u.copy(alpha = 0.65f), radius, 22.dp, 8.dp) { up.value }.drawWithCache {
+        val line = 3.dp.toPx()
+        val corner = CornerRadius((radius.toPx() - line / 2).coerceAtLeast(0f))
+        onDrawWithContent {
+            drawContent()
+            drawRoundRect(brand, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), corner,
+                alpha = up.value.coerceIn(0f, 1f), style = Stroke(line))
+        }
+    }
+}
+
+/** Whether a finger is on it. A quick tap counts for long enough to be seen: it would be over before anything moved. */
+@Composable
+private fun MutableInteractionSource.held(): State<Boolean> {
+    val held = remember { mutableStateOf(false) }
+    LaunchedEffect(this) {
+        var since = 0L
+        interactions.collect {
+            when (it) {
+                is PressInteraction.Press -> { since = SystemClock.uptimeMillis(); held.value = true }
+                is PressInteraction.Release -> { delay(since + 90 - SystemClock.uptimeMillis()); held.value = false }
+                is PressInteraction.Cancel -> held.value = false
+            }
+        }
+    }
+    return held
+}
+
+/**
  * Anything that can be pressed: it gives a little under the finger, and lifts with a ring when a controller is on it.
  * `reachable` is off for buttons a controller reaches another way.
  */
@@ -194,7 +323,7 @@ fun Modifier.ring(on: Boolean, radius: Dp, width: Dp = 4.dp): Modifier {
 fun Modifier.tap(radius: Dp = 12.dp, lift: Float = 1.06f, reachable: Boolean = true, enabled: Boolean = true, onLong: (() -> Unit)? = null,
                  action: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
+    val pressed by source.held()
     val focused by source.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (pressed) 0.95f else if (focused) lift else 1f, spring(0.72f, 500f), label = "press")
     val base = graphicsLayer { scaleX = scale; scaleY = scale }.ring(focused, radius, 3.dp)
@@ -205,9 +334,15 @@ fun Modifier.tap(radius: Dp = 12.dp, lift: Float = 1.06f, reachable: Boolean = t
 @Composable
 fun GlassButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, size: Dp = 42.dp, reachable: Boolean = true,
                 tint: Color = Color.White, action: () -> Unit) {
-    Box(modifier.size(size).tap(size / 2, reachable = reachable, action = action).glass(size / 2), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).tap(size / 2, reachable = reachable, action = action).glass(size / 2, 0.22f), contentAlignment = Alignment.Center) {
         Icon(icon, label, Modifier.size(size * 0.5f), tint)
     }
 }
+
+/**
+ * A layer for something that fades and has a glow or a shadow round it. Faded as one picture, all that reaches past its
+ * edges would be cut off square until it is wholly there.
+ */
+fun Modifier.fading(block: GraphicsLayerScope.() -> Unit) = graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; block() }
 
 fun Modifier.wash(brush: Brush) = drawBehind { drawRect(brush) }

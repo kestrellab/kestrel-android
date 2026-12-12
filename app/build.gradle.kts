@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -19,6 +21,11 @@ android {
         targetSdk = 36
         versionCode = (System.getenv("KESTREL_BUILD") ?: "1").toInt()
         versionName = "0.1.0"
+        // SteamGridDB's login for wide art, from CI's secrets. Without it covers are enlarged instead.
+        buildConfigField("String", "STEAMGRIDDB_KEY", "\"${System.getenv("STEAMGRIDDB_KEY").orEmpty().filter { it.isLetterOrDigit() }}\"")
+        // ScreenScraper's login for this program, for finding manuals. In base64, because a password may hold any sign.
+        for ((field, secret) in listOf("SCREENSCRAPER_ID" to "SCREENSCRAPER_DEV_ID", "SCREENSCRAPER_PASSWORD" to "SCREENSCRAPER_DEV_PASSWORD"))
+            buildConfigField("String", field, "\"${Base64.getEncoder().encodeToString(System.getenv(secret).orEmpty().toByteArray())}\"")
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
@@ -70,4 +77,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    testImplementation("junit:junit:4.13.2")
 }

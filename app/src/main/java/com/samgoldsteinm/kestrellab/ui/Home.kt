@@ -1,7 +1,31 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import kotlinx.coroutines.flow.drop
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.composed
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.ScrollState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
@@ -42,6 +66,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -52,7 +78,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -61,7 +86,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -72,6 +96,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -87,9 +112,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
@@ -138,7 +165,14 @@ class HomeState {
     /** The game in front. */
     var front by mutableStateOf<String?>(null)
     val position = Animatable(0f)
+    /** The games the row last had, to keep its place when they change. */
+    var row = emptyList<String>()
     val shelf = LazyGridState()
+
+    companion object {
+        /** The one on screen, for the self-test. */
+        var open: HomeState? = null
+    }
 
     fun choose(next: GameSystem?) {
         system = next
@@ -160,7 +194,7 @@ fun facts(game: Game): String {
     val parts = mutableListOf(game.lastPlayedAt?.let {
         ago(it).replaceFirstChar(Char::uppercase)
     } ?: "Not played yet")
-    val hours = game.playSeconds / 3600
+    val hours = game.totalSeconds / 3600
     if (hours >= 1) parts += "$hours h"
     return parts.joinToString("  ·  ")
 }
@@ -187,7 +221,11 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
         val compact = maxHeight < 480.dp
         val height = maxHeight
         val cinema = wide && look.deck == DeckStyle.Cinema
-        Backdrop(picks, { state.position.value }, cinema)
+        Backdrop(picks, { state.position.value }, cinema, wide)
+        // Over Cinema's sharp art, glass shows the art softened. Elsewhere the background is soft already.
+        val fields = picks.map { Art.field(it, wide = cinema) }
+        val frost = if (cinema && live) remember(fields) { Frost(fields) { state.position.value } } else null
+        frost?.size = androidx.compose.ui.geometry.Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
 
         if (Library.loaded && Library.games.isEmpty()) {
             Column(Modifier.fillMaxSize()) {
@@ -203,13 +241,31 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
             state.front = game.id
         }
 
+        // A light tick as another game comes to the front, where the device can give one.
+        val view = LocalView.current
+        if (live) LaunchedEffect(Unit) {
+            snapshotFlow { state.position.value.roundToInt() }.drop(1).collect { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+        }
+
         // The deck follows the game in front, wherever it was chosen.
         LaunchedEffect(state.front, picks.map { it.id }) {
             val index = picks.indexOfFirst { it.id == state.front }.coerceAtLeast(0)
-            if (index != state.position.targetValue.roundToInt()) {
-                if (abs(index - state.position.value) > 3) state.position.snapTo(max(0f, index - 1f))
-                state.position.settle(index)
+            val ids = picks.map { it.id }
+            if (ids != state.row) {
+                // Another row: from the game that was in the middle, if it is still there.
+                val kept = ids.indexOf(state.row.getOrNull(state.position.value.roundToInt()))
+                state.row = ids
+                state.position.snapTo((if (kept >= 0) kept else index).toFloat())
             }
+            if (index != state.position.targetValue.roundToInt()) state.position.settle(index)
+        }
+        // The game whose details the row shows: the one in the middle, but not each one that flies past.
+        val middle by produceState(state.position.value.roundToInt(), state.position) {
+            snapshotFlow {
+                // The place is read first, every time: a look that reads nothing but the speed is never asked to look again.
+                val at = state.position.value.roundToInt()
+                if (!state.position.isRunning || abs(state.position.velocity) < 5f) at else null
+            }.collect { if (it != null) value = it }
         }
         if (!live) LaunchedEffect(picks.size, look.deck) {
             while (picks.size > 1) {
@@ -218,12 +274,13 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
             }
         }
 
-        if (wide) {
+        val behind = rememberGraphicsLayer()
+        if (wide) CompositionLocalProvider(LocalFrost provides frost) {
             Column(Modifier.fillMaxSize()) {
                 TopBar(state, compact, live)
                 val scale = (height / 600.dp).coerceIn(1f, 1.5f)
-                val deckHeight = (if (cinema) 250.dp else 236.dp) * scale
-                Shelf(state, games, picks, wide = true, live, ::select) {
+                val deckHeight = (if (cinema) 250.dp + 24.dp * roomy(scale) else 236.dp) * scale
+                Box(Modifier.weight(1f).then(if (live) Modifier.dissolving(state.shelf) else Modifier)) { Shelf(state, games, picks, wide = true, live, ::select) {
                     if (!compact) item(span = { GridItemSpan(maxLineSpan) }, key = "dock") { Dock(state, false, Modifier.bleed(20.dp)) }
                     item(span = { GridItemSpan(maxLineSpan) }, key = "deck") {
                         Column(Modifier.bleed(20.dp).padding(bottom = 6.dp)) {
@@ -231,28 +288,27 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
                             Spacer(Modifier.height(6.dp))
                             PadRow(picks, state, ::select, live, Modifier.fillMaxWidth().height(deckHeight)) {
                                 Deck(look.deck, picks, { state.position.value.coerceIn(0f, max(0f, picks.size - 1f)) },
-                                    picks.indexOfFirst { it.id == state.front }.coerceAtLeast(0), scale,
+                                    middle.coerceIn(0, max(0, picks.size - 1)), scale,
                                     Modifier.fillMaxSize().swipeGames(state.position, picks.size, scope) { state.front = picks[it].id },
-                                    info = { game, size, front -> Details(game, size, look.deck == DeckStyle.Spotlight, front) },
+                                    info = { game, size, front -> Details(game, size, look.deck == DeckStyle.Spotlight, front, if (cinema) 1f + 0.2f * roomy(scale) else 1f) },
                                     open = { App.open(Page.GameDetails(it.id)) }, select = { state.front = picks[it].id })
                             }
                         }
                     }
-                }
+                } }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 TopBar(state, false, live)
-                SearchField(state, Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth())
                 RowHeading(state, picks, wide = false, ::select)
                 PadRow(picks, state, ::select, live, Modifier.fillMaxWidth()) { Stage(picks, state) }
                 Dock(state, false)
-                Box(Modifier.weight(1f).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-                    drawContent()
-                    // The covers dissolve into the spotlight above instead of being cut off at a hard edge.
-                    drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.04f to Color.Black), blendMode = BlendMode.DstIn)
-                }) { Shelf(state, games, picks, wide = false, live, ::select) {} }
+                Box(Modifier.weight(1f).seenThrough(behind).dissolving(state.shelf)) { Shelf(state, games, picks, wide = false, live, ::select) {} }
             }
+            // Search floats over the games, where a thumb reaches it, and above the keyboard while it is open.
+            SearchField(state, Modifier.align(Alignment.BottomCenter)
+                .then(if (live) Modifier.windowInsetsPadding(barInsets().union(WindowInsets.ime).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)) else Modifier)
+                .padding(horizontal = 24.dp, vertical = 8.dp).widthIn(max = 520.dp).fillMaxWidth(), behind = behind)
         }
     }
     if (live) {
@@ -272,6 +328,53 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
     }
 }
 
+/** Where the content under the floating glass begins. There is one home screen at a time. */
+private val behindAt = mutableStateOf(Offset.Zero)
+
+/**
+ * What scrolls up under the top melts away there instead of being cut off at a hard edge. The fade grows with the first
+ * bit of scrolling, so nothing is faded while the page is at its top, and only then is the page drawn apart.
+ */
+private fun Modifier.dissolving(grid: LazyGridState): Modifier {
+    fun up(most: Float) = if (grid.firstVisibleItemIndex > 0) most else grid.firstVisibleItemScrollOffset.toFloat().coerceAtMost(most)
+    return graphicsLayer { compositingStrategy = if (up(1f) > 0) CompositingStrategy.Offscreen else CompositingStrategy.Auto }.drawWithContent {
+        drawContent()
+        val fade = up(size.height * 0.06f)
+        if (fade >= 1) drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, fade), blendMode = BlendMode.DstIn)
+    }
+}
+
+/** Keeps a drawing of this content, for glass floating over it. */
+private fun Modifier.seenThrough(layer: GraphicsLayer) = onGloballyPositioned { behindAt.value = it.positionInRoot() }.drawWithContent {
+    layer.record { this@drawWithContent.drawContent() }
+    drawLayer(layer)
+}
+
+/** Glass over content that moves under it: the content, blurred, then the glass. Before Android 12 it is only darker. */
+@Composable
+private fun Modifier.floating(behind: GraphicsLayer, radius: Dp): Modifier {
+    val soft = rememberGraphicsLayer()
+    val blurs = android.os.Build.VERSION.SDK_INT >= 31
+    val solid = colours.graphite
+    val ground = solid.copy(alpha = if (blurs) 0.35f else 0.9f)
+    val top = remember { mutableStateOf(Offset.Zero) }
+    val shape = RoundedCornerShape(radius)
+    return glow(Color.Black.copy(alpha = 0.45f), radius, 14.dp, 6.dp, hollow = true)
+        .onGloballyPositioned { top.value = it.positionInRoot() }
+        .clip(shape)
+        .drawBehind {
+            if (blurs) {
+                // The real content lies under this, sharp: it is covered first, or its letters show between the blurred ones.
+                drawRect(solid)
+                val from = behindAt.value
+                soft.renderEffect = BlurEffect(14.dp.toPx(), 14.dp.toPx(), TileMode.Clamp)
+                soft.record { translate(from.x - top.value.x, from.y - top.value.y) { drawLayer(behind) } }
+                drawLayer(soft)
+            }
+            drawRect(ground)
+        }
+}
+
 /** Lets one item of a padded grid reach the screen's edges. */
 private fun Modifier.bleed(by: Dp) = layout { measurable, space ->
     val extra = by.roundToPx()
@@ -281,36 +384,86 @@ private fun Modifier.bleed(by: Dp) = layout { measurable, space ->
 
 // ---- Behind everything -----------------------------------------------------------------------------------------------
 
+/** What the backdrop last drew: each picture and its share. */
+private class Washes { var parts: List<Pair<ImageBitmap, Float>> = emptyList() }
+
+/**
+ * How opaque to draw pictures over each other, in order, so that each ends up with its share of `total`. Drawn with the
+ * shares themselves, the lower ones would show through the upper ones, and vanish at once when they are left out.
+ */
+fun layered(shares: List<Float>, total: Float): List<Float> {
+    var above = 0f
+    return shares.asReversed().map { share ->
+        val alpha = (total * share / (1 - total * above)).coerceIn(0f, 1f)
+        above += share
+        alpha
+    }.asReversed()
+}
+
 /**
  * The colours of the game in front, blending into the next one's as the deck moves. Only this redraws while it does.
  * In Cinema the game's own art fills the whole background, sharp at the top.
  */
 @Composable
-fun Backdrop(games: List<Game>, position: () -> Float, cinema: Boolean) {
+fun Backdrop(games: List<Game>, position: () -> Float, cinema: Boolean, wide: Boolean) {
     val p = colours
-    val fields = games.map { Art.field(it) }
+    val fields = games.map { Art.field(it, wide = cinema) }
     val near by remember(games) { derivedStateOf { position().roundToInt() } }
-    val heroes = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1) Art.cover(game, 2000) else null } else emptyList()
+    val patterns = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1 && !Art.file(game.id).exists()) Art.pattern(game) else null } else emptyList()
+    // The cover as it is shows at once; the picture made or found for a whole screen fades in over it when it is ready.
+    val covers = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1) Art.cover(game, 900) else null } else emptyList()
+    val heroes = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1) key(game.id) { Art.hero(game) } else null } else emptyList()
+    val ready = heroes.mapIndexed { i, hero -> key(games[i].id) { animateFloatAsState(if (hero != null) 1f else 0f, tween(300), label = "hero") } }
+    val coverReady = covers.mapIndexed { i, cover -> key(games[i].id) { animateFloatAsState(if (cover != null) 1f else 0f, tween(200), label = "cover") } }
+    // Another row of games, such as another console's: its colours fade in over those that were there.
+    val last = remember { Washes() }
+    val row = games.map { it.id }
+    val before = remember(row, cinema) { last.parts }
+    val fade = remember(row, cinema) { Animatable(if (before.isEmpty()) 1f else 0f) }
+    val coloured = fields.getOrNull(near) != null
+    LaunchedEffect(fade, coloured) { if (coloured) fade.animateTo(1f, tween(380)) }
     Canvas(Modifier.fillMaxSize()) {
         drawRect(p.graphite)
         val at = position().coerceIn(0f, max(0f, games.size - 1f))
         val lower = floor(at).toInt()
         val blend = at - lower
-        fun wash(index: Int, alpha: Float) {
-            fields.getOrNull(index)?.let { drawPicture(it, fill = true, alpha = alpha, quality = FilterQuality.Medium) }
-        }
-        wash(lower, 0.6f)
-        if (blend > 0.001f) wash(lower + 1, 0.6f * blend)
+        val parts = ArrayList<Pair<ImageBitmap, Float>>(4)
+        val shown = fade.value
+        if (shown < 1f) before.forEach { (picture, share) -> if (share * (1 - shown) > 0.004f) parts += picture to share * (1 - shown) }
+        fields.getOrNull(lower)?.let { if (shown > 0f) parts += it to (1 - blend) * shown }
+        fields.getOrNull(lower + 1)?.let { if (blend * shown > 0.001f) parts += it to blend * shown }
+        last.parts = parts
+        val alphas = layered(parts.map { it.second }, 0.6f)
+        parts.forEachIndexed { i, (picture, _) -> drawPicture(picture, fill = true, alpha = alphas[i], quality = FilterQuality.Medium) }
         if (cinema) {
             fun hero(index: Int, alpha: Float) {
-                val art = heroes.getOrNull(index) ?: return
-                val scale = max(size.width / art.width, size.height * 0.85f / art.height)
-                val w = art.width * scale
-                val h = art.height * scale
-                // The upper middle of tall box art is where its picture usually is.
-                val top = ((size.height * 0.85f - h) * 0.28f)
-                drawImage(art, dstOffset = androidx.compose.ui.unit.IntOffset(((size.width - w) / 2).roundToInt(), top.roundToInt()),
-                    dstSize = androidx.compose.ui.unit.IntSize(w.roundToInt(), h.roundToInt()), alpha = alpha, filterQuality = FilterQuality.Medium)
+                fun picture(art: ImageBitmap, alpha: Float) {
+                    val scale = max(size.width / art.width, size.height * 0.85f / art.height)
+                    val w = art.width * scale
+                    val h = art.height * scale
+                    // The upper middle of tall box art is where its picture usually is.
+                    val top = ((size.height * 0.85f - h) * Art.HERO_TOP)
+                    drawImage(art, dstOffset = androidx.compose.ui.unit.IntOffset(((size.width - w) / 2).roundToInt(), top.roundToInt()),
+                        dstSize = androidx.compose.ui.unit.IntSize(w.roundToInt(), h.roundToInt()), alpha = alpha, filterQuality = FilterQuality.Medium)
+                }
+                val cover = covers.getOrNull(index)
+                val sharp = heroes.getOrNull(index)
+                val shown = if (sharp == null) 0f else ready[index].value
+                if (cover == null && sharp == null) {
+                    // No cover: the picture its tile has, as large as a cover would be.
+                    val game = games.getOrNull(index) ?: return
+                    val pattern = patterns.getOrNull(index) ?: return
+                    val area = Size(size.width, size.height * 0.85f)
+                    val cell = area.width / Art.PATTERN_WIDTH
+                    clipRect(bottom = area.height) {
+                        drawRect(game.system.gradient, size = area, alpha = alpha)
+                        drawImage(pattern, dstSize = androidx.compose.ui.unit.IntSize(area.width.roundToInt(), (cell * Art.PATTERN_HEIGHT).roundToInt()),
+                            alpha = alpha, filterQuality = FilterQuality.None, blendMode = BlendMode.Overlay)
+                    }
+                    return
+                }
+                if (cover != null && shown < 1f) picture(cover, alpha * coverReady[index].value)
+                if (sharp != null) picture(sharp, alpha * (if (cover == null) 1f else shown))
             }
             hero(lower, 1f)
             if (blend > 0.001f) hero(lower + 1, blend)
@@ -318,6 +471,10 @@ fun Backdrop(games: List<Game>, position: () -> Float, cinema: Boolean) {
                 0.8f to p.graphite.copy(alpha = 0.96f), 1f to p.graphite))
             drawRect(Brush.horizontalGradient(0f to p.graphite.copy(alpha = 0.85f), 0.38f to p.graphite.copy(alpha = 0.35f), 0.6f to Color.Transparent))
             drawRect(Brush.verticalGradient(0f to p.violet.copy(alpha = 0.18f), 0.5f to Color.Transparent))
+        } else if (wide) {
+            // A wide screen keeps its colour all the way across: it falls away downwards, not into one dark half.
+            drawRect(Brush.linearGradient(0f to p.violet.copy(alpha = 0.42f), 0.34f to p.u.copy(alpha = 0.22f), 0.7f to p.graphite.copy(alpha = 0.66f),
+                1f to p.graphite.copy(alpha = 0.9f), start = Offset(size.width * 0.3f, 0f), end = Offset(size.width * 0.5f, size.height * 1.05f)))
         } else {
             drawRect(Brush.linearGradient(listOf(p.violet.copy(alpha = 0.42f), p.u.copy(alpha = 0.2f), p.graphite.copy(alpha = 0.88f), p.graphite),
                 Offset.Zero, Offset(size.width / 2, size.height)))
@@ -333,8 +490,8 @@ fun barInsets() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
 @Composable
 fun Logo(size: Dp = 28.dp) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Image(painterResource(R.drawable.kestrel_mark), null, Modifier.size(size))
-        Txt("kestrel lab", 21f * (size / 28.dp), weight = 800, lines = 1)
+        Image(painterResource(R.drawable.kestrel_mark), null, Modifier.size(size).glow(colours.v.copy(alpha = 0.4f), size * 0.22f, 9.dp))
+        Txt("kestrel lab", 21f * (size / 28.dp), weight = 800, lines = 1, shadow = true)
     }
 }
 
@@ -347,27 +504,27 @@ private fun TopBar(state: HomeState, compact: Boolean, live: Boolean) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (compact) { if (state.searching) SearchField(state, Modifier.widthIn(max = 420.dp), focus = true) else Dock(state, true) }
         }
-        val size = 40.dp
-        if (compact || LocalConfiguration.current.screenWidthDp >= 600) {
-            if (!compact && state.searching) SearchField(state, Modifier.width(300.dp), focus = true)
-            GlassButton(if (state.searching) Icons.Rounded.Close else Icons.Rounded.Search, if (state.searching) "Close search" else "Search", size = size) {
+        val searchHere = compact || LocalConfiguration.current.let { it.screenWidthDp >= 600 && it.screenWidthDp > it.screenHeightDp }
+        if (searchHere && !compact && state.searching) SearchField(state, Modifier.width(300.dp), focus = true)
+        BarGlass {
+            if (searchHere) BarButton(if (state.searching) Icons.Rounded.Close else Icons.Rounded.Search, if (state.searching) "Close search" else "Search") {
                 state.searching = !state.searching
                 if (!state.searching) state.query = ""
             }
+            BarButton(Icons.Outlined.GridView, "Switch to grid layout") { App.useGrid(true) }
+            BarButton(Symbols.Sliders, "Quick menu") { App.quickMenu = true }
+            AddButton()
+            BarButton(Icons.Outlined.Settings, "Settings") { App.open(Page.Settings) }
         }
-        GlassButton(Icons.Rounded.GridView, "Switch to grid layout", size = size) { App.useGrid(true) }
-        GlassButton(Icons.Rounded.Tune, "Quick menu", size = size) { App.quickMenu = true }
-        AddButton(size)
-        GlassButton(Icons.Rounded.Settings, "Settings", size = size) { App.open(Page.Settings) }
     }
 }
 
 @Composable
-fun AddButton(size: Dp) {
+fun AddButton() {
     var open by remember { mutableStateOf(false) }
     val add = rememberAddGames()
     Box {
-        GlassButton(Icons.Rounded.Add, "Add", size = size) { open = true }
+        BarButton(Icons.Rounded.Add, "Add") { open = true }
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem({ Txt("Add a folder of games", 15f, weight = 600) }, { open = false; add.folder() })
             DropdownMenuItem({ Txt("Add game files", 15f, weight = 600) }, { open = false; add.files() })
@@ -378,11 +535,13 @@ fun AddButton(size: Dp) {
 }
 
 @Composable
-private fun SearchField(state: HomeState, modifier: Modifier, focus: Boolean = false) {
+private fun SearchField(state: HomeState, modifier: Modifier, focus: Boolean = false, behind: GraphicsLayer? = null) {
     val request = remember { FocusRequester() }
-    Row(modifier.height(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 14.dp),
+    val tall = if (behind != null) 48.dp else 42.dp
+    Row((if (behind != null) modifier.floating(behind, tall / 2) else modifier).height(tall).glass(tall / 2, if (behind != null) 0f else 0.22f, lifted = behind == null)
+        .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), Color.White.copy(alpha = 0.7f))
+        Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), Color.White.copy(alpha = 0.7f))
         Box(Modifier.weight(1f)) {
             if (state.query.isEmpty()) Txt("Search your games", 15f, weight = 600, colour = Color.White.copy(alpha = 0.55f), lines = 1)
             BasicTextField(state.query, { state.query = it }, Modifier.fillMaxWidth().focusRequester(request), singleLine = true,
@@ -399,23 +558,33 @@ private fun SearchField(state: HomeState, modifier: Modifier, focus: Boolean = f
 @Composable
 private fun Dock(state: HomeState, compact: Boolean, modifier: Modifier = Modifier) {
     val counts = remember(Library.data) { Library.games.groupingBy { it.system }.eachCount() }
-    Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = if (compact) 10.dp else 20.dp, vertical = if (compact) 4.dp else 10.dp),
+    val scroll = rememberScrollState()
+    val side = if (compact) 10.dp else 20.dp
+    Row(modifier.horizontalScroll(scroll).padding(horizontal = side, vertical = if (compact) 4.dp else 10.dp),
         horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)) {
-        DockTile("All", Library.games.size, state.system == null, compact) { state.choose(null) }
-        for (system in Library.systems) DockTile(system.tag, counts[system] ?: 0, state.system == system, compact) { state.choose(system) }
+        DockTile("All", Library.games.size, state.system == null, compact, Modifier.leaving(scroll, side)) { state.choose(null) }
+        for (system in Library.systems) DockTile(system.tag, counts[system] ?: 0, state.system == system, compact, Modifier.leaving(scroll, side)) { state.choose(system) }
+    }
+}
+
+/** Fades a tile as it leaves the row, instead of letting the edge cut it. Only its layer changes while the row moves. */
+private fun Modifier.leaving(scroll: ScrollState, inset: Dp): Modifier = composed {
+    val x = remember { mutableFloatStateOf(0f) }
+    onPlaced { x.floatValue = it.positionInParent().x }.graphicsLayer {
+        val from = inset.toPx() + x.floatValue - scroll.value
+        // Faded piece by piece: a layer of its own would cut the tile's glow off square.
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+        val hidden = max(-from, from + size.width - scroll.viewportSize) / size.width.coerceAtLeast(1f)
+        alpha = if (scroll.viewportSize == 0) 1f else (1 - hidden.coerceAtLeast(0f) * 1.6f).coerceIn(0f, 1f)
     }
 }
 
 @Composable
-private fun DockTile(title: String, count: Int, selected: Boolean, compact: Boolean, action: () -> Unit) {
+private fun DockTile(title: String, count: Int, selected: Boolean, compact: Boolean, modifier: Modifier, action: () -> Unit) {
     val radius = if (compact) 11.dp else 15.dp
-    val shape = RoundedCornerShape(radius)
-    val brand = colours.brand
-    val base = Modifier.tap(radius, action = action)
-    val face = if (selected) base.glow(colours.u.copy(alpha = 0.6f), radius, if (compact) 8.dp else 12.dp, 3.dp).clip(shape).background(brand)
-        .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.22f), 0.5f to Color.Transparent))
-        .border(1.dp, Color.White.copy(alpha = 0.4f), shape)
-    else base.glass(radius, dark = 0.25f)
+    val grown by animateFloatAsState(if (selected && !compact) 1.06f else 1f, spring(0.7f, 500f), label = "chosen")
+    val base = modifier.graphicsLayer { scaleX = grown; scaleY = grown }.tap(radius, action = action)
+    val face = if (selected) base.raised(radius, if (compact) 8.dp else 12.dp) else base.glass(radius, dark = 0.3f, lit = true)
     val number = Color.White.copy(alpha = if (selected) 0.85f else 0.7f)
     if (compact) {
         Row(face.height(32.dp).padding(horizontal = 11.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
@@ -423,7 +592,7 @@ private fun DockTile(title: String, count: Int, selected: Boolean, compact: Bool
             Txt("$count", 10f, colour = number, lines = 1)
         }
     } else {
-        Column(face.widthIn(min = 56.dp).height(52.dp).padding(horizontal = 8.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Column(face.widthIn(min = 68.dp).height(52.dp).padding(horizontal = 6.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Txt(title, 13f, weight = 800, lines = 1)
             Txt("$count", 10f, colour = number, lines = 1)
         }
@@ -506,33 +675,34 @@ private fun PadRow(picks: List<Game>, state: HomeState, select: (Game) -> Unit, 
 }
 
 @Composable
-fun PlayButton(game: Game, modifier: Modifier = Modifier, reachable: Boolean = false, label: String = "Play", action: () -> Unit = { Session.play(game) }) {
-    Row(modifier.tap(22.dp, reachable = reachable, action = action).glow(colours.u.copy(alpha = 0.6f), 22.dp, 12.dp, 4.dp).height(44.dp)
-        .clip(CircleShape).background(colours.brand).border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape).padding(start = 14.dp, end = 18.dp),
+fun PlayButton(game: Game, modifier: Modifier = Modifier, reachable: Boolean = false, label: String = "Play", grown: Float = 1f,
+               action: () -> Unit = { Session.play(game) }) {
+    val round = 22.dp * grown
+    Row(modifier.tap(round, reachable = reachable, action = action).raised(round).height(round * 2).padding(start = 14.dp * grown, end = 18.dp * grown),
         Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp), Color.White)
-        Txt(label, 16f, weight = 800, lines = 1)
+        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(round), Color.White)
+        Txt(label, 16f * grown, weight = 800, lines = 1)
     }
 }
 
 @Composable
-private fun GameButtons(game: Game) {
+private fun GameButtons(game: Game, grown: Float = 1f) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        PlayButton(game)
-        GlassButton(Icons.Rounded.Info, "Game page", reachable = false) { App.open(Page.GameDetails(game.id)) }
+        PlayButton(game, grown = grown)
+        GlassButton(Symbols.Info, "Game page", size = 42.dp * grown, reachable = false) { App.open(Page.GameDetails(game.id)) }
         GlassButton(if (game.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, if (game.favorite) "Remove favorite" else "Favorite",
-            reachable = false) { Library.toggleFavorite(game.id) }
+            size = 42.dp * grown, reachable = false) { Library.toggleFavorite(game.id) }
     }
 }
 
 /** The console, title, facts and buttons. On a spotlight card they share its lower edge; elsewhere they stand beside the art. */
 @Composable
-private fun Details(game: Game, size: Float, onCard: Boolean, front: Boolean) {
+private fun Details(game: Game, size: Float, onCard: Boolean, front: Boolean, grown: Float = 1f) {
     @Composable
     fun words(modifier: Modifier) = Column(modifier, Arrangement.spacedBy(4.dp)) {
-        Txt(game.system.label.uppercase(), 11f, weight = 800, spacing = 1.4f, colour = colours.v, lines = 1)
-        Txt(game.title, size, weight = 800, lines = 2)
-        Txt(facts(game), 12f, weight = 600, colour = Color.White.copy(alpha = 0.66f), lines = 1)
+        Txt(game.system.label.uppercase(), 11f * grown, weight = 800, spacing = 1.4f, colour = colours.v, lines = 1)
+        Txt(game.title, size, weight = 800, lines = 2, shadow = true)
+        Txt(facts(game), 12f * grown, weight = 600, colour = Color.White.copy(alpha = 0.66f), lines = 1)
     }
     if (onCard) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.Bottom) {
@@ -540,9 +710,9 @@ private fun Details(game: Game, size: Float, onCard: Boolean, front: Boolean) {
             if (front) GameButtons(game)
         }
     } else {
-        Column(Modifier.widthIn(max = 420.dp).padding(end = 12.dp), Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.widthIn(max = 420.dp * grown).padding(end = 12.dp), Arrangement.spacedBy(14.dp)) {
             words(Modifier)
-            GameButtons(game)
+            GameButtons(game, grown)
         }
     }
 }
@@ -563,10 +733,20 @@ private fun Stage(picks: List<Game>, state: HomeState) {
         val index = picks.indexOfFirst { it.id == state.front }
         if (index >= 0 && index != pager.targetPage) pager.animateScrollToPage(index)
     }
-    HorizontalPager(pager, Modifier.fillMaxWidth()) { page ->
+    // A wheel too: a fast swipe runs past several games, a gentle one moves to the next.
+    val wheel = PagerDefaults.flingBehavior(pager, remember {
+        object : PagerSnapDistance {
+            override fun calculateTargetPage(startPage: Int, suggestedTargetPage: Int, velocity: Float, pageSize: Int, pageSpacing: Int): Int {
+                val way = suggestedTargetPage - startPage
+                val most = coast(abs(velocity) / max(1, pageSize)).roundToInt().coerceAtLeast(1)
+                return startPage + way.coerceIn(-most, most)
+            }
+        }
+    })
+    HorizontalPager(pager, Modifier.fillMaxWidth(), flingBehavior = wheel) { page ->
         val game = picks.getOrNull(page) ?: return@HorizontalPager Spacer(Modifier.height(216.dp))
         val shape = RoundedCornerShape(14.dp)
-        Row(Modifier.fillMaxWidth().graphicsLayer {
+        Row(Modifier.fillMaxWidth().fading {
             val away = abs(pager.currentPage + pager.currentPageOffsetFraction - page).coerceAtMost(1f)
             alpha = 1 - 0.75f * away
             scaleX = 1 - 0.06f * away
@@ -586,7 +766,7 @@ private fun Stage(picks: List<Game>, state: HomeState) {
             }
             Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                 Txt(game.system.label.uppercase(), 11f, weight = 800, spacing = 1.4f, colour = colours.v, lines = 1)
-                Txt(game.title, 24f, weight = 800, lines = 2)
+                Txt(game.title, 24f, weight = 800, lines = 2, shadow = true)
                 Txt(facts(game), 12f, weight = 600, colour = Color.White.copy(alpha = 0.66f), lines = 1)
                 Spacer(Modifier.height(2.dp))
                 GameButtons(game)
@@ -609,6 +789,9 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
     val full = LocalConfiguration.current.screenWidthDp
     val smallest = if (full >= 900) 148.dp else if (wide) 128.dp else 104.dp
     val grid = if (live) state.shelf else remember { LazyGridState() }
+    // Another console's games fade in together, their glow with them.
+    val shown = remember(system) { Animatable(0f) }
+    LaunchedEffect(shown) { shown.animateTo(1f, tween(180)) }
     LazyVerticalGrid(GridCells.Adaptive(smallest), Modifier.fillMaxSize().drawBehind {
         // Dark shelf: one raised panel behind every row of games, worked out from the rows on screen.
         if (style != TileStyle.Shelf) return@drawBehind
@@ -624,10 +807,13 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
             Offset(left, top), panel, CornerRadius(24.dp.toPx()))
         drawRoundRect(Color.White.copy(alpha = 0.12f), Offset(left, top), panel, CornerRadius(24.dp.toPx()), style = Stroke(1.dp.toPx()))
     }, grid, PaddingValues(start = 20.dp + inset.calculateLeftPadding(side), end = 20.dp + inset.calculateRightPadding(side), top = 6.dp,
-        bottom = 40.dp + inset.calculateBottomPadding()),
-        verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), userScrollEnabled = live) {
+        bottom = (if (wide) 40.dp else 84.dp) + inset.calculateBottomPadding()),
+        verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(if (wide) 16.dp else 14.dp), userScrollEnabled = live) {
         above()
-        item(span = { GridItemSpan(maxLineSpan) }, key = "heading") { ShelfHeading(state, games) }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "heading") {
+            // The dark shelf begins a little above the first row, and needs its own space under the words.
+            Box(Modifier.padding(bottom = if (style == TileStyle.Shelf) 10.dp else 0.dp)) { ShelfHeading(state, games) }
+        }
         if (games.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
             Txt(if (state.query.isNotEmpty()) "No games match “${state.query}”." else if (state.favourites) "No favorites here yet." else "No games yet.",
                 15f, weight = 600, colour = Color.White.copy(alpha = 0.6f))
@@ -635,7 +821,21 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
         items(games, key = { it.id }, contentType = { "game" }) { game ->
             var menu by remember { mutableStateOf(false) }
             val lit = game.id == front
-            Box(Modifier.animateItem()) {
+            // The chosen game stands over its neighbours.
+            Box(Modifier.zIndex(if (lit) 1f else 0f).animateItem(fadeInSpec = null, fadeOutSpec = null).graphicsLayer {
+                // Faded piece by piece: a layer of its own would cut the tile's glow off square.
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                // A tile leaving the screen dims and draws back a little. Only its layer changes while the page scrolls.
+                val info = grid.layoutInfo
+                val place = info.visibleItemsInfo.firstOrNull { it.key == game.id } ?: return@graphicsLayer run { alpha = shown.value }
+                val tall = place.size.height.toFloat()
+                // Going under the top it is nearly gone before half of it is hidden; at the bottom it only dims.
+                val above = ((-place.offset.y - info.beforeContentPadding) / tall * 2.5f).coerceIn(0f, 1f)
+                val below = ((place.offset.y + tall - (info.viewportEndOffset - info.afterContentPadding)) / tall).coerceIn(0f, 1f)
+                alpha = (1 - max(0.65f * above, 0.35f * below)) * shown.value
+                scaleX = 1 - 0.08f * max(above, below)
+                scaleY = scaleX
+            }) {
                 GameTile(game, style, aspect, mixed = system == null, showsName = !Prefs.hideNames, lit = lit && !App.controller,
                     modifier = Modifier.tap(14.dp, onLong = { menu = true }) {
                         // A touch shows the game in the spotlight first; a second one, or a controller, opens its page.
@@ -660,7 +860,7 @@ private fun ShelfHeading(state: HomeState, games: List<Game>) {
             var menu by remember { mutableStateOf(false) }
             Box {
                 Box(Modifier.size(38.dp).tap(19.dp) { menu = true }, Alignment.Center) {
-                    Icon(Icons.Rounded.FilterList, "Sort and filter", Modifier.size(24.dp), if (state.favourites) colours.v else Color.White)
+                    Icon(Symbols.Filter, "Sort and filter", Modifier.size(24.dp), if (state.favourites) colours.v else Color.White)
                 }
                 DropdownMenu(menu, { menu = false }) {
                     LibrarySort.entries.forEach { sort ->
@@ -690,7 +890,7 @@ private fun EmptyLibrary() {
                 15f, weight = 500, colour = Color.White.copy(alpha = 0.7f))
             BrandButton("Add a folder of games", Modifier.fillMaxWidth()) { add.folder() }
             QuietButton("Add game files", Modifier.fillMaxWidth()) { add.files() }
-            Txt("This version plays NES, Super NES, Genesis, Game Boy, Game Boy Color and Game Boy Advance.", 13f, weight = 500,
+            Txt("It plays ${GameSystem.entries.size} consoles, from the Channel F to the Nintendo DS.", 13f, weight = 500,
                 colour = Color.White.copy(alpha = 0.5f))
         }
     }
@@ -698,12 +898,12 @@ private fun EmptyLibrary() {
 
 @Composable
 fun BrandButton(text: String, modifier: Modifier = Modifier, action: () -> Unit) {
-    Box(modifier.tap(16.dp, lift = 1.02f, action = action).height(52.dp).clip(RoundedCornerShape(16.dp)).background(colours.brand), Alignment.Center) {
+    Box(modifier.tap(16.dp, lift = 1.02f, action = action).height(52.dp).raised(16.dp, 14.dp), Alignment.Center) {
         Txt(text, 17f, weight = 800, lines = 1)
     }
 }
 
 @Composable
 fun QuietButton(text: String, modifier: Modifier = Modifier, action: () -> Unit) {
-    Box(modifier.tap(16.dp, lift = 1.02f, action = action).height(52.dp).glass(16.dp), Alignment.Center) { Txt(text, 16f, lines = 1) }
+    Box(modifier.tap(16.dp, lift = 1.02f, action = action).height(52.dp).glass(16.dp, 0.22f), Alignment.Center) { Txt(text, 16f, lines = 1) }
 }

@@ -49,6 +49,9 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
   Flycast (Dreamcast): https://github.com/flyinghead/flycast, GPL-2.0-or-later
 
 The libretro API header is by the RetroArch team, under the MIT licence.
+The screen effects (app/src/main/cpp/effects.h) come from the libretro shader collections, as adapted by Texel:
+  zfast_lcd and zfast_crt, Copyright (C) 2017 Greg Hogan (SoltanGris42), GPL-2.0-or-later, used under version 3
+  crt-lottes, by Timothy Lottes, public domain
 Nunito is by the Nunito Project Authors, under the SIL Open Font License 1.1.
 Box art is looked up by name in the libretro-thumbnails collection; none is included.
 

@@ -1,0 +1,9 @@
+- PlayStation, Nintendo 64, Sega Saturn and Dreamcast. Discs are read where they are, and Saturn needs your own system file.
+- Resolution, in a Nintendo 64 or Dreamcast game's settings.
+- SteamGridDB is asked for a cover when the box art collection has none.
+- Rewind: go back through the last moments of a game and play on from any of them. It's in the pause menu, or hold L2 and R2.
+- Game manuals: your own PDFs, CBZs and pictures, or found on ScreenScraper, also while you play.
+- Find all missing covers at once, in Settings.
+- Save backup: every save on this device in one file, to keep somewhere safe and restore later.
+- Import saves from other emulators.
+- Menu music: seven built-in tracks, or your own songs. It's off until you turn it on in Settings.

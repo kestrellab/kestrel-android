@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.ui.geometry.Offset
 import android.app.Activity
 import android.graphics.Rect
 import android.view.SurfaceHolder
@@ -14,7 +15,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -44,10 +44,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -55,15 +57,13 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,6 +85,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.R
 import com.samgoldsteinm.kestrellab.emulation.Pads
@@ -93,6 +94,8 @@ import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
+import com.samgoldsteinm.kestrellab.library.Manuals
+import kotlinx.coroutines.delay
 
 /** The game, full screen, with the touch buttons when no controller is connected. */
 @Composable
@@ -126,7 +129,7 @@ fun Player(game: Game) {
             // Two screens, one above the other, get more of the height.
             if (game.system == GameSystem.Ds) minOf((size.height - top) * 3 / 5, size.width * 3 / 2) else minOf((size.height - top) * 11 / 20, size.width * 9 / 10))
         else Rect(left, if (upright) top else 0, size.width - right, size.height)
-        SideEffect { Session.area(picture) }
+        SideEffect { Session.area(picture, touch) }
 
         AndroidView({ context ->
             SurfaceView(context).apply {
@@ -153,19 +156,59 @@ fun Player(game: Game) {
                 // The menu, out of the thumbs' way: in the top corner sideways, under the picture upright.
                 val at = if (upright) with(density) { Modifier.align(Alignment.TopCenter).offset(y = picture.bottom.toDp() + 8.dp) }
                 else with(density) { Modifier.offset(x = left.toDp() + 14.dp, y = 12.dp) }
-                Box(at.graphicsLayer { alpha = Prefs.padOpacity }.size(40.dp).tap(20.dp, reachable = false) { Session.pause() }.glass(20.dp, 0.3f),
+                Box(at.fading { alpha = Prefs.padOpacity }.size(40.dp).tap(20.dp, reachable = false) { Session.pause() }.glass(20.dp, 0.3f),
                     Alignment.Center) { Icon(Icons.Rounded.Menu, "Menu", Modifier.size(20.dp), Color.White) }
             }
         }
+        if (!touch && Session.canRewind && !Session.paused) {
+            // A controller hides the touch buttons; this one stays in reach.
+            Box(with(density) { Modifier.align(Alignment.TopEnd).offset(x = -right.toDp() - 14.dp, y = 12.dp + if (upright) top.toDp() else 0.dp) }
+                .fading { alpha = Prefs.padOpacity * 0.6f }.size(40.dp).tap(20.dp, reachable = false) { Session.openRewind() }.glass(20.dp, 0.3f), Alignment.Center) {
+                Icon(Icons.Rounded.FastRewind, "Rewind", Modifier.size(20.dp), Color.White)
+            }
+        }
+        if (Session.stage == Session.Stage.Playing && !Session.paused) {
+            // Beside the menu button where there is one, faint enough to forget.
+            val at = with(density) {
+                if (upright) Modifier.offset(x = left.toDp() + 14.dp, y = top.toDp() + 8.dp) else Modifier.offset(x = left.toDp() + if (touch) 66.dp else 16.dp, y = 14.dp)
+            }
+            Readout(at)
+        }
+        if (Session.online != null && Session.stage == Session.Stage.Playing && !Session.paused)
+            RoomBadge(Modifier.align(Alignment.TopCenter).offset(y = with(density) { top.toDp() } + 10.dp))
         AnimatedVisibility(Session.stage == Session.Stage.Loading, enter = fadeIn(tween(0)), exit = fadeOut(tween(220))) { Loading(game) }
         if (Session.stage == Session.Stage.Failed) Failed(game)
-        AnimatedVisibility(Session.paused && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
+        AnimatedVisibility(Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) { RewindView(game) }
+        AnimatedVisibility(Session.paused && !Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { Session.resume() }, Alignment.Center) {
                 PauseCard(game)
             }
         }
     }
 }
+
+/** The time, the frame rate and the speed, whichever the player wants to see. */
+@Composable
+private fun Readout(modifier: Modifier) {
+    Row(modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        if (Prefs.showClock) {
+            val context = LocalContext.current
+            val time by produceState("") {
+                while (true) {
+                    value = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date())
+                    delay(5000)
+                }
+            }
+            Txt(time, 12f, weight = 600, colour = Color.White.copy(alpha = 0.4f), lines = 1)
+        }
+        if (Prefs.showRate && Session.rate > 0) Badge("${Math.round(Session.rate)} fps")
+        if (Session.speed != 1f) Badge("${Session.speed.toInt()}×")
+    }
+}
+
+@Composable
+private fun Badge(text: String) =
+    Box(Modifier.background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(horizontal = 9.dp, vertical = 4.dp)) { Txt(text, 12f, lines = 1) }
 
 /** The kestrel over the game's own colours while the game opens. */
 @Composable
@@ -190,7 +233,7 @@ private fun Failed(game: Game) {
     val start = remember { FocusRequester() }
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Aurora()
-        Column(Modifier.padding(24.dp).widthIn(max = 460.dp).glass(24.dp, 0.3f).padding(22.dp), Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.padding(24.dp).widthIn(max = 460.dp).glass(24.dp, 0.4f).padding(22.dp), Arrangement.spacedBy(14.dp)) {
             Txt("${game.title} didn't start", 22f, weight = 800)
             Txt(Session.problem, 15f, weight = 500, colour = Color.White.copy(alpha = 0.8f))
             BrandButton("Back to the library", Modifier.fillMaxWidth().focusRequester(start)) { Session.leave() }
@@ -200,6 +243,9 @@ private fun Failed(game: Game) {
 }
 
 // ---- The pause card --------------------------------------------------------------------------------------------------
+
+/** Light on the card's edge, brightest at the top left. */
+private val cardRim = Brush.linearGradient(0f to Color.White.copy(alpha = 0.50f), 0.4f to Color.White.copy(alpha = 0.14f), 1f to Color.White.copy(alpha = 0.24f))
 
 private enum class Panel { Actions, Saves, Settings }
 
@@ -215,27 +261,28 @@ private fun PauseCard(game: Game) {
         val wide = maxWidth >= 585.dp
         val shape = RoundedCornerShape(24.dp)
         val card = Modifier.widthIn(max = 724.dp).heightIn(max = if (wide) 420.dp else 640.dp).clickable(null, null) {}
-            .glow(Color.Black.copy(alpha = 0.45f), 24.dp, 15.dp, 5.dp).clip(shape).background(p.graphite)
+            .glow(p.violet.copy(alpha = 0.35f), 24.dp, 30.dp).glow(Color.Black.copy(alpha = 0.6f), 24.dp, 18.dp, 10.dp).clip(shape).background(p.graphite)
             .background(Brush.linearGradient(listOf(p.violet.copy(alpha = 0.18f), p.substrate, p.u.copy(alpha = 0.09f))))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), shape).padding(16.dp)
+            // The glow of the theme at its top, and light along its edge.
+            .background(Brush.radialGradient(listOf(p.u.copy(alpha = 0.26f), Color.Transparent), Offset(200f, 0f), 900f))
+            .border(1.dp, cardRim, shape).padding(16.dp)
 
         @Composable
         fun aboutGame(modifier: Modifier) = Column(modifier, Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GameArt(game, Modifier.size(50.dp, 64.dp).clip(RoundedCornerShape(8.dp)), star = false)
+                GameArt(game, Modifier.size(50.dp, 66.dp).glow(Color.Black.copy(alpha = 0.5f), 9.dp, 6.dp, 4.dp).clip(RoundedCornerShape(9.dp))
+                    .border(1.dp, cardRim, RoundedCornerShape(9.dp)), star = false)
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Txt(game.system.label, 12f, colour = p.v, lines = 1)
                     Txt(game.title, 19f, weight = 800, lines = 3)
                 }
             }
-            val brand = Brush.horizontalGradient(listOf(p.violet.copy(alpha = 0.86f), p.u.copy(alpha = 0.85f)))
-            Row(Modifier.fillMaxWidth().focusRequester(start).tap(11.dp, lift = 1.02f) { Session.resume() }.height(48.dp)
-                .clip(RoundedCornerShape(11.dp)).background(brand).border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(11.dp)),
+            Row(Modifier.fillMaxWidth().focusRequester(start).tap(14.dp, lift = 1.02f) { Session.resume() }.raised(14.dp, 10.dp).height(50.dp),
                 Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp), Color.White)
                 Txt("Resume", 16f, lines = 1)
             }
-            Column(Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.055f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().glass(14.dp, 0.1f, lifted = false).padding(horizontal = 12.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(16.dp), p.v)
                     Txt("Game sound", 12f, lines = 1)
@@ -251,26 +298,33 @@ private fun PauseCard(game: Game) {
             when (panel) {
                 Panel.Actions -> {
                     Txt("Game controls", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f))
+                    val room = Session.online != null
+                    if (room) RoomPanel()
                     val newest = saves.firstOrNull { !it.automatic }
                     ActionRow {
                         Action(Icons.Rounded.Download, "Save state", Modifier.weight(1f), enabled = game.system.states) { Session.save() }
-                        Action(Icons.Rounded.Upload, "Load state", Modifier.weight(1f), enabled = newest != null) { newest?.let(Session::load) }
-                        Action(Icons.Rounded.History, "Saves", Modifier.weight(1f), enabled = saves.isNotEmpty()) { panel = Panel.Saves }
+                        Action(Icons.Rounded.Upload, "Load state", Modifier.weight(1f), enabled = newest != null && !room) { newest?.let(Session::load) }
+                        Action(Icons.Rounded.History, "Saves", Modifier.weight(1f), enabled = saves.isNotEmpty() && !room) { panel = Panel.Saves }
                     }
                     ActionRow {
                         val speeds = listOf(1f, 2f, 3f, 4f)
-                        Action(Icons.Rounded.FastForward, "Speed", Modifier.weight(1f), value = "${Session.speed.toInt()}×", lit = Session.speed != 1f) {
+                        Action(Icons.Rounded.FastForward, "Speed", Modifier.weight(1f), value = "${Session.speed.toInt()}×", lit = Session.speed != 1f, enabled = !room) {
                             Session.changeSpeed(speeds[(speeds.indexOf(Session.speed) + 1) % speeds.size])
                         }
                         Action(Icons.Rounded.Tune, "Game settings", Modifier.weight(1f)) { panel = Panel.Settings }
-                        Action(Icons.Rounded.Refresh, "Restart", Modifier.weight(1f)) { Session.restart() }
+                        Action(Icons.Rounded.Refresh, "Restart", Modifier.weight(1f), enabled = !room) { Session.restart() }
                     }
                     if (!game.system.states) Txt("This console's emulator can't keep save states. Saves made inside a game still work.", 12f, weight = 500,
                         colour = Wafer.copy(alpha = 0.6f))
-                    ActionRow { Action(Icons.Rounded.Close, "Exit game", Modifier.weight(1f), destructive = true) { Session.leave() } }
+                    ActionRow {
+                        if (Session.canRewind) Action(Icons.Rounded.FastRewind, "Rewind", Modifier.weight(1f)) { Session.openRewind() }
+                        if (room) Action(Icons.Rounded.Close, "Leave the room", Modifier.weight(1f)) { Session.endOnline() }
+                        if (Manuals.of(game) != null) Action(Icons.AutoMirrored.Rounded.MenuBook, "Manual", Modifier.weight(1f)) { App.reading = game }
+                        Action(Icons.Rounded.Close, "Exit game", Modifier.weight(1f), destructive = true) { Session.leave() }
+                    }
                 }
                 Panel.Saves -> SavesPanel(saves) { panel = Panel.Actions }
-                Panel.Settings -> SettingsPanel { panel = Panel.Actions }
+                Panel.Settings -> SettingsPanel(game) { panel = Panel.Actions }
             }
         }
 
@@ -298,12 +352,12 @@ private fun ActionRow(content: @Composable androidx.compose.foundation.layout.Ro
 private fun Action(icon: ImageVector, label: String, modifier: Modifier, value: String? = null, lit: Boolean = false, enabled: Boolean = true,
                    destructive: Boolean = false, action: () -> Unit) {
     val p = colours
-    val shape = RoundedCornerShape(11.dp)
-    Column(modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f }.tap(11.dp, lift = 1.03f, enabled = enabled, action = action).heightIn(min = 62.dp).clip(shape)
-        .background(if (destructive) p.rose.copy(alpha = 0.12f) else if (lit) p.u.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.045f))
-        .border(1.dp, Color.White.copy(alpha = 0.075f), shape).padding(horizontal = 4.dp, vertical = 8.dp),
+    val shape = RoundedCornerShape(14.dp)
+    Column(modifier.fading { alpha = if (enabled) 1f else 0.45f }.tap(14.dp, lift = 1.03f, enabled = enabled, action = action)
+        .glass(14.dp, if (destructive || lit) 0f else 0.12f, lifted = false).heightIn(min = 64.dp)
+        .background(if (destructive) p.rose.copy(alpha = 0.22f) else if (lit) p.u.copy(alpha = 0.40f) else Color.Transparent, shape).padding(horizontal = 4.dp, vertical = 8.dp),
         Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(20.dp), if (destructive) p.rose else p.v)
+        Icon(icon, null, Modifier.size(22.dp), if (destructive) p.rose else p.v)
         Txt(if (value == null) label else "$label $value", 12f, lines = 1)
     }
 }
@@ -331,19 +385,13 @@ private fun SavesPanel(saves: List<SaveState>, back: () -> Unit) {
 }
 
 @Composable
-private fun SettingsPanel(back: () -> Unit) {
+private fun SettingsPanel(game: Game, back: () -> Unit) {
     PanelHeading("Game settings", back)
-    SwitchRow("Smooth picture", "Softens the pixels instead of keeping them sharp.", Prefs.smoothPicture) { Prefs.smoothPicture = it; Session.applyArea() }
+    GameSettingsRows(game)
+    Txt("For every game", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(top = 10.dp))
     SwitchRow("Vibration", "A small tap for each touch button.", Prefs.vibration) { Prefs.vibration = it }
     SliderRow("Touch buttons", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
     SliderRow("Touch button size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }
-}
-
-@Composable
-fun KestrelSlider(value: Float, range: ClosedFloatingPointRange<Float> = 0f..1f, change: (Float) -> Unit) {
-    val p = colours
-    Slider(value, change, Modifier.fillMaxWidth().height(34.dp), valueRange = range,
-        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = p.v, inactiveTrackColor = Color.White.copy(alpha = 0.16f)))
 }
 
 @Composable
@@ -353,7 +401,7 @@ fun SwitchRow(title: String, detail: String, on: Boolean, change: (Boolean) -> U
             Txt(title, 15f, weight = 600)
             if (detail.isNotEmpty()) Txt(detail, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
         }
-        Switch(on, null)
+        KestrelSwitch(on)
     }
 }
 

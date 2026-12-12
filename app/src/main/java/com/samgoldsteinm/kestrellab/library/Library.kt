@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.KestrelApp
+import com.samgoldsteinm.kestrellab.sync.Share
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -51,11 +52,19 @@ data class Game(
     val size: Long = 0,
     val addedAt: Long = 0,
     val lastPlayedAt: Long? = null,
+    /** Counted on this device. */
     val playSeconds: Long = 0,
+    /** Counted on the player's other devices, as they last said. */
+    val otherSeconds: Long = 0,
     val favorite: Boolean = false,
 ) {
     /** The name the collections know it by: the file's, without its ending. */
     val originalName: String get() = fileName.substringBeforeLast('.')
+    val totalSeconds: Long get() = playSeconds + otherSeconds
+    /** Received from another device: the app's own copy, not the player's file. */
+    val isCopy: Boolean get() = uri.startsWith("file:")
+    /** A disc kept as several files, of which this one only lists the others: it can't be sent as one. */
+    val inParts: Boolean get() = system in Discs.systems && fileName.substringAfterLast('.').lowercase() in setOf("cue", "gdi")
     val extension: String get() = fileName.substringAfterLast('.', "").lowercase()
 }
 
@@ -99,6 +108,7 @@ object Library {
             }
         }
         data = read
+        Manuals.load()
         loaded = true
         // New games in the folders turn up by themselves.
         if (read.folders.isNotEmpty()) rescan(quiet = true)
@@ -124,10 +134,32 @@ object Library {
     fun markPlayed(id: String) = update(id) { it.copy(lastPlayedAt = System.currentTimeMillis()) }
     fun addPlayTime(id: String, seconds: Long) = update(id) { it.copy(playSeconds = it.playSeconds + seconds) }
 
+    /** What every device's play time comes to, by game. A device's own count never goes down. */
+    fun played(all: Map<String, Triple<Long, Long, Long?>>) {
+        val next = data.games.map { game ->
+            val (own, others, last) = all[game.id] ?: return@map game
+            game.copy(playSeconds = maxOf(game.playSeconds, own), otherSeconds = others, lastPlayedAt = listOfNotNull(game.lastPlayedAt, last).maxOrNull())
+        }
+        if (next != data.games) change(data.copy(games = next))
+    }
+
     /** Takes a game off the list. Its file, its saves and its save states are left alone. */
-    fun remove(id: String) = change(data.copy(games = data.games.filter { it.id != id }, removed = data.removed + id))
+    fun remove(id: String) {
+        // A game received from another device is the app's own copy, which nothing else would ever use or delete.
+        val game = game(id)
+        change(data.copy(games = data.games.filter { it.id != id }, removed = data.removed + id))
+        game?.let(Share::removed)
+    }
+
+    /** A game another device sent, kept in the app's own folder. */
+    fun addReceived(file: File, name: String, title: String, system: GameSystem) {
+        val uri = Uri.fromFile(file)
+        val game = make(Found(uri, name, file.length()), null, name, system, file.length()).copy(title = title)
+        if (game(game.id) == null) change(data.copy(games = data.games + game, removed = data.removed - game.id))
+    }
 
     fun removeFolder(folder: String) {
+        Manuals.found(listOf(folder), emptyList())
         val inside = data.games.filter { it.uri.startsWith(folder) }.map { it.id }.toSet()
         change(data.copy(folders = data.folders - folder, games = data.games.filter { it.id !in inside }))
         runCatching {
@@ -138,6 +170,10 @@ object Library {
     fun folderName(folder: String): String = runCatching {
         DocumentsContract.getTreeDocumentId(Uri.parse(folder)).substringAfter(':').ifEmpty { "Internal storage" }
     }.getOrDefault(folder)
+
+    /** Where a game came from, in the player's words. */
+    fun origin(game: Game): String = if (game.isCopy) "From another device"
+        else data.folders.firstOrNull { game.uri.startsWith(it) }?.let { "From the folder " + folderName(it) } ?: "A file you added"
 
     /** Jump back in: last played first, then favourites, then what was added last. */
     fun quickPlay(system: GameSystem?, limit: Int = 10): List<Game> = games
@@ -156,7 +192,7 @@ object Library {
             LibrarySort.Title -> byTitle
             LibrarySort.Recent -> compareByDescending<Game> { it.lastPlayedAt ?: 0L }.then(byTitle)
             LibrarySort.Added -> compareByDescending<Game> { it.addedAt }.then(byTitle)
-            LibrarySort.Played -> compareByDescending<Game> { it.playSeconds }.then(byTitle)
+            LibrarySort.Played -> compareByDescending<Game> { it.totalSeconds }.then(byTitle)
             LibrarySort.Console -> compareBy<Game> { it.system.ordinal }.then(byTitle)
         })
     }
@@ -180,7 +216,7 @@ object Library {
 
     fun addFiles(uris: List<Uri>) {
         KestrelApp.scope.launch {
-            val found = withContext(Dispatchers.IO) {
+            val picked = withContext(Dispatchers.IO) {
                 uris.map { uri ->
                     val resolver = KestrelApp.context.contentResolver
                     runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -197,7 +233,9 @@ object Library {
                     Found(uri, name, size)
                 }
             }
-            take(found, Tally(), quiet = false, restoring = true)
+            val (manuals, found) = picked.partition { Manuals.isManual(it.name) }
+            if (manuals.isNotEmpty()) Manuals.add(manuals.map { it.uri })
+            if (found.isNotEmpty()) take(found, Tally(), quiet = false, restoring = true)
         }
     }
 
@@ -211,7 +249,9 @@ object Library {
             if (!quiet) progress = "Looking for games"
             withContext(Dispatchers.IO) { trees.flatMap { tree -> runCatching { walk(tree) }.getOrDefault(emptyList()) } }
         }
-        take(found, Tally(), quiet, restoring)
+        val (manuals, rest) = found.partition { Manuals.isManual(it.name) }
+        Manuals.found(trees.map { it.toString() }, manuals.map { Manual(it.uri.toString(), it.name, it.size) })
+        take(rest, Tally(), quiet, restoring)
     }
 
     /** Every file under a folder, with its name and size, without opening any. */
@@ -257,6 +297,7 @@ object Library {
         if (added.isNotEmpty()) {
             val ids = added.mapTo(mutableSetOf()) { it.id }
             change(data.copy(games = data.games + added, removed = data.removed - ids))
+            Manuals.gamesAdded(added)
         }
         progress = null
         if (quiet && added.isEmpty()) return
@@ -348,6 +389,7 @@ object Library {
     // ---- Reading games --------------------------------------------------------------------------------------------
 
     /** The whole game, in memory. Nothing is copied to storage. */
+    fun stream(game: Game): InputStream = open(Uri.parse(game.uri), game.entry)
     fun read(game: Game): ByteArray = open(Uri.parse(game.uri), game.entry).use { it.readBytes() }
 
     private fun open(uri: Uri, entry: String?): InputStream {
