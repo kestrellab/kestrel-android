@@ -4,35 +4,46 @@
 set -u
 apk=$1; out=$2; package=com.samgoldsteinm.kestrellab.debug
 mkdir -p "$out"
-adb shell getprop ro.product.cpu.abilist
-adb install -r --abi arm64-v8a "$apk" || adb install -r "$apk" || exit 1
-adb shell settings put global window_animation_scale 0
+# The emulator can die under us: no command waits for it longer than this.
+device() { timeout 30 adb "$@" < /dev/null; }
+
+device shell getprop ro.product.cpu.abilist
+timeout 120 adb install -r --abi arm64-v8a "$apk" || timeout 120 adb install -r "$apk" || exit 1
+device shell settings put global window_animation_scale 0
 # The emulator's own launcher stalls now and then; its box would cover the pictures.
-adb shell settings put global hide_error_dialogs 1
-adb shell settings put secure immersive_mode_confirmations confirmed
+device shell settings put global hide_error_dialogs 1
+device shell settings put secure immersive_mode_confirmations confirmed
 
 run() { # <what> <seconds>
-    adb logcat -c
-    adb shell am force-stop $package
-    adb shell am start -n $package/com.samgoldsteinm.kestrellab.MainActivity --es selftest "$1"
-    timeout "$2" adb logcat -v raw -s KESTREL_TEST:I > "$out/$1.txt" &
+    device logcat -c
+    device shell am force-stop $package
+    device shell am start -n $package/com.samgoldsteinm.kestrellab.MainActivity --es selftest "$1"
+    timeout "$2" adb logcat > "$out/$1-full-log.txt" &
     local log=$! taken=0 end=$((SECONDS + $2)) began=$SECONDS
     while [ $SECONDS -lt $end ]; do
+        sed -n 's/.*KESTREL_TEST: //p' "$out/$1-full-log.txt" | tr -d '\r' > "$out/$1.txt"
         while read -r name; do
-            adb exec-out screencap -p < /dev/null > "$out/$name.png"
+            device exec-out screencap -p > "$out/$name.png"
             taken=$((taken + 1))
-        done < <(grep '^SHOT' "$out/$1.txt" 2>/dev/null | tail -n +$((taken + 1)) | cut -d' ' -f2)
+        done < <(grep '^SHOT' "$out/$1.txt" | tail -n +$((taken + 1)) | cut -d' ' -f2)
         grep -q '^DONE' "$out/$1.txt" && break
-        [ $SECONDS -lt $((began + 30)) ] || adb shell pidof $package > /dev/null < /dev/null || { echo "FAIL the app stopped" >> "$out/$1.txt"; break; }
+        if [ "$(device get-state 2>/dev/null)" != device ]; then
+            echo "FAIL the emulator itself stopped" >> "$out/$1.txt"
+            break
+        fi
+        if [ $SECONDS -ge $((began + 30)) ] && ! device shell pidof $package > /dev/null; then
+            echo "FAIL the app stopped" >> "$out/$1.txt"
+            break
+        fi
         sleep 0.5
     done
     kill $log 2>/dev/null
-    adb logcat -d > "$out/$1-full-log.txt"
     cat "$out/$1.txt"
+    free -m; sudo dmesg 2>/dev/null | grep -iE "killed|segfault|trap" | tail -5
 }
 
 run all 420
 # The same library on an upright phone.
-adb shell wm size 1080x2340; adb shell wm density 420; sleep 4
+device shell wm size 1080x2340; device shell wm density 420; sleep 4
 run phone 150
 grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/phone.txt"

@@ -102,10 +102,14 @@ jobs:
           path: app/build/outputs/apk/debug/
 
   test:
-    name: test on an emulated tablet and phone
+    name: test on an emulated tablet and phone (${{ matrix.gpu }})
     needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [swiftshader_indirect, swangle_indirect]
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -124,10 +128,10 @@ jobs:
           profile: pixel_tablet
           cores: 4
           ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-metrics
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -no-boot-anim -no-metrics
           script: bash tools/selftest.sh debug/*.apk shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots
+          name: shots-${{ matrix.gpu }}
           path: shots/
