@@ -33,6 +33,10 @@ for patch in cores/patches/touchhle-*.patch; do
   git -C "$src" apply "$root/$patch"
 done
 export ANDROID_NDK="$ANDROID_NDK_HOME"
+# SDL 2.26 asks for CMake 3.0 compatibility, which CMake 4 removed.
+export CMAKE_POLICY_VERSION_MINIMUM=3.5
+# sdl2-sys copies libSDL2 into the target's deps folder, which a fresh build hasn't made yet when it runs.
+mkdir -p "$src/target/aarch64-linux-android/release/deps"
 (cd "$src" && cargo ndk -t arm64-v8a --platform 26 build --release --locked --lib --no-default-features --features sdl2/bundled)
 rel="$src/target/aarch64-linux-android/release"
 rm -rf "$out" && mkdir -p "$out" "$root/build/touchhle-assets/dylibs" "$root/build/touchhle-assets/fonts"
