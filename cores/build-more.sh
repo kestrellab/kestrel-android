@@ -42,7 +42,10 @@ case "${1:-}" in
   emuscv)     url=https://gitlab.com/MaaaX-EmuSCV/libretro-emuscv;  rev=33900ce24f45c429b533fdae7844e04d64a9a1b9; makefile=Makefile.libretro; license=licence.txt ;;
   # MSX: the iPhone's and the PC's revision, so that rooms run the same frames. Its machines and databases are made into
   # bluemsx_assets.zip below.
-  bluemsx)    url=https://github.com/libretro/blueMSX-libretro;     rev=75de53a3c851e1e951f09add6b59314cdf06b46b; license=license.txt ;;
+  bluemsx)    url=https://github.com/libretro/blueMSX-libretro;     rev=75de53a3c851e1e951f09add6b59314cdf06b46b; license=license.txt
+              # Its handlers take their own types where a void pointer is declared: an error in this NDK's clang, a warning
+              # in the iPhone's and the PC's compilers. Only how it is compiled, not what it does.
+              cflags="-Wno-error=incompatible-function-pointer-types" ;;
   geolith)    url=https://github.com/libretro/geolith-libretro;     rev=b165a0dfbfcb3b048f6da3f61cbeab2cc57f9a43; dir=libretro ;;
   # Fantasy consoles and homebrew machines.
   uzem)       url=https://github.com/libretro/libretro-uzem;        rev=d991ee94547c8294abc1c4cb73d63116aa58b5bc; makefile=Makefile.libretro; license=avr8.cpp ;;
@@ -340,8 +343,8 @@ case "$build" in
     [[ -n $makefile ]] && args=(-f "$makefile" ${args[@]+"${args[@]}"})
     # The link settings ride with the compilers: LDFLAGS on make's command line would replace the makefile's own.
     make -C "$src/$dir" -j"$jobs" platform=unix ARCH=arm64 \
-      CC="$tools/aarch64-linux-android$api-clang -Qunused-arguments $link" \
-      CXX="$tools/aarch64-linux-android$api-clang++ -Qunused-arguments $link" \
+      CC="$tools/aarch64-linux-android$api-clang -Qunused-arguments ${cflags:-} $link" \
+      CXX="$tools/aarch64-linux-android$api-clang++ -Qunused-arguments ${cflags:-} $link" \
       AR="$tools/llvm-ar" ${args[@]+"${args[@]}"}
     built=$(find "$src/$dir" -maxdepth 2 -name '*libretro*.so' | head -1) ;;
   cmake)
