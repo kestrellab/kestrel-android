@@ -487,7 +487,7 @@ object SelfTest {
         val added = Library.games.firstOrNull { it.title == "Drive Comet" }
         val whole = added != null && withContext(Dispatchers.IO) { Library.read(added).contentEquals(big) }
         check("Drive: whole, after the connection broke off", whole && TestDrive.resumed.get() > 0, "${TestDrive.cut} cut, ${TestDrive.resumed} carried on")
-        val file = added?.let { saveOf(it) }
+        val file = added?.let { File(KestrelApp.context.filesDir, "Saves/${it.id}.sav") }
         check("Drive: its save comes with it", wait(20) { file?.isFile == true && file.readBytes().contentEquals(save) }, Drive.problem)
         check("Drive: a system file comes too", wait(20) { Drive.status == null && File(SystemFiles.folder, "bios_drive.bin").length() == 2048L }, Drive.problem)
         check("Drive: what wasn't chosen stays there", Library.games.none { it.title == "Small Comet" })
