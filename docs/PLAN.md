@@ -13,9 +13,18 @@ and how far the work is. It is kept up to date with each build.
 | 3 | The rest of the design | Home layouts, tiles, themes, icons, game page, settings written; list below |
 | 4 | More consoles | Written: 37 more that need no graphics chip or disc, among them Master System, PC Engine, Atari 2600 to Jaguar, Neo Geo, WonderSwan, Virtual Boy, DS and the fantasy consoles. PlayStation, Nintendo 64, Saturn, Dreamcast and PSP are written: cores/files.c lets an emulator read a disc in the player's folder without a copy, the host gives 3D emulators an OpenGL ES context of their own, and their resolution can be chosen. None has been played on a real device. Discs on several .cue files are listed one by one; changing disc mid-game is to do. GameCube, Wii and 3DS are written. So is PlayStation 2 (ARMSX2): the self-test runs it with a startup program of our own, so a real game with a real BIOS has not been tried, nor its speed. To do for it: more than one disc, an old save's memory cards from the iPhone, texture packs. Neo Geo and Game & Watch have no test program of ours |
 | 5 | Extras | Fast-forward written; the rest not started |
-| 6 | The heaviest consoles, original Xbox first | Not started. They go inside the main app, not as add-ons. Check each licence against GPL-3.0 before building |
+| 6 | The heaviest consoles, original Xbox first | Xbox written (hakuX, GPL-3.0-or-later): one game each time the app runs, no save states; not run anywhere yet, as the CI's emulator has no Vulkan. The two others come last. They go inside the main app, not as add-ons. Check each licence against GPL-3.0 before building |
 
 ## The iPhone's features
+
+## Next, in order (the owner, 2026-12-13)
+
+1. Phones as controllers: the rest of what the iPhone has (the row below).
+2. Online play for Saturn, Nintendo 64, GameCube, Neo Geo CD, then Arcade.
+3. Smaller gaps: achievements for discs, changing discs, picture-in-picture, 7z, collections and genres, cheats and picture
+   adjust, touch-button editing and skins, a core per console and game.
+4. Google Drive sync, after the owner's test of getting games and saves.
+5. The two heaviest consoles' cores, last.
 
 ### Library and look
 
