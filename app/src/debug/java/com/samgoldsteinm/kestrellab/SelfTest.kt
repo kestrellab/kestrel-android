@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab
 
+import com.samgoldsteinm.kestrellab.emulation.PadClient
 import com.samgoldsteinm.kestrellab.emulation.PhonePads
 import com.samgoldsteinm.kestrellab.library.ArtKind
 import android.net.Uri
@@ -1013,6 +1014,21 @@ object SelfTest {
         phone.silent = true
         check("a phone that goes quiet is dropped, and the game waits", wait(8) { PhonePads.names.isEmpty() && Session.paused })
         phone.close()
+        // This app as the controller of another Kestrel Lab: here, its own door, by the address its code shows.
+        PadClient.connectAt("127.0.0.1", PhonePads.code)
+        check("this phone connects as another device's controller", wait(10) { PadClient.phase == PadClient.Phase.Connected && PadClient.player == 1 },
+            "${PadClient.phase} ${PadClient.player} ${PadClient.problem}")
+        check("it is told the console played there", wait(5) { PadClient.system == GameSystem.Nes }, PadClient.system)
+        shot("46-phone-as-controller")
+        Pads.touch(Pad.RIGHT)
+        check("its touch buttons reach the other device's game", wait(5) { (Pads.first[0] and Pad.RIGHT) != 0 }, Pads.first.toList())
+        Pads.touch(0)
+        check("and are let go there", wait(5) { (Pads.first[0] and Pad.RIGHT) == 0 }, Pads.first.toList())
+        PhonePads.names.keys.firstOrNull()?.let(PhonePads::remove)
+        check("a phone the other device removes is told so", wait(5) { PadClient.phase == PadClient.Phase.Failed && PadClient.problem?.contains("let this phone go") == true },
+            "${PadClient.phase} ${PadClient.problem}")
+        PadClient.dismiss()
+        check("and its place there is free", wait(5) { PhonePads.names.isEmpty() }, PhonePads.names.values.toList())
         leave()
         PhonePads.turn(false)
         check("the door closes", wait(5) { !PhonePads.running })
