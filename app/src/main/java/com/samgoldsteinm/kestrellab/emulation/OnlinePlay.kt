@@ -99,6 +99,16 @@ object OnlinePlay {
     }
 
     /**
+     * Options every device of a room plays with, whatever the host's own settings (docs/online-cores.md, section 6):
+     * PlayStation on the interpreter, which every kind of device has and runs alike, and on the emulator's own replacement
+     * BIOS, so no player needs the same file as another's.
+     */
+    fun roomOptions(system: GameSystem): Map<String, String> = when (system) {
+        GameSystem.Ps1 -> mapOf("pcsx_rearmed_drc" to "disabled", "pcsx_rearmed_bios" to "HLE")
+        else -> emptyMap()
+    }
+
+    /**
      * The system files each console's emulator reads with these options (docs/online-cores.md, section 2): one list of names
      * for each file it needs, in the order it tries them; the first one present counts.
      */

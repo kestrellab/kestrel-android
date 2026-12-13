@@ -118,7 +118,9 @@ object Session {
                         Resolution.options(game.system, GameSettings[game].resolution) + GameSettings[game].patches(game.system) +
                         listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() }) +
                         // The Wii's pointer: the right stick of a controller, or a finger on the picture or an iPhone that is turned.
-                        if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected && !PhonePads.aims) "1" else "2")
+                        (if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected && !PhonePads.aims) "1" else "2")) +
+                        // A room's host: what every device of a room has to play with (joiners take the host's options).
+                        (if (online != null) OnlinePlay.roomOptions(game.system) else emptyMap())
                     val options = chosen.flatMap { listOf(it.key, it.value) }.toTypedArray()
                     Pads.stick = game.system.hasStick && wii != WiiController.Sideways
                     // The player's keys, where the Wii U emulator reads them.
