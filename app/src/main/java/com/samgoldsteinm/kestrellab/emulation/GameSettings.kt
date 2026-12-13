@@ -19,9 +19,23 @@ enum class ScreenEffect(val label: String, val detail: String) {
     None("No effect", "The game's pixels as they are."),
     Lcd("LCD grid", "The fine grid between the pixels of a handheld's screen."),
     Crt("CRT", "A tube TV: scanlines, a colour mask, a soft glow and a slight curve."),
-    Scanlines("Scanlines", "Flat scanlines and a light mask. The lightest on the battery.");
+    Scanlines("Scanlines", "Flat scanlines and a light mask. The lightest on the battery."),
+    GameBoyGreen("Game Boy green", "The original Game Boy's four shades of green, with its dot grid."),
+    SoftLcd("Soft LCD", "An early handheld screen: moving things leave a faint trail, under a light grid."),
+    ArcadeCrt("Arcade CRT", "An arcade monitor: deeper curve, rounded corners, strong scanlines and a stripe mask.");
+
+    /** Game Boy green is for the Game Boy family, the soft LCD for handhelds, the arcade CRT for TV consoles. */
+    fun suits(system: GameSystem) = supports(system) && when (this) {
+        GameBoyGreen -> system in gameBoyFamily
+        SoftLcd -> system in handhelds
+        ArcadeCrt -> system in televisions
+        else -> true
+    }
 
     companion object {
+        val gameBoyFamily = setOf(GameBoy, GameBoyColor, GameBoyAdvance)
+        fun choices(system: GameSystem) = entries.filter { it.suits(system) }
+        fun choices(group: Set<GameSystem>) = entries.filter { effect -> group.any { effect.suits(it) } }
         val handhelds = setOf(GameBoy, Lynx, GameGear, GameBoyColor, NeoGeoPocket, WonderSwan, GameBoyAdvance, Ds, PokemonMini, GameAndWatch,
             Supervision, MegaDuck, Arduboy, Vmu, Psp)
         val televisions = setOf(Atari2600, Nes, Sg1000, MasterSystem, Snes, PcEngine, SuperGrafx, Genesis, SegaCd, Jaguar, NeoGeo, Intellivision, ColecoVision,
@@ -32,7 +46,7 @@ enum class ScreenEffect(val label: String, val detail: String) {
             in handhelds -> Prefs.handheldEffect
             in televisions -> Prefs.televisionEffect
             else -> None
-        }
+        }.takeIf { it.suits(system) } ?: None
     }
 }
 
@@ -145,7 +159,7 @@ data class GameChoices(
 ) {
     fun patches(system: GameSystem): Map<String, String> = if (system != Ps2) emptyMap() else
         mapOf("armsx2_widescreen_patches" to if (widescreen) "enabled" else "disabled", "armsx2_no_interlacing_patches" to if (sharper) "enabled" else "disabled")
-    fun effect(system: GameSystem) = if (ScreenEffect.supports(system)) effect ?: ScreenEffect.default(system) else ScreenEffect.None
+    fun effect(system: GameSystem) = (effect?.takeIf { it.suits(system) } ?: ScreenEffect.default(system)).takeIf { ScreenEffect.supports(system) } ?: ScreenEffect.None
     fun ahead(system: GameSystem) = if (system in RunAhead.systems) runAhead ?: Prefs.runAhead else RunAhead.Off
     fun smooth() = smooth ?: Prefs.smoothPicture
     fun latency() = latency ?: Prefs.latency

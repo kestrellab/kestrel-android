@@ -30,6 +30,8 @@
 #include <utility>
 #include <vector>
 #include "effects.h"
+
+static std::atomic<int> shaderProblems{0};
 #include "libretro.h"
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "kestrel", __VA_ARGS__)
@@ -320,7 +322,8 @@ public:
             context = EGL_NO_CONTEXT;
         }
         display = EGL_NO_DISPLAY;
-        program = texture = 0;
+        program = texture = before = 0;
+        beforeWidth = beforeHeight = 0;
         for (Look &look : looks) look = {};
     }
 
@@ -343,6 +346,22 @@ public:
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
         if (frame.width && frame.height) {
+            // The soft LCD blends in the frame before: each new frame goes in the other texture.
+            const bool trail = effect == 5 && !frame.drawn3d;
+            if (trail && changed && !fresh) {
+                if (!before) {
+                    glGenTextures(1, &before);
+                    glBindTexture(GL_TEXTURE_2D, before);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                }
+                std::swap(texture, before);
+                std::swap(texWidth, beforeWidth);
+                std::swap(texHeight, beforeHeight);
+                std::swap(texWide, beforeWide);
+            }
             glBindTexture(GL_TEXTURE_2D, frame.drawn3d ? targetColour : texture);
             if (!frame.drawn3d && (changed || fresh)) {
                 glPixelStorei(GL_UNPACK_ALIGNMENT, frame.wide ? 4 : 2);
@@ -378,9 +397,16 @@ public:
             const float across = float(turn & 1 ? ph : pw), down = float(turn & 1 ? pw : ph);
             const float partX = frame.drawn3d ? float(frame.width) / float(targetWidth) : 1.0f;
             const float partY = frame.drawn3d ? float(frame.height) / float(targetHeight) : 1.0f;
-            if (effect > 0 && effect <= 3) {
+            if (effect > 0 && effect <= 6) {
                 const Look &look = ready(effect);
                 glUseProgram(look.program);
+                // The frame before, for the soft LCD; the same frame until there is one of the same size.
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, trail && before && beforeWidth == texWidth && beforeHeight == texHeight && beforeWide == texWide
+                    ? before : frame.drawn3d ? targetColour : texture);
+                glActiveTexture(GL_TEXTURE0);
+                glUniform1i(look.picture, 0);
+                glUniform1i(look.before, 1);
                 // Pictures of 480 lines or more are drawn on a grid of half as many, or a quarter, so the lines stay the
                 // size of the console's own.
                 float part = 1.0f;
@@ -415,7 +441,7 @@ public:
     bool upward = false;            // and whether its first row is the lowest one
     float shape = 0;                // width over height; 0 is the game's own, below 0 fills the space out of shape
     bool cover = false;             // fills the space in shape, cutting the picture's edges off
-    int effect = 0;                 // 1 LCD grid, 2 CRT, 3 scanlines (effects.h)
+    int effect = 0;                 // 1 LCD grid, 2 CRT, 3 scanlines, 4 Game Boy green, 5 soft LCD, 6 arcade CRT (effects.h)
     bool unlit = false;             // a Game Boy's screen: the LCD grid darkens mid-tones as those did
     bool twoScreens = false;        // tall because it is two screens, not because it has twice the lines
     int turn = 0;                   // quarter turns, counter-clockwise: WonderSwan and Lynx games played on their side
@@ -447,23 +473,27 @@ private:
             char text[512];
             glGetShaderInfoLog(id, sizeof text, nullptr, text);
             LOG("shader: %s", text);
+            shaderProblems++;
         }
         return id;
     }
 
     // One screen effect's program, made the first time it is used.
-    struct Look { GLuint program = 0; GLint grid = -1, output = -1, turn = -1, swapped = -1, unlit = -1, flipped = -1, part = -1; };
-    Look looks[3];
+    struct Look { GLuint program = 0; GLint picture = -1, before = -1, grid = -1, output = -1, turn = -1, swapped = -1, unlit = -1, flipped = -1, part = -1; };
+    Look looks[6];
 
     const Look &ready(int which) {
         Look &look = looks[which - 1];
         if (look.program) return look;
-        const char *bodies[] = {effects::lcd, effects::crt, effects::scanlines};
-        const std::string source = std::string(effects::common) + bodies[which - 1];
+        const char *bodies[] = {effects::lcd, effects::crt, effects::scanlines, effects::gameBoyGreen, effects::softLcd, effects::arcadeCrt};
+        const bool lottes = which == 2 || which == 6;
+        const std::string source = std::string(effects::common) + (lottes ? effects::lottes : "") + bodies[which - 1];
         look.program = glCreateProgram();
         glAttachShader(look.program, shader(GL_VERTEX_SHADER, corners));
         glAttachShader(look.program, shader(GL_FRAGMENT_SHADER, source.c_str()));
         glLinkProgram(look.program);
+        look.picture = glGetUniformLocation(look.program, "picture");
+        look.before = glGetUniformLocation(look.program, "before");
         look.grid = glGetUniformLocation(look.program, "grid");
         look.output = glGetUniformLocation(look.program, "outputSize");
         look.turn = glGetUniformLocation(look.program, "turn");
@@ -545,6 +575,9 @@ void main() {
     unsigned targetWidth = 0, targetHeight = 0;
     unsigned texWidth = 0, texHeight = 0;
     bool texWide = false, fresh = true;
+    GLuint before = 0;              // the frame before, for the soft LCD
+    unsigned beforeWidth = 0, beforeHeight = 0;
+    bool beforeWide = false;
 };
 
 // ---- The core --------------------------------------------------------------------------------------------------
@@ -1764,6 +1797,9 @@ extern "C" JNIEXPORT int kestrel_open(const char *name) {
 
 // Kotlin's emulation/Native.kt. Session keeps start and stop from overlapping each other.
 #define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_com_samgoldsteinm_kestrellab_emulation_Native_##name
+
+// How many of the picture's shaders the graphics driver refused (the self-test asks).
+JNI(jint, shaderProblems)(JNIEnv *, jobject) { return shaderProblems.load(); }
 
 // The PS Vita emulator installs the player's own firmware or font package (.PUP) into <system>/Vita3K/fs: 0 when done.
 JNI(jint, installVitaPup)(JNIEnv *env, jobject, jstring pup, jstring system) {

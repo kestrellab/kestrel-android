@@ -68,7 +68,7 @@ fun <T> PickRow(title: String, options: List<Option<T>>, chosen: T, detail: Stri
         })
 }
 
-fun effectOptions() = ScreenEffect.entries.map { Option(it, it.label, it.detail) }
+fun effectOptions(choices: List<ScreenEffect>) = choices.map { Option(it, it.label, it.detail) }
 fun latencyOptions() = SoundLatency.entries.map { Option(it, it.label, it.detail) }
 fun aheadOptions() = RunAhead.entries.map { Option(it, it.label) }
 fun touchPictureOptions() = TouchPicture.entries.map { Option(it, it.label, it.detail) }
@@ -87,7 +87,7 @@ fun GameSettingsRows(game: Game) {
     PickRow("Aspect ratio", PictureShape.entries.map { Option(it, it.label, it.detail) }, own.shape) { GameSettings.change(game) { copy(shape = it) } }
     if (TouchPicture.supports(system)) PickRow("Picture with touch buttons", following(Prefs.touchPicture, touchPictureOptions()), own.touchPicture,
         if (Pads.connected) "No effect while a controller is connected" else "") { GameSettings.change(game) { copy(touchPicture = it) } }
-    if (ScreenEffect.supports(system)) PickRow("Screen effect", following(ScreenEffect.default(system), effectOptions()), own.effect) { GameSettings.change(game) { copy(effect = it) } }
+    if (ScreenEffect.supports(system)) PickRow("Screen effect", following(ScreenEffect.default(system), effectOptions(ScreenEffect.choices(system))), own.effect) { GameSettings.change(game) { copy(effect = it) } }
     val sharpness = Resolution.choices(system)
     if (sharpness.isNotEmpty()) PickRow("Resolution", listOf(Option<String?>(null, "Default (${Resolution.label(system, Resolution.usual(system).orEmpty())})")) + sharpness.mapIndexed { index, it ->
             Option(it, Resolution.label(system, it), if (index == 0) "The console's own" else if (index >= 2) "Heavy. If the game slows down, pick a lower one" else "") },

@@ -589,10 +589,11 @@ object SelfTest {
         Session.play(game, fresh = true)
         if (!wait(20) { Session.stage == Session.Stage.Playing }) return check("a game starts for its settings", false, Session.problem)
         delay(1500)
-        for (effect in ScreenEffect.entries.drop(1)) {
+        for (effect in ScreenEffect.choices(game.system).drop(1)) {
             GameSettings.change(game) { copy(effect = effect) }
             shot("14-effect-${effect.name}")
         }
+        check("its screen effects draw", Native.shaderProblems() == 0, "${Native.shaderProblems()} refused")
         GameSettings.change(game) { copy(effect = null, shape = PictureShape.Wide) }; shot("15-shape-wide")
         GameSettings.change(game) { copy(shape = PictureShape.Original, touchPicture = TouchPicture.Fill) }; shot("15-picture-fill")
         GameSettings.change(game) { copy(touchPicture = null, hold = Pad.SELECT) }
@@ -715,6 +716,17 @@ object SelfTest {
         if (game.system in turnsBlue) check("$name shows its blue", blue(colour), "#%06X".format(colour)) else say("$name shows #%06X".format(colour))
         say("SHOT 12-play-${game.system.id}")
         delay(2500)
+        if (game.system == GameSystem.GameBoy) {
+            // The handheld effects, on the console they were made for.
+            for (effect in listOf(ScreenEffect.GameBoyGreen, ScreenEffect.SoftLcd)) {
+                GameSettings.change(game) { copy(effect = effect) }
+                delay(800)
+                say("SHOT 14-effect-${effect.name}")
+                delay(1200)
+            }
+            GameSettings.change(game) { copy(effect = null) }
+            check("the Game Boy's own screen effects draw", Native.shaderProblems() == 0, "${Native.shaderProblems()} refused")
+        }
         if (game.system in heavy) {
             say("$name has ${(Native.moments()?.size ?: 2) - 2} moments to go back to, reason ${Native.moments()?.firstOrNull()}")
             if (ScreenEffect.supports(game.system)) {
