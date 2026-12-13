@@ -1649,6 +1649,7 @@ private:
     std::vector<std::pair<unsigned, bool>> keyEvents;
     retro_keyboard_event_t keyboard = nullptr;
 
+public:
     // From any thread.
     void key(unsigned code, bool down) {
         if (!code || code >= KEYS) return;
@@ -1665,6 +1666,7 @@ private:
         if (keyEvents.size() < 256) keyEvents.emplace_back(code, down);
     }
 
+private:
     bool keyDown(unsigned code) const { return (keysHeld[code >> 6].load() >> (code & 63)) & 1; }
 
     void keyboardFrame() {
