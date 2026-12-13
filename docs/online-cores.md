@@ -98,7 +98,9 @@ is ever sent:
 3. Every device, the host too, starts the game from cold with a fresh temporary **save** folder that has only those files
    in it (the core's own files stay where they are), four controllers plugged in, and the host's clock, and answers **14 ready** before frame 0. Then **15 go**, as today.
    Some cores start with random memory, seeded from the clock (Stella, Gearcoleco; others probably too). A large console's
-   core must not: the shared patch gives it a fixed seed, or it isn't offered the large-console way.
+   core must not: the shared patch reads a seed from the core option `kestrel_seed` and uses it in place of the clock, or
+   the core isn't offered the large-console way. An option and not an environment variable, which on Windows may not reach
+   the core. The test sets it to 1. Patches for Stella's Random and Gearcoleco's first, then geolith, blueMSX, mupen.
 4. A player who leaves becomes a controller nobody touches, still plugged in, from a frame the host names. The others go on. Nobody can join until the host starts again.
 
 ### Checks
@@ -240,7 +242,8 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
 - `python3 tools/make_test_roms.py --netplay <folder>` writes them. So far: Atari 2600 and ColecoVision (with a stand-in BIOS of
   ours that only starts the cartridge), and a recording of two players over 3,600 frames. Intellivision is to come.
 - The programs clear all memory and set every flag they use, because some cores start random. Those cores also keep their
-  random generator in their states, so for them only the memory lines are compared (Stella and Gearcoleco: "memory").
+  random generator in their states, so for them only the memory lines are compared (Stella and Gearcoleco: "memory"), unless
+  they have the seed patch. A program reads only the bits a console really drives.
 - Before comparing two apps, each app compares two of its own runs, one of them having saved a state on the way, to find
   what states keep apart from the game (Windows: `KESTREL_NETPLAY_DUMP`).
 - Equal results turn a console from "proposed" to "may be coded". Ours passing doesn't prove that every game stays in step.
