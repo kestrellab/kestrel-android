@@ -295,7 +295,14 @@ fi
 if [[ $core == vita3k ]]; then
   # What it reads while running, all from its source: the host puts this in <system folder>/Vita3K. Its OpenGL shaders
   # and the trophy icons; the console's own fonts and firmware are the player's.
-  (cd "$src/vita3k" && zip -qr "$out/vita3k_assets.zip" shaders-builtin icons -x 'shaders-builtin/vulkan/*')
+  (cd "$src/vita3k" && python3 -c 'import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
+    for top in sys.argv[2:]:
+        files = sorted(os.path.join(d, f) for d, _, fs in os.walk(top) for f in fs if "/vulkan" not in d)
+        assert files, top + " is missing"
+        for name in files: out.writestr(zipfile.ZipInfo(name), open(name, "rb").read(), zipfile.ZIP_DEFLATED)
+' "$out/vita3k_assets.zip" shaders-builtin icons)
+  echo "Made vita3k_assets.zip"
   cp "$depsrc/ffmpeg/COPYING.LGPLv2.1" "$out/vita3k_ffmpeg.LICENSE.txt"
   cp "$depsrc/openssl/LICENSE.txt" "$out/vita3k_openssl.LICENSE.txt"
 fi
