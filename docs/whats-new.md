@@ -1,3 +1,4 @@
+- PSP, Wii, Wii U and Vita games: export their saves to a zip from the game page, laid out the way PPSSPP, Dolphin, Cemu and Vita3K keep them, and import them back.
 - RetroAchievements: sign in under Settings › Playing, and cartridge games show their achievements as you unlock them, with the list in the pause menu. Disc games come later.
 - A second screen: with a TV or monitor connected by cable or wirelessly, the game shows there and this device keeps the touch buttons (not for DS and 3DS, whose touch screen stays on the device).
 - Help and feedback in Settings › About: answers to common questions, and problem reports and feedback by email. If Kestrel Lab closes during a game, it offers to write a report the next time it opens.

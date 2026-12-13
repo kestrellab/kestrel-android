@@ -1,11 +1,16 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import com.samgoldsteinm.kestrellab.library.ConsoleSaves
+
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.library.CoverStyle
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.FilterNone
 import androidx.compose.material.icons.outlined.CropLandscape
@@ -184,6 +189,7 @@ fun GamePage(id: String) {
                         if (looking) "Looking for it…" else if (manual == null) "Find it online or choose a file" else "") { App.open(Page.Manual(game.id)) }
                 }
                 GlassTile(Icons.Outlined.Tune, "Game settings", Modifier.fillMaxWidth(), "Picture, sound, language and buttons, for this game") { App.open(Page.GameSettings(game.id)) }
+                if (ConsoleSaves.suits(game.system)) ConsoleSavesTiles(game)
                 if (game.system in OnlinePlay.systems) GlassTile(Icons.Outlined.Groups, "Play online", Modifier.fillMaxWidth(), "With friends, by room code") { App.open(Page.Online(game.id)) }
                 if (Share.on && !game.inParts) (game.id in Share.sending).let { sent ->
                     GlassTile(Icons.Outlined.PhoneIphone, "Send to iPhone", Modifier.fillMaxWidth(),
@@ -284,5 +290,39 @@ fun SaveTile(save: SaveState, width: Dp = 168.dp, onLong: (() -> Unit)? = null, 
 fun Pill(text: String, modifier: Modifier = Modifier, action: () -> Unit) {
     Box(modifier.tap(21.dp, action = action).height(42.dp).widthIn(min = 60.dp).glass(21.dp, 0.22f).padding(horizontal = 16.dp), Alignment.Center) {
         Txt(text, 14f, lines = 1)
+    }
+}
+
+/** PSP, Wii, Wii U and Vita: the game's saves out to a file, in the emulator's own layout, and back in. */
+@Composable
+private fun ConsoleSavesTiles(game: com.samgoldsteinm.kestrellab.library.Game) {
+    var working by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var importing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<android.net.Uri?>(null) }
+    fun work(what: suspend () -> String) {
+        if (working) return
+        working = true
+        com.samgoldsteinm.kestrellab.KestrelApp.scope.launch {
+            App.notice = try { what() } catch (problem: com.samgoldsteinm.kestrellab.library.SaveProblem) { problem.message!! }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { "That didn't work. The file may not be readable, or there isn't enough space." }
+            working = false
+        }
+    }
+    val out = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) work { val n = ConsoleSaves.export(game, uri); "Saved $n ${if (n == 1) "file" else "files"}." }
+    }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { importing = it }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        GlassTile(Icons.Outlined.FileUpload, "Export saves", Modifier.weight(1f), if (working) "Working…" else "A zip for ${game.system.label} emulators") {
+            runCatching { out.launch("${game.title} saves.zip") }.onFailure { App.notice = "This device has no file picker." }
+        }
+        GlassTile(Icons.Outlined.FileDownload, "Import saves", Modifier.weight(1f), "From a zip") {
+            runCatching { pick.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }.onFailure { App.notice = "This device has no file picker." }
+        }
+    }
+    importing?.let { from ->
+        Ask("Import these saves?", "Saves in the file replace the same saves of ${game.title}. Its current saves are backed up first, under Settings › Data › Save backup.", "Import", { importing = null }) {
+            importing = null
+            work { val n = ConsoleSaves.import(game, from); "Imported $n ${if (n == 1) "file" else "files"}." }
+        }
     }
 }
