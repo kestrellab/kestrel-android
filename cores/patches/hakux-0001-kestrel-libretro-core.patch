@@ -33,7 +33,7 @@ index 99fbd3e..c85c23e 100644
 +  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/libretro.cmake")
 +endif()
 diff --git a/native/cmake/hle.cmake b/native/cmake/hle.cmake
-index c2ca639..8d1a560 100644
+index c2ca639..2ae9420 100644
 --- a/native/cmake/hle.cmake
 +++ b/native/cmake/hle.cmake
 @@ -92,9 +92,15 @@ target_link_libraries(hakux_hle PUBLIC nc_glib nc_volk nc_spirv_reflect glslang
@@ -53,22 +53,34 @@ index c2ca639..8d1a560 100644
    ${NC_APU}/state.c
    ${NC_APU}/dsp/debug.c
    ${NC_APU}/dsp/dsp.c
+@@ -107,4 +113,8 @@ add_library(hakux_apu STATIC
+ target_include_directories(hakux_apu PRIVATE "${NC_REPO}")
+ target_compile_options(hakux_apu PRIVATE -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare
+                        -Wno-unused-variable)
+-target_link_libraries(hakux_apu PUBLIC hakux_hle aaudio log)
++if(KESTREL_LIBRETRO)
++  target_link_libraries(hakux_apu PUBLIC hakux_hle log)   # Kestrel Lab: no AAudio stream (out_libretro.c)
++else()
++  target_link_libraries(hakux_apu PUBLIC hakux_hle aaudio log)
++endif()
 diff --git a/native/cmake/libretro.cmake b/native/cmake/libretro.cmake
 new file mode 100644
-index 0000000..6f679eb
+index 0000000..cb92757
 --- /dev/null
 +++ b/native/cmake/libretro.cmake
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,15 @@
 +# Kestrel Lab: hakuX as a libretro core (libhakux_libretro.so) for Kestrel Lab's Android app, in place of the app's
 +# SDL front end (native/app/app_main.c). native/libretro/libretro.c is the front end; present.c and vsync.c are the
 +# app's, as they are. No SDL3 and no adrenotools: the frontend owns the window, and the system Vulkan driver is used.
++# Only libraries every Android device has: ANativeWindow and AHardwareBuffer come from libandroid, libmediandk is opened
++# when a game starts.
 +add_library(hakux_libretro SHARED
 +  "${CMAKE_CURRENT_SOURCE_DIR}/libretro/libretro.c"
 +  "${CMAKE_CURRENT_SOURCE_DIR}/app/present.c"
 +  "${CMAKE_CURRENT_SOURCE_DIR}/app/vsync.c"
 +)
 +target_include_directories(hakux_libretro PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/libretro")
-+target_link_libraries(hakux_libretro PRIVATE hakux_native hakux_hle android nativewindow EGL GLESv3 log)
++target_link_libraries(hakux_libretro PRIVATE hakux_native hakux_hle android EGL GLESv3 log)
 +target_link_options(hakux_libretro PRIVATE -Wl,--exclude-libs,ALL -Wl,--gc-sections)
 +set_target_properties(hakux_libretro PROPERTIES C_VISIBILITY_PRESET hidden)
 +target_compile_options(hakux_libretro PRIVATE -Wall -Wno-unused-parameter)
