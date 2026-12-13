@@ -329,7 +329,8 @@ fun TouchPad(layout: TouchLayout?) {
             maskFilter = android.graphics.BlurMaskFilter(3.5f * px, android.graphics.BlurMaskFilter.Blur.NORMAL)
         }
 
-        /** A cap of clear glass: its shadow on the picture, its body, the light on its upper half, and a bright edge. */
+        val tint = Prefs.padTint.colour
+        /** A cap of glass, clear or tinted: its shadow on the picture, its body, the light on its upper half, and a bright edge. */
         fun cap(shape: Path, on: Boolean) {
             val box = shape.getBounds()
             val down = (if (on) 1f else 3f) * px
@@ -342,6 +343,7 @@ fun TouchPad(layout: TouchLayout?) {
                 canvas.restoreToCount(saved)
             }
             drawPath(shape, Color.Black.copy(alpha = if (on) 0.12f else 0.30f))
+            tint?.let { drawPath(shape, it, alpha = if (on) 0.3f else 0.62f) }
             if (on) drawPath(shape, p.brand, alpha = 0.55f)
             drawPath(shape, Color.White.copy(alpha = if (on) 0.22f else 0.08f))
             drawPath(shape, Brush.verticalGradient(0f to Color.White.copy(alpha = if (on) 0.14f else 0.26f), 0.55f to Color.Transparent,
@@ -393,4 +395,16 @@ fun TouchPad(layout: TouchLayout?) {
                 Color.White.copy(alpha = 0.7f))
         }
     }
+}
+
+/** The colour of the touch buttons' glass: Kestrel's own set. */
+enum class PadTint(val label: String, val colour: Color?) {
+    Clear("Clear", null),
+    Smoke("Smoke", Color(0xFF15171C)),
+    Lagoon("Lagoon", Color(0xFF138A8A)),
+    Ember("Ember", Color(0xFFD9542B)),
+    Moss("Moss", Color(0xFF4F7A2A)),
+    Plum("Plum", Color(0xFF6B3A8C)),
+    Rose("Rose", Color(0xFFD45A86)),
+    Sky("Sky", Color(0xFF2F78D0)),
 }

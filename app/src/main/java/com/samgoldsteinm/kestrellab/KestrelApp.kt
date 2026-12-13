@@ -159,6 +159,7 @@ object Prefs {
     var rumbleStrength by number("controllerRumble.strength", 1f)
     var padOpacity by number("touch.opacity", 0.75f)
     var padSize by number("touch.size", 1f)
+    var padTint by choice("touch.tint", com.samgoldsteinm.kestrellab.ui.PadTint.Clear)
     var vibration by flag("touch.vibration", true)
     var playerName by text("online.name")
     var resumeGames by flag("play.resume", true)
