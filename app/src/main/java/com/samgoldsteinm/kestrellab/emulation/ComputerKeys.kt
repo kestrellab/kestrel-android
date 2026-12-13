@@ -32,7 +32,7 @@ object ComputerKeys {
     /** A real keyboard's key, typed while a computer plays. True when the computer took it. */
     fun key(event: KeyEvent): Boolean {
         if (!event.isFromSource(InputDevice.SOURCE_KEYBOARD) || event.isFromSource(InputDevice.SOURCE_GAMEPAD)) return false
-        if (event.keyboardType != KeyEvent.KEYBOARD_TYPE_ALPHABETIC) return false
+        if (event.device?.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC) return false
         val code = retro(event.keyCode) ?: return false
         if (event.repeatCount > 0) return true
         when (event.action) {
