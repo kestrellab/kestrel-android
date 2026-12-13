@@ -34,7 +34,13 @@ object OnlinePlay {
      */
     val systems = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.Genesis, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance,
         GameSystem.Sg1000, GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.PcEngine, GameSystem.NeoGeoPocket, GameSystem.WonderSwan,
-        GameSystem.Lynx, GameSystem.VirtualBoy, GameSystem.Atari7800)
+        GameSystem.Lynx, GameSystem.VirtualBoy, GameSystem.Atari7800) + newer
+
+    /**
+     * Consoles added with builds (docs/online-cores.md, section 1): measured the same on all three apps. Played only with a
+     * device that names its build and has this one, because an older app may have another revision or patches.
+     */
+    private val newer = setOf(GameSystem.Atari2600, GameSystem.ColecoVision)
 
     /**
      * This device's build of a console's emulator (docs/online-cores.md, section 1): the core, its revision from the scripts in cores,
@@ -177,6 +183,8 @@ object OnlinePlay {
         when {
             found == null -> room.decline("they don't have the game", "To join, add your own copy of ${wanted.title} to your library. It has to be exactly the same game file.")
             // The game first, then the emulator: a host with several can change to this one.
+            system in newer && wanted.build == null ->
+                room.decline("their device needs a newer Kestrel Lab on yours for this console", "Your friend needs to update Kestrel Lab to play ${system.label} online with you.")
             wanted.build != null && mine != null && !wanted.build.equals(mine, ignoreCase = true) ->
                 room.declineBuild(listOf(mine), "Your friend's device uses another version of the ${system.label} emulator, so you can't play together yet.")
             App.playing != null -> room.decline("they're playing another game", "Close the game you're playing, then join again.")
