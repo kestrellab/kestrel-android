@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import com.samgoldsteinm.kestrellab.Prefs
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -90,6 +91,10 @@ fun WifiScreen() {
                 LinkRow("Choose what to send to your iPhone", if (count + files == 0) "None yet" else amount(count, files)) { App.open(Page.WifiSend()) }
             }
             val space by produceState(0L, Share.status, Share.offers) { value = withContext(Dispatchers.IO) { Share.space() } }
+            Card("Texture packs and manuals", "Both ways with every sync. Only what a device doesn't have goes across, and nothing is replaced.") {
+                SwitchRow("HD texture packs", "Into Texture Packs, where the emulators read them. They can be large.", Prefs.syncTextures) { Prefs.syncTextures = it }
+                SwitchRow("Manuals", "For games that have none on the other device.", Prefs.syncManuals) { Prefs.syncManuals = it }
+            }
             Card("Files waiting to be added or sent", "What your iPhone sent that you haven't added yet, and what is on its way to it. Clearing them doesn't touch your library, your saves or your iPhone.") {
                 LinkRow("Clear the waiting files", Formatter.formatShortFileSize(context, space)) { emptying = true }
             }
