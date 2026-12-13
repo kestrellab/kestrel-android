@@ -36,10 +36,10 @@ What changes in the lobby's messages (unknown fields are ignored today, so older
    `welcome`, and the host keeps its seat as long. It leaves, with a message of its own, if the host goes or the time is up.
    The second `welcome` has the same `slot` and a new `token`, so that late packets of the first are dropped. Without `v` 2 it leaves, as today.
 4. The host takes the first build in **its own** order that the joiner has too.
-   - Nobody else is in the game: the host is asked, "Sam's iPhone needs another emulator for this game. Change to it and
+   - Nobody else is in the game: the host is asked, "Alex's iPhone needs another emulator for this game. Change to it and
      start again from your last save?" On yes it starts the game again with that build and sends a new `welcome`.
    - Others are playing: they are not interrupted. The joiner gets `{"kind":"full","why":"…"}`.
-   - No build in common: the joiner is told "Your device and Sam's have no emulator in common for PlayStation."
+   - No build in common: the joiner is told "Your device and Alex's have no emulator in common for PlayStation."
 5. The host remembers `can` for the room, so a third player's answer is judged against everyone's.
 
 The host knows which of its builds only it has, so it can open a room straight away on the shared one if the player picks

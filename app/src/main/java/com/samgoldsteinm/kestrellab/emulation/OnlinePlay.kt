@@ -32,15 +32,16 @@ object OnlinePlay {
      * The consoles whose emulator is built from the same source with the same patches here, on the iPhone and on
      * Windows, so that all of them run the same frames. Their names on the wire are the core's library.
      */
-    val systems = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.Genesis, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance,
-        GameSystem.Sg1000, GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.PcEngine, GameSystem.NeoGeoPocket, GameSystem.WonderSwan,
-        GameSystem.Lynx, GameSystem.VirtualBoy, GameSystem.Atari7800) + newer
-
     /**
      * Consoles added with builds (docs/online-cores.md, section 1): measured the same on all three apps. Played only with a
      * device that names its build and has this one, because an older app may have another revision or patches.
      */
     private val newer = setOf(GameSystem.Atari2600, GameSystem.ColecoVision)
+
+    val systems = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.Genesis, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance,
+        GameSystem.Sg1000, GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.PcEngine, GameSystem.NeoGeoPocket, GameSystem.WonderSwan,
+        GameSystem.Lynx, GameSystem.VirtualBoy, GameSystem.Atari7800) + newer
+
 
     /**
      * This device's build of a console's emulator (docs/online-cores.md, section 1): the core, its revision from the scripts in cores,
