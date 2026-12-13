@@ -237,7 +237,8 @@ if [[ $core == vita3k ]]; then
       --nm="$tools/llvm-nm" --ranlib="$tools/llvm-ranlib" --strip="$tools/llvm-strip" --enable-pic --disable-doc \
       --enable-runtime-cpudetect --disable-autodetect --disable-shared --enable-static --disable-programs --disable-debug \
       --disable-everything "${parts[@]}" > /dev/null && make -j"$jobs" > /dev/null && make install > /dev/null \
-      && cp libavcodec/codec_internal.h "$deps/ffmpeg/include/libavcodec/") # Vita3K calls a decoder directly, as its own copy allows
+      && cp "$src/external/ffmpeg/include/libavcodec/codec_internal.h" "$deps/ffmpeg/include/libavcodec/")
+    # Vita3K calls a decoder directly, through the copy of this internal header its own FFmpeg builds carry
     echo "Built FFmpeg 7.1.1"
   fi
 fi
