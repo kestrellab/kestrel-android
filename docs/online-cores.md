@@ -249,7 +249,8 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
 - `python3 tools/make_test_roms.py --netplay <folder>` writes them. So far: Atari 2600, ColecoVision (with a stand-in BIOS of
   ours that only starts the cartridge), Intellivision (stand-in exec and GROM) and Atari 5200 (the core's built-in OS), and a
   recording of two players over 3,600 frames that also holds keypad keys. Atari 2600 and ColecoVision give the same memory and
-  state on all three apps (netplay3, 2026-12-13).
+  state on all three apps (netplay3, 2026-12-13); Intellivision (memory) and Atari 5200 (state) too, once every app set its
+  ports to joypads (netplay4, 2026-12-13). Android plays all four online with devices that name the same build.
 - The programs clear all memory and set every flag they use, because some cores start random. Those cores also keep their
   random generator in their states, so for them only the memory lines are compared (Stella and Gearcoleco: "memory"), unless
   they have the seed patch. A program reads only the bits a console really drives.

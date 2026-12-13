@@ -36,7 +36,7 @@ object OnlinePlay {
      * Consoles added with builds (docs/online-cores.md, section 1): measured the same on all three apps. Played only with a
      * device that names its build and has this one, because an older app may have another revision or patches.
      */
-    private val newer = setOf(GameSystem.Atari2600, GameSystem.ColecoVision)
+    private val newer = setOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Intellivision, GameSystem.Atari5200)
 
     val systems = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.Genesis, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance,
         GameSystem.Sg1000, GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.PcEngine, GameSystem.NeoGeoPocket, GameSystem.WonderSwan,
