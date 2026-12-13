@@ -1,6 +1,6 @@
 # Online play between every Kestrel Lab: cores, large consoles and saves
 
-**Draft 1, 2026-12-12. Nothing here is coded.** It adds to docs/netplay.md, which stays as it is for the consoles it
+**Draft 2, 2026-12-12. Nothing here is coded.** The Windows emulators session has checked it; the others not yet. It adds to docs/netplay.md, which stays as it is for the consoles it
 lists. Nobody codes the wire format or turns a console on until the iPhone, Windows and Android sessions agree on its part.
 "Measured" below means shown by the test in "First"; everything else is a proposal.
 
@@ -20,6 +20,9 @@ A **build** is one text for everything that has to match:
   patches that only make the core build or draw.
 - `cpu`: `interp` or `jit`. Two kinds of interpreter that are measured to agree may both be `interp`. `jit` matches `jit`
   only on the same kind of processor (`jit-arm64`, `jit-x64`), until measured otherwise.
+
+The mode is mostly set by an option and not by how the core was built, so a device lists **every mode it can run**, not only
+its usual one, and choosing a build also means using that mode's forced options (section 6).
 
 What changes in the lobby's messages (unknown fields are ignored today, so older apps are not disturbed):
 
@@ -63,8 +66,10 @@ get a meaning by console, only in rooms with `v` 2:
 | GameCube | 16 to 23 the left trigger, 24 to 31 the right one, 0 to 255 |
 | All others | zero |
 
-The keypad patches for a5200, gearcoleco and freeintv read the keypad for **port 0 only**. They need player 2's as well,
-the same change in all three apps. That is a new patch set, and it doesn't touch a game without a keypad press.
+The keypad patches for a5200, gearcoleco and freeintv read the keyboard's number row, for **port 0 only**: a keyboard has no
+player. For both players, the patch in all three apps also asks, for ports 0 and 1 and `i` from 0 to 11 in the order above,
+`input_state_cb(port, RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1), 0, i)`, which the app answers from these bits. Port 0
+keeps the number row too, for playing alone. A new patch set; a game without a keypad press is not changed.
 Keyboards and mice are still not sent, so MSX is for games played with a joystick.
 
 ## 4. Small and large consoles
@@ -89,7 +94,9 @@ is ever sent:
   in docs/netplay.md), the table can name "memory" instead.
 - Memory and all large consoles: message **21 memory**, host to joiners: generation, frame (int32 each), 8 bytes. It is the
   first 8 bytes of the SHA-1 of one piece of the console's main memory (`RETRO_MEMORY_SYSTEM_RAM`, the emulator's own byte
-  order, which is the same on all our devices). The memory is cut into 120 pieces; frame f checks piece f mod 120, and the
+  order, which is the same on all our devices; Dolphin's is big-endian everywhere). Every large console's core gives it at
+  these revisions, read in their source by the Windows emulators session. MAME's is its best guess among the machine's
+  memories: the same everywhere, but not always the main processor's. The memory is cut into 120 pieces; frame f checks piece f mod 120, and the
   message is sent once, at the end of every 120 frames, for the SHA-1 of those 120 results.
 - Large and different: the match ends for everyone with "The two games no longer match." The host's save is kept up to the
   last good check. Nothing is sent again.
@@ -114,6 +121,13 @@ hour, most of it packet headers. To be measured.
 
 ## 6. The consoles
 
+The Windows app's usual core for each of these is already the one named, at that revision, so it needs no second copies.
+Its recompilers (PlayStation, Nintendo 64, GameCube) can each be switched to the interpreter by an option.
+
+**To write before `k1` means anything**: for each core, which patches each app applies, and which of them affect emulation.
+They are not the same today. Windows has mupen64plus-next 0001 and 0002, and Android only 0002; Windows has Dolphin 0003 to
+0010, and Android doesn't have 0003 (interpreter) and 0005 (cached interpreter), which this build would run on.
+
 "Today" is already played by room code (docs/netplay.md) and stays. Patch set `k1` is each core's patches that are the same
 on all three apps now.
 
@@ -123,7 +137,7 @@ on all three apps now.
 | `colecoVision` | gearcoleco @ cc4bea36, interp | small | | keypad patch for both players; same BIOS; Windows and iPhone build it for online if they use another |
 | `intellivision` | freeintv @ 23fdc033, interp | small | | the same; two BIOS files |
 | `atari5200` | a5200 @ 40c6f2f1, interp | small | | keypad patch for both players; which BIOS the core uses |
-| `segaCD` | clownmdemu @ 004044c2, interp | small, to be measured | | how a disc of several files is fingerprinted (below); no BIOS is expected, to be confirmed |
+| `segaCD` | clownmdemu @ 004044c2, interp | small, to be measured | | how a disc of several files is fingerprinted (below); no BIOS is used |
 | `neoGeo` | geolith @ b165a0df, interp | small, to be measured | `geolith_system_type` as the host's | same BIOS |
 | `neoGeoCD` | the same | large | the same | the same, and the disc |
 | `msx` | blueMSX @ 75de53a3, interp | small | `bluemsx_msxtype` fixed by the host | Android has no core yet; its machine files must be the same everywhere |
@@ -131,7 +145,7 @@ on all three apps now.
 | `ps1` | pcsx_rearmed @ 7b0e8f8f, interp | large | `pcsx_rearmed_drc=disabled`; `pcsx_rearmed_bios` as agreed | the interpreter's speed on Android; memory cards in the package |
 | `saturn` | Beetle Saturn @ 673f3e5b, interp | large | | same BIOS; Yabause is never matched with Beetle; speed on Android |
 | `n64` | mupen64plus-next @ 15bada85, interp | large | cached interpreter, RSP hle, GLideN64, `ThreadedRenderer` False, no framebuffer copies that depend on the graphics chip | speed on Android; whether the picture ever feeds back into the game |
-| `gameCube` | dolphin @ 0863ee37, interp | large | `dolphin_cpu_core=5`, one thread, DSP HLE, and the list in the iPhone's Netplay | the determinism patch on Windows; speed of the cached interpreter on the tablet; slot A only |
+| `gameCube` | dolphin @ 0863ee37, interp | large | `dolphin_cpu_core=5`, one thread, DSP HLE, and the list in the iPhone's Netplay | Android needs patches 0003 and 0005; speed of the cached interpreter on the tablet; slot A only |
 
 Two devices that both have a recompiler for the same processor (two Androids) may use `jit-arm64` for PlayStation and
 Nintendo 64, once measured. That is where the owner's rule matters most: they shouldn't play a slower game because an iPhone
@@ -174,8 +188,6 @@ the SHA-1 of the main memory or `-`.
 **iPhone**: Can Stella move to f8fa2f1f without breaking save states that players have? Which cores do ColecoVision and
 Intellivision use by default? Which of Dolphin's and GLideN64's options are only for the picture?
 
-**Windows and its emulators**: can these be built beside the usual ones: gearcoleco, freeintv, clownmdemu for discs, geolith,
-Beetle Saturn, mupen64plus-next, and Dolphin with 0010 (determinism)? Does each give its console's main memory through
-`retro_get_memory_data`?
+**Windows and its emulators**: their column of the patch list.
 
 **Android (mine)**: the speed of the PlayStation, Saturn, Nintendo 64 and GameCube interpreters on the owner's tablet.
