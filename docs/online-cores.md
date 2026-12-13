@@ -74,7 +74,7 @@ get a meaning by console, only in rooms with `v` 2:
 
 The keypad patches for a5200, gearcoleco and freeintv read the keyboard's number row, for **port 0 only**: a keyboard has no
 player. For both players, the patch in all three apps also asks, for ports 0 and 1 and `i` from 0 to 11 in the order above,
-`input_state_cb(port, RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1), 0, i)`, which the app answers from these bits. Port 0
+`input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, 16 + i)` (plain joypad: frontends mask a subclass away before answering), which the app answers from these bits. Port 0
 keeps the number row too, for playing alone. A new patch set; a game without a keypad press is not changed.
 What is rounded for sending is rounded for the player who pressed it too: everyone's core gets the same number.
 Keyboards and mice are still not sent, so MSX is for games played with a joystick.
