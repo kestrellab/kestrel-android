@@ -97,7 +97,7 @@ object Drive : Source {
 
     override val nothing get() = when {
         status != null -> "Looking in Google Drive."
-        early > 0 -> "Your iPhone has sent $early files so far. Its list comes last, so its games show up here once its sync is done."
+        early > 0 -> "Your iPhone has sent $early files so far. Its games show up here once it has sent a list of them, at the latest when its sync is done. Look again in a while."
         else -> "Nothing yet. Sync to Google Drive on the iPhone, and what it has shows up here once that is done."
     }
     override fun waiting(offer: Offer) = if (offer.key == fetching) "Downloading" else "Waiting its turn"
