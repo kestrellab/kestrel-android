@@ -1,3 +1,4 @@
 - Nintendo 3DS, for games that are already decrypted. Upright its two screens are one above the other, sideways they are side by side.
 - Phones as controllers: scan a code in Settings, under Controls, and another phone becomes a controller, with no app needed.
 - Wii: the pointer lands where your finger is.
+- **Games from Google Drive.** Settings › Data › Google Drive: choose games, BIOS files and saves your iPhone has synced there, and bring them to this device. It needs the iPhone's new sync folder, the one you can see in Google Drive. A download that stops carries on where it was.
