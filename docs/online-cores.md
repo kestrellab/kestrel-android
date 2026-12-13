@@ -219,7 +219,7 @@ stella-0001 for the iOS 18 SDK, Android's for its compiler) don't count, and eac
 | `neoGeoCD` | the same | large | the same | the same, and the disc |
 | `msx` | blueMSX @ 75de53a3, interp | small | `bluemsx_msxtype` fixed by the host | Android has no core yet; its machine files must be the same everywhere |
 | `arcade` | mame @ cbcc8281, both patches, interp | large | software lists, mouse, cheats off; rotation internal | Android has no core yet; NVRAM goes in the save package; same parent and BIOS sets |
-| `ps1` | pcsx_rearmed @ 7b0e8f8f, interp | large | `pcsx_rearmed_drc=disabled`; `pcsx_rearmed_bios` as agreed | the interpreter's speed on Android; memory cards in the package |
+| `ps1` | pcsx_rearmed @ 7b0e8f8f, interp | large (small way while builds are the same) | `pcsx_rearmed_drc=disabled`; `pcsx_rearmed_bios=HLE` for now | on in Android and Windows, the small way, memory card with the state; the interpreter's speed on real phones to be seen |
 | `saturn` | Beetle Saturn @ 673f3e5b, interp | large | | same BIOS; Yabause is never matched with Beetle; speed on Android |
 | `n64` | mupen64plus-next @ 15bada85, interp | large | cached interpreter, RSP hle, GLideN64, `ThreadedRenderer` False, and those below | speed on Android; whether the picture ever feeds back into the game |
 | `gameCube` | dolphin @ 0863ee37, interp | large | `dolphin_cpu_core=5`, one thread, DSP HLE, and the list in the iPhone's Netplay | the determinism patch on Windows; 0003 and 0005 on Android; speed of the cached interpreter on the tablet; slot A only |
@@ -307,6 +307,11 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
   states held the host's clock, file paths and leftover memory; patches bluemsx-0001 to 0006, the same in all three apps
   and part of patch set k1, take them out. With 0001-0005, Android (build 90) and the iPhone agree on all 30 lines, state
   and memory; the PC's memory lines agree, and its states follow 0006. Rooms carry the joypads only, no keyboard.
+- PlayStation (`ps1/stir.exe`, a PS-X EXE run with `pcsx_rearmed_drc` disabled and `pcsx_rearmed_bios` HLE, so no BIOS
+  file is read: both pads through the SIO, the SPU and GPU touched). The PC (build 493) and Android (run 49139470934)
+  agree on memory on all 30 lines; states differ, as measured before, so a room is checked by memory (message 21) and
+  sends the memory card with the state (section 5). Played the small way for now, between devices whose builds are the
+  same: every Android and the PC run the interpreter. The large way, and the player's own BIOS, come later.
 - The programs clear all memory and set every flag they use, because some cores start random. Those cores also keep their
   random generator in their states, so for them only the memory lines are compared (Stella and Gearcoleco: "memory"), unless
   they have the seed patch. A program reads only the bits a console really drives.
@@ -319,7 +324,7 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
 1. The test above, with Atari 2600, ColecoVision and Intellivision.
 2. Section 1 (builds), section 3 (keypads) and those three, with Atari 5200.
 3. Sega CD and Neo Geo. Then MSX (done).
-4. Sections 2, 4 and 5, with PlayStation. Then Saturn, Nintendo 64, GameCube, Neo Geo CD, Arcade.
+4. Sections 2, 4 and 5, with PlayStation (on, the small way, with the replacement BIOS). Then Saturn, Nintendo 64, GameCube, Neo Geo CD, Arcade.
 
 ## To be answered
 

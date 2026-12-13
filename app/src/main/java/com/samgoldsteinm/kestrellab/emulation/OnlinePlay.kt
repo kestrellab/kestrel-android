@@ -44,7 +44,7 @@ object OnlinePlay {
      * device that names its build and has this one, because an older app may have another revision or patches.
      */
     private val newer = setOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Intellivision, GameSystem.Atari5200,
-        GameSystem.NeoGeo, GameSystem.SegaCd, GameSystem.Msx)
+        GameSystem.NeoGeo, GameSystem.SegaCd, GameSystem.Msx, GameSystem.Ps1)
 
     val systems = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.Genesis, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance,
         GameSystem.Sg1000, GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.PcEngine, GameSystem.NeoGeoPocket, GameSystem.WonderSwan,
