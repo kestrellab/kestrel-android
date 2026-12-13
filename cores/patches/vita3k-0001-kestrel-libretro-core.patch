@@ -1,0 +1,1130 @@
+Kestrel Lab: Vita3K as a libretro core for the Android app. vita3k/libretro/libretro.cpp (new) runs a game as Vita3K's own
+app does, with its OpenGL ES renderer drawing in a context of its own that shares its pictures with the frontend's; the
+game's sound is mixed for the frontend; buttons, sticks and touch go through the state Vita3K keeps for a keyboard and a
+touch screen. The build makes that library in place of Vita3K's Android app (KESTREL_LIBRETRO), takes FFmpeg built from
+source by our script in place of the one Vita3K downloads (KESTREL_FFMPEG_DIR), and leaves curl out: nothing in the core
+fetches from the web. The sound backend can be supplied by the frontend ("Kestrel"). GPL-2.0-or-later, as Vita3K.
+
+diff --git a/external/CMakeLists.txt b/external/CMakeLists.txt
+index 4236558b..a85dffbd 100644
+--- a/external/CMakeLists.txt
++++ b/external/CMakeLists.txt
+@@ -284,7 +284,16 @@ target_include_directories(vma INTERFACE
+ if(ANDROID)
+ 	set(USE_STATIC_ANDROID_FFMPEG ON)
+ endif()
++if(KESTREL_FFMPEG_DIR)
++	# Kestrel Lab: FFmpeg built from its source with the same parts, in place of the downloaded one
++	add_library(ffmpeg INTERFACE)
++	target_include_directories(ffmpeg INTERFACE "${KESTREL_FFMPEG_DIR}/include")
++	foreach(part avformat avcodec swscale avutil avfilter swresample)
++		target_link_libraries(ffmpeg INTERFACE "${KESTREL_FFMPEG_DIR}/lib/lib${part}.a")
++	endforeach()
++else()
+ add_subdirectory(ffmpeg)
++endif()
+ if(MINGW)
+ 	# libavutil needs bcrypt; Boost.Filesystem used to pull it in
+ 	target_link_libraries(ffmpeg INTERFACE bcrypt)
+@@ -380,6 +389,10 @@ target_link_libraries(crypto INTERFACE OpenSSL::Crypto)
+ # Must be after openssl
+ add_subdirectory(psvpfstools)
+ 
++if(KESTREL_LIBRETRO)
++	# Kestrel Lab: nothing in the core fetches from the web
++	add_library(libcurl INTERFACE)
++else()
+ find_package(CURL QUIET)
+ if(NOT CURL_FOUND)
+ 	message("System curl not found, compiling curl from source")
+@@ -408,6 +421,7 @@ else()
+ 	add_library(libcurl INTERFACE)
+ 	target_link_libraries(libcurl INTERFACE CURL::libcurl)
+ endif()
++endif()
+ 
+ 
+ file(GLOB LIBATRAC9_SOURCES
+diff --git a/vita3k/CMakeLists.txt b/vita3k/CMakeLists.txt
+index a364b3c1..1ee6a24f 100644
+--- a/vita3k/CMakeLists.txt
++++ b/vita3k/CMakeLists.txt
+@@ -89,7 +89,17 @@ add_subdirectory(gdbstub)
+ add_subdirectory(packages)
+ add_subdirectory(vkutil)
+ 
+-if(ANDROID)
++if(KESTREL_LIBRETRO)
++	# Kestrel Lab: a libretro core in place of the app, for a frontend that gives it an OpenGL ES context
++	add_library(vita3k SHARED
++		libretro/libretro.cpp
++		interface.cpp
++		performance.cpp
++	)
++	target_include_directories(vita3k PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
++	target_link_libraries(vita3k PRIVATE SDL3::SDL3 EGL GLESv3 android log)
++	set_target_properties(vita3k PROPERTIES LINK_FLAGS "-Wl,--exclude-libs,ALL")
++elseif(ANDROID)
+ 	add_library(vita3k SHARED
+ 		android/jni/android_state.cpp
+ 		android/jni/filesystem_android.cpp
+@@ -188,6 +198,9 @@ if(NOT ANDROID)
+ endif()
+ 
+ set_target_properties(vita3k PROPERTIES OUTPUT_NAME Vita3K)
++if(KESTREL_LIBRETRO)
++	set_target_properties(vita3k PROPERTIES OUTPUT_NAME vita3k_libretro)
++endif()
+ 
+ if(NOT ANDROID)
+ 	set_target_properties(vita3k PROPERTIES
+@@ -417,7 +430,7 @@ elseif(WIN32)
+ 				--translationdir "$<IF:$<CXX_COMPILER_ID:MSVC>,$<TARGET_FILE_DIR:vita3k>/translations,$<TARGET_FILE_DIR:vita3k>/share/qt6/translations>"
+ 				--verbose 0 "$<TARGET_FILE:vita3k>")
+ 	endif()
+-elseif(ANDROID)
++elseif(ANDROID AND NOT KESTREL_LIBRETRO)
+ 	add_custom_command(
+ 		TARGET vita3k
+ 		POST_BUILD
+diff --git a/vita3k/audio/include/audio/state.h b/vita3k/audio/include/audio/state.h
+index 6b410614..7b874e25 100644
+--- a/vita3k/audio/include/audio/state.h
++++ b/vita3k/audio/include/audio/state.h
+@@ -84,6 +84,9 @@ public:
+     friend struct AudioState;
+ };
+ 
++// Kestrel Lab: makes the adapter for the backend named "Kestrel", when a frontend plays the sound itself
++extern std::unique_ptr<AudioAdapter> (*kestrel_audio_adapter)(AudioState &state);
++
+ struct AudioState {
+     //  the adapter must be before out_ports for the destructors to work correctly
+     std::unique_ptr<AudioAdapter> adapter;
+diff --git a/vita3k/audio/src/audio.cpp b/vita3k/audio/src/audio.cpp
+index a44df033..556bb0de 100644
+--- a/vita3k/audio/src/audio.cpp
++++ b/vita3k/audio/src/audio.cpp
+@@ -61,6 +61,8 @@ void AudioState::deinit() {
+     next_port_id = 1;
+ }
+ 
++std::unique_ptr<AudioAdapter> (*kestrel_audio_adapter)(AudioState &state) = nullptr;
++
+ void AudioState::set_backend(const std::string &adapter_name) {
+     if (adapter_name == this->audio_backend)
+         return;
+@@ -72,6 +74,8 @@ void AudioState::set_backend(const std::string &adapter_name) {
+         adapter = std::make_unique<SDLAudioAdapter>(*this);
+     } else if (adapter_name == "Cubeb") {
+         adapter = std::make_unique<CubebAudioAdapter>(*this);
++    } else if (adapter_name == "Kestrel" && kestrel_audio_adapter) {
++        adapter = kestrel_audio_adapter(*this);
+     } else {
+         LOG_ERROR("Unknown audio adapter {}", adapter_name);
+         return;
+diff --git a/vita3k/libretro/libretro.cpp b/vita3k/libretro/libretro.cpp
+new file mode 100644
+index 00000000..56833583
+--- /dev/null
++++ b/vita3k/libretro/libretro.cpp
+@@ -0,0 +1,952 @@
++// Kestrel Lab: Vita3K as a libretro core, for a frontend that gives it an OpenGL ES context.
++//
++// Vita3K runs as it does in its own app: its CPU, sound and display threads, and its OpenGL renderer on a render thread.
++// The renderer draws in an OpenGL ES 3.2 context of its own, made here and sharing its pictures with the frontend's, into
++// one of three pictures; retro_run copies the newest whole one into the frontend's framebuffer. Fences on both sides keep
++// a picture from being drawn while it is read. The sound of every port the game opens is mixed at 48 kHz for the
++// frontend, and the game's sound threads wait while enough is queued, so the frontend's pace is the game's. Buttons, sticks
++// and touch reach the game through the state Vita3K keeps for a keyboard and a touch screen.
++//
++// System files are the player's: <system>/Vita3K/fs holds the firmware and the font package the player installs (see
++// kestrel_vita3k_install_pup) and the games installed from their .vpk; the player's saves and trophies are kept in the
++// saves folder. Nothing here goes online: the update check and every download are left out of the build, the console's
++// online service stays signed out and games' own web requests are off.
++//
++// GPL-2.0-or-later, as Vita3K.
++
++#include "libretro.h"
++
++#include "archive.h"
++#include "interface.h"
++
++#include <app/functions.h>
++#include <app/session_controller.h>
++#include <audio/state.h>
++#include <config/functions.h>
++#include <config/state.h>
++#include <ctrl/ctrl.h>
++#include <ctrl/state.h>
++#include <emuenv/state.h>
++#include <modules/module_parent.h>
++#include <packages/functions.h>
++#include <renderer/frame_host.h>
++#include <touch/functions.h>
++#include <touch/state.h>
++#include <util/fs.h>
++#include <util/log.h>
++#include <util/string_utils.h>
++#include <util/system.h>
++
++#include <SDL3/SDL_events.h>
++
++#include <EGL/egl.h>
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <cstdarg>
++#include <cstring>
++#include <dlfcn.h>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <vector>
++
++// What Vita3K's own Android app supplies for the on-screen keyboard. Text entry is not offered here yet.
++namespace ime {
++void set_sdl_window(SDL_Window *) {}
++void set_keyboard_active(bool) {}
++void notify_ime_state_changed() {}
++} // namespace ime
++
++namespace {
++
++retro_environment_t environ_cb;
++retro_video_refresh_t video_cb;
++retro_audio_sample_batch_t audio_batch_cb;
++retro_input_poll_t poll_cb;
++retro_input_state_t input_cb;
++retro_log_printf_t log_cb;
++retro_hw_render_callback hw{};
++
++void say(retro_log_level level, const char *format, ...) {
++    char text[1024];
++    va_list args;
++    va_start(args, format);
++    vsnprintf(text, sizeof(text), format, args);
++    va_end(args);
++    if (log_cb)
++        log_cb(level, "[Vita3K] %s\n", text);
++}
++
++// The few OpenGL ES calls made here, looked up rather than declared, so nothing clashes with the renderer's loader.
++namespace gl {
++using uint = unsigned int;
++using sync = struct __GLsync *;
++constexpr uint FRAMEBUFFER = 0x8D40, READ_FRAMEBUFFER = 0x8CA8, DRAW_FRAMEBUFFER = 0x8CA9, COLOR_ATTACHMENT0 = 0x8CE0;
++constexpr uint TEXTURE_2D = 0x0DE1, RGBA8 = 0x8058, MIN_FILTER = 0x2801, MAG_FILTER = 0x2800, LINEAR = 0x2601;
++constexpr uint WRAP_S = 0x2802, WRAP_T = 0x2803, CLAMP_TO_EDGE = 0x812F, NEAREST = 0x2600, COLOR_BUFFER_BIT = 0x4000;
++constexpr uint SYNC_GPU_COMMANDS_COMPLETE = 0x9117, SCISSOR_TEST = 0x0C11, FRAMEBUFFER_COMPLETE = 0x8CD5;
++constexpr uint64_t TIMEOUT_IGNORED = ~0ull;
++
++void (*GenFramebuffers)(int, uint *);
++void (*DeleteFramebuffers)(int, const uint *);
++void (*BindFramebuffer)(uint, uint);
++void (*FramebufferTexture2D)(uint, uint, uint, uint, int);
++uint (*CheckFramebufferStatus)(uint);
++void (*GenTextures)(int, uint *);
++void (*DeleteTextures)(int, const uint *);
++void (*BindTexture)(uint, uint);
++void (*TexStorage2D)(uint, int, uint, int, int);
++void (*TexParameteri)(uint, uint, int);
++void (*BlitFramebuffer)(int, int, int, int, int, int, int, int, uint, uint);
++void (*Disable)(uint);
++void (*Flush)();
++sync (*FenceSync)(uint, uint);
++void (*WaitSync)(sync, uint, uint64_t);
++void (*DeleteSync)(sync);
++
++void *find(const char *name) {
++    static void *library = dlopen("libGLESv3.so", RTLD_NOW | RTLD_LOCAL);
++    void *call = library ? dlsym(library, name) : nullptr;
++    return call ? call : reinterpret_cast<void *>(eglGetProcAddress(name));
++}
++
++template <typename T>
++bool get(T &call, const char *name) {
++    call = reinterpret_cast<T>(find(name));
++    return call != nullptr;
++}
++
++bool load() {
++    return get(GenFramebuffers, "glGenFramebuffers") && get(DeleteFramebuffers, "glDeleteFramebuffers")
++        && get(BindFramebuffer, "glBindFramebuffer") && get(FramebufferTexture2D, "glFramebufferTexture2D")
++        && get(CheckFramebufferStatus, "glCheckFramebufferStatus") && get(GenTextures, "glGenTextures")
++        && get(DeleteTextures, "glDeleteTextures") && get(BindTexture, "glBindTexture")
++        && get(TexStorage2D, "glTexStorage2D") && get(TexParameteri, "glTexParameteri")
++        && get(BlitFramebuffer, "glBlitFramebuffer") && get(Disable, "glDisable") && get(Flush, "glFlush")
++        && get(FenceSync, "glFenceSync") && get(WaitSync, "glWaitSync") && get(DeleteSync, "glDeleteSync");
++}
++} // namespace gl
++
++// Where the renderer draws: three pictures, handed between its thread and the frontend's.
++class Frame final : public renderer::FrameHost {
++public:
++    int width = 960;
++    int height = 544;
++
++    // On the frontend's thread, with its context current: makes the renderer's context, sharing pictures with it.
++    bool attach() {
++        display = eglGetCurrentDisplay();
++        host_context = eglGetCurrentContext();
++        host_draw = eglGetCurrentSurface(EGL_DRAW);
++        host_read = eglGetCurrentSurface(EGL_READ);
++        if (display == EGL_NO_DISPLAY || host_context == EGL_NO_CONTEXT)
++            return false;
++        EGLint id = 0;
++        eglQueryContext(display, host_context, EGL_CONFIG_ID, &id);
++        const EGLint wanted[] = { EGL_CONFIG_ID, id, EGL_NONE };
++        EGLint found = 0;
++        if (!eglChooseConfig(display, wanted, &config, 1, &found) || found < 1)
++            return false;
++        const EGLint version[] = { EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 2, EGL_NONE };
++        context = eglCreateContext(display, config, host_context, version);
++        if (context == EGL_NO_CONTEXT)
++            return false;
++        const EGLint tiny[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
++        surface = eglCreatePbufferSurface(display, config, tiny);
++        if (surface == EGL_NO_SURFACE) {
++            eglDestroyContext(display, context);
++            context = EGL_NO_CONTEXT;
++            return false;
++        }
++        return true;
++    }
++
++    // The frontend's context, current again on its thread.
++    void restore_host() const {
++        if (display != EGL_NO_DISPLAY && host_context != EGL_NO_CONTEXT)
++            eglMakeCurrent(display, host_draw, host_read, host_context);
++    }
++
++    // On the frontend's thread: copies the newest whole picture into its framebuffer. False if there has been none yet.
++    bool present() {
++        gl::sync drawn = nullptr;
++        int index;
++        {
++            std::lock_guard<std::mutex> hold(lock);
++            if (ready >= 0) {
++                if (reading >= 0) {
++                    if (slots[reading].read)
++                        gl::DeleteSync(slots[reading].read);
++                    slots[reading].read = last_read;
++                    last_read = nullptr;
++                }
++                reading = ready;
++                ready = -1;
++                drawn = slots[reading].drawn;
++                slots[reading].drawn = nullptr;
++            }
++            index = reading;
++        }
++        if (index < 0)
++            return false;
++        Slot &slot = slots[index];
++        if (drawn) {
++            gl::WaitSync(drawn, 0, gl::TIMEOUT_IGNORED);
++            gl::DeleteSync(drawn);
++        }
++        if (!slot.read_fbo || slot.read_texture != slot.texture) {
++            if (!slot.read_fbo)
++                gl::GenFramebuffers(1, &slot.read_fbo);
++            gl::BindFramebuffer(gl::READ_FRAMEBUFFER, slot.read_fbo);
++            gl::FramebufferTexture2D(gl::READ_FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::TEXTURE_2D, slot.texture, 0);
++            slot.read_texture = slot.texture;
++        }
++        gl::Disable(gl::SCISSOR_TEST);
++        gl::BindFramebuffer(gl::READ_FRAMEBUFFER, slot.read_fbo);
++        gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, static_cast<gl::uint>(hw.get_current_framebuffer()));
++        gl::BlitFramebuffer(0, 0, slot.width, slot.height, 0, 0, slot.width, slot.height, gl::COLOR_BUFFER_BIT, gl::NEAREST);
++        gl::BindFramebuffer(gl::READ_FRAMEBUFFER, 0);
++        if (last_read)
++            gl::DeleteSync(last_read);
++        last_read = gl::FenceSync(gl::SYNC_GPU_COMMANDS_COMPLETE, 0);
++        gl::Flush();
++        shown_width = slot.width;
++        shown_height = slot.height;
++        return true;
++    }
++
++    int shown_width = 0;
++    int shown_height = 0;
++
++    // renderer::FrameHost
++    renderer::DisplayHandle handle() const override { return {}; }
++    int drawable_width() const override { return width; }
++    int drawable_height() const override { return height; }
++    std::vector<std::string> font_dirs() const override { return { "/system/fonts/" }; }
++    void *get_proc_address(const char *name) const override { return gl::find(name); }
++
++    bool make_current() override {
++        return context != EGL_NO_CONTEXT && eglMakeCurrent(display, surface, surface, context);
++    }
++
++    void done_current() override {
++        if (display != EGL_NO_DISPLAY)
++            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
++    }
++
++    // On the render thread, as a frame starts: the picture it draws into.
++    unsigned int default_fbo() const override {
++        auto *self = const_cast<Frame *>(this);
++        if (self->writing < 0)
++            self->begin();
++        return self->writing < 0 ? 0 : slots[self->writing].fbo;
++    }
++
++    // On the render thread, as a frame ends: the picture is the newest whole one.
++    void swap_buffers() override {
++        if (writing < 0)
++            return;
++        Slot &slot = slots[writing];
++        slot.drawn = gl::FenceSync(gl::SYNC_GPU_COMMANDS_COMPLETE, 0);
++        gl::Flush();
++        std::lock_guard<std::mutex> hold(lock);
++        if (ready >= 0 && slots[ready].drawn) {
++            // A picture never shown: its fence goes, and it is drawn into again.
++            gl::DeleteSync(slots[ready].drawn);
++            slots[ready].drawn = nullptr;
++        }
++        ready = writing;
++        writing = -1;
++    }
++
++    bool set_vsync(bool) override { return true; }
++
++    // On the frontend's thread, once the renderer is set up: the render thread takes the renderer's context.
++    void prepare_for_render_thread() override {
++        restore_host();
++    }
++
++    // On the frontend's thread, once the render thread has stopped.
++    void destroy_render_context() override {
++        restore_host();
++        for (Slot &slot : slots) {
++            if (slot.read_fbo)
++                gl::DeleteFramebuffers(1, &slot.read_fbo);
++            if (slot.texture)
++                gl::DeleteTextures(1, &slot.texture);
++            for (gl::sync *fence : { &slot.drawn, &slot.read }) {
++                if (*fence)
++                    gl::DeleteSync(*fence);
++                *fence = nullptr;
++            }
++            slot = {}; // its framebuffer went with the renderer's context
++        }
++        if (last_read)
++            gl::DeleteSync(last_read);
++        last_read = nullptr;
++        ready = reading = writing = -1;
++        if (surface != EGL_NO_SURFACE)
++            eglDestroySurface(display, surface);
++        if (context != EGL_NO_CONTEXT)
++            eglDestroyContext(display, context);
++        surface = EGL_NO_SURFACE;
++        context = EGL_NO_CONTEXT;
++    }
++
++private:
++    struct Slot {
++        gl::uint texture = 0; // shared by both contexts
++        gl::uint fbo = 0; // the renderer's context
++        gl::uint read_fbo = 0; // the frontend's context
++        gl::uint read_texture = 0; // what read_fbo holds
++        gl::sync drawn = nullptr; // the renderer finished it
++        gl::sync read = nullptr; // the frontend finished copying it
++        int width = 0;
++        int height = 0;
++    };
++
++    // On the render thread: picks a picture neither shown next nor being read, and readies it.
++    void begin() {
++        gl::sync read = nullptr;
++        {
++            std::lock_guard<std::mutex> hold(lock);
++            for (int i = 0; i < 3; i++) {
++                if (i != ready && i != reading) {
++                    writing = i;
++                    break;
++                }
++            }
++            if (writing < 0)
++                return;
++            read = slots[writing].read;
++            slots[writing].read = nullptr;
++        }
++        Slot &slot = slots[writing];
++        if (read) {
++            gl::WaitSync(read, 0, gl::TIMEOUT_IGNORED);
++            gl::DeleteSync(read);
++        }
++        if (!slot.texture || slot.width != width || slot.height != height) {
++            if (slot.texture)
++                gl::DeleteTextures(1, &slot.texture);
++            gl::GenTextures(1, &slot.texture);
++            gl::BindTexture(gl::TEXTURE_2D, slot.texture);
++            gl::TexStorage2D(gl::TEXTURE_2D, 1, gl::RGBA8, width, height);
++            gl::TexParameteri(gl::TEXTURE_2D, gl::MIN_FILTER, gl::LINEAR);
++            gl::TexParameteri(gl::TEXTURE_2D, gl::MAG_FILTER, gl::LINEAR);
++            gl::TexParameteri(gl::TEXTURE_2D, gl::WRAP_S, gl::CLAMP_TO_EDGE);
++            gl::TexParameteri(gl::TEXTURE_2D, gl::WRAP_T, gl::CLAMP_TO_EDGE);
++            gl::BindTexture(gl::TEXTURE_2D, 0);
++            if (!slot.fbo)
++                gl::GenFramebuffers(1, &slot.fbo);
++            gl::BindFramebuffer(gl::FRAMEBUFFER, slot.fbo);
++            gl::FramebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::TEXTURE_2D, slot.texture, 0);
++            if (gl::CheckFramebufferStatus(gl::FRAMEBUFFER) != gl::FRAMEBUFFER_COMPLETE)
++                LOG_ERROR("The picture for the frontend is incomplete");
++            slot.width = width;
++            slot.height = height;
++        }
++    }
++
++    EGLDisplay display = EGL_NO_DISPLAY;
++    EGLConfig config = nullptr;
++    EGLContext context = EGL_NO_CONTEXT;
++    EGLSurface surface = EGL_NO_SURFACE;
++    EGLContext host_context = EGL_NO_CONTEXT;
++    EGLSurface host_draw = EGL_NO_SURFACE;
++    EGLSurface host_read = EGL_NO_SURFACE;
++
++    Slot slots[3];
++    std::mutex lock;
++    int ready = -1; // the newest whole picture, not yet shown
++    int reading = -1; // the one the frontend shows; the frontend's thread only
++    int writing = -1; // the render thread only
++    gl::sync last_read = nullptr; // the frontend's thread only
++};
++
++// The game's sound: each port it opens queues here; retro_run mixes them for the frontend.
++constexpr int output_rate = 48000;
++
++struct Port final : AudioOutPort {
++    int channels = 2;
++    std::mutex lock;
++    std::condition_variable room;
++    std::vector<int16_t> queue; // stereo frames at the port's rate
++    size_t head = 0; // frames already played
++    double phase = 0;
++    float gain = 1.0f;
++
++    size_t queued() const { return queue.size() / 2 - head; }
++};
++
++class Sound final : public AudioAdapter {
++public:
++    explicit Sound(AudioState &state)
++        : AudioAdapter(state) {}
++
++    bool init() override { return true; }
++
++    AudioOutPortPtr open_port(int channels, int rate, int samples) override {
++        auto port = std::make_shared<Port>();
++        port->channels = channels;
++        port->freq = rate;
++        port->len = samples;
++        port->len_bytes = samples * channels * static_cast<int>(sizeof(int16_t));
++        port->len_microseconds = (samples * 1'000'000ULL) / std::max(rate, 1);
++        std::lock_guard<std::mutex> hold(ports_lock);
++        std::erase_if(ports, [](const std::weak_ptr<Port> &p) { return p.expired(); });
++        ports.push_back(port);
++        return port;
++    }
++
++    void audio_output(AudioOutPort &out, const void *buffer) override {
++        auto &port = static_cast<Port &>(out);
++        if (port.stopping)
++            return;
++        const int frames = port.len_bytes / (port.channels * static_cast<int>(sizeof(int16_t)));
++        // About three frontend frames are kept ahead; past that the game's sound thread waits for retro_run.
++        const size_t enough = std::max<size_t>(frames * 2, static_cast<size_t>(port.freq) * 3 / 60);
++        std::unique_lock<std::mutex> hold(port.lock);
++        port.room.wait_for(hold, std::chrono::microseconds(port.len_microseconds * 4),
++            [&] { return port.stopping || port.queued() <= enough; });
++        if (port.stopping)
++            return;
++        if (port.head > 0 && port.head * 2 >= port.queue.size() / 2) {
++            port.queue.erase(port.queue.begin(), port.queue.begin() + port.head * 2);
++            port.head = 0;
++        }
++        const auto *samples = static_cast<const int16_t *>(buffer);
++        for (int i = 0; i < frames; i++) {
++            const int16_t left = samples[i * port.channels];
++            const int16_t right = port.channels > 1 ? samples[i * port.channels + 1] : left;
++            port.queue.push_back(left);
++            port.queue.push_back(right);
++        }
++        // Never more than a second behind, if the frontend stopped asking.
++        const size_t most = static_cast<size_t>(port.freq);
++        if (port.queued() > most)
++            port.head += port.queued() - most;
++    }
++
++    void set_volume(AudioOutPort &out, float volume) override {
++        auto &port = static_cast<Port &>(out);
++        std::lock_guard<std::mutex> hold(port.lock);
++        port.gain = volume;
++    }
++
++    int get_rest_sample(AudioOutPort &out) override {
++        auto &port = static_cast<Port &>(out);
++        std::lock_guard<std::mutex> hold(port.lock);
++        return static_cast<int>(port.queued());
++    }
++
++    void wake_all_ports() override {
++        for (auto &port : live())
++            port->room.notify_all();
++    }
++
++    // On the frontend's thread: `frames` stereo frames at 48 kHz, every port mixed.
++    void mix(int16_t *out, size_t frames) {
++        std::vector<int32_t> sum(frames * 2, 0);
++        for (auto &port : live()) {
++            std::lock_guard<std::mutex> hold(port->lock);
++            const double step = static_cast<double>(port->freq) / output_rate;
++            const size_t queued = port->queued();
++            double phase = port->phase;
++            const float gain = port->gain;
++            for (size_t i = 0; i < frames; i++) {
++                const size_t at = static_cast<size_t>(phase);
++                if (at >= queued)
++                    break;
++                const int16_t *frame = &port->queue[(port->head + at) * 2];
++                sum[i * 2] += static_cast<int32_t>(frame[0] * gain);
++                sum[i * 2 + 1] += static_cast<int32_t>(frame[1] * gain);
++                phase += step;
++            }
++            const size_t used = std::min(static_cast<size_t>(phase), queued);
++            port->head += used;
++            port->phase = phase - static_cast<double>(used);
++            if (port->phase > 1.0)
++                port->phase = 0;
++            port->room.notify_all();
++        }
++        for (size_t i = 0; i < frames * 2; i++)
++            out[i] = static_cast<int16_t>(std::clamp(sum[i], -32768, 32767));
++    }
++
++private:
++    std::vector<std::shared_ptr<Port>> live() {
++        std::vector<std::shared_ptr<Port>> out;
++        std::lock_guard<std::mutex> hold(ports_lock);
++        for (auto &weak : ports) {
++            if (auto port = weak.lock())
++                out.push_back(std::move(port));
++        }
++        return out;
++    }
++
++    std::mutex ports_lock;
++    std::vector<std::weak_ptr<Port>> ports;
++};
++
++Sound *sound = nullptr;
++
++std::unique_ptr<AudioAdapter> make_sound(AudioState &state) {
++    auto adapter = std::make_unique<Sound>(state);
++    sound = adapter.get();
++    return adapter;
++}
++
++// The game, and what the frontend chose for it.
++std::unique_ptr<EmuEnvState> emuenv;
++std::unique_ptr<app::AppSessionController> session;
++Root root_paths;
++Frame frame;
++std::string title_id;
++float resolution = 1.0f;
++bool started = false;
++bool ended = false;
++
++// When the frontend stops asking for frames (its menu, the app in the background), the game pauses with it.
++std::thread watchdog;
++std::atomic<bool> watching{ false };
++std::atomic<int64_t> last_run{ 0 };
++std::atomic<bool> paused_here{ false };
++
++int64_t now_ms() {
++    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++
++void start_watchdog() {
++    last_run = now_ms();
++    watching = true;
++    watchdog = std::thread([] {
++        while (watching) {
++            std::this_thread::sleep_for(std::chrono::milliseconds(50));
++            if (watching && !paused_here && now_ms() - last_run > 200 && session) {
++                paused_here = true;
++                session->set_pause_reason(app::AppSessionPauseReason::Background, true);
++            }
++        }
++    });
++}
++
++void stop_watchdog() {
++    watching = false;
++    if (watchdog.joinable())
++        watchdog.join();
++    if (paused_here && session)
++        session->set_pause_reason(app::AppSessionPauseReason::Background, false);
++    paused_here = false;
++}
++
++const char *variable(const char *key) {
++    retro_variable var{ key, nullptr };
++    return environ_cb && environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) ? var.value : nullptr;
++}
++
++void read_options() {
++    if (const char *value = variable("vita3k_resolution"))
++        resolution = std::max(0.5f, static_cast<float>(atof(value)));
++    if (emuenv) {
++        const char *touch = variable("vita3k_touch");
++        set_rear_touchscreen(emuenv->touch, touch && !strcmp(touch, "Back panel"));
++    }
++}
++
++void shut_down(const char *why) {
++    say(RETRO_LOG_ERROR, "%s", why);
++    retro_message message{ why, 300 };
++    environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
++    environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
++}
++
++// On the frontend's thread, with its context current: the renderer, the runtime and the game.
++bool boot() {
++    frame.width = static_cast<int>(960 * resolution);
++    frame.height = static_cast<int>(544 * resolution);
++    if (!frame.attach()) {
++        shut_down("This device's graphics don't offer OpenGL ES 3.2, which the PS Vita emulator needs.");
++        return false;
++    }
++    frame.make_current();
++    if (!session->initialize_renderer(frame) || !session->initialize_runtime() || !session->load_and_run()) {
++        session->stop(app::AppSessionStopReason::LaunchFailure);
++        frame.restore_host();
++        shut_down("The PS Vita emulator could not start this game.");
++        return false;
++    }
++    frame.restore_host();
++    started = true;
++    start_watchdog();
++    return true;
++}
++
++void stop_game(app::AppSessionStopReason reason) {
++    stop_watchdog();
++    if (session && session->has_active_session())
++        session->stop(reason);
++    frame.restore_host();
++    started = false;
++}
++
++// Touch on the front screen, or the back panel, as up to four fingers.
++struct Finger {
++    bool down = false;
++    float x = 0, y = 0;
++};
++Finger fingers[4];
++
++void touch() {
++    for (unsigned i = 0; i < 4; i++) {
++        const bool down = input_cb(0, RETRO_DEVICE_POINTER, i, RETRO_DEVICE_ID_POINTER_PRESSED) != 0;
++        const float x = (input_cb(0, RETRO_DEVICE_POINTER, i, RETRO_DEVICE_ID_POINTER_X) + 0x7fff) / 65534.0f;
++        const float y = (input_cb(0, RETRO_DEVICE_POINTER, i, RETRO_DEVICE_ID_POINTER_Y) + 0x7fff) / 65534.0f;
++        Finger &finger = fingers[i];
++        if (!down && !finger.down)
++            continue;
++        if (down && finger.down && x == finger.x && y == finger.y)
++            continue;
++        SDL_TouchFingerEvent event{};
++        event.type = !finger.down ? SDL_EVENT_FINGER_DOWN : down ? SDL_EVENT_FINGER_MOTION : SDL_EVENT_FINGER_UP;
++        event.touchID = 1;
++        event.fingerID = i + 1;
++        event.x = std::clamp(down ? x : finger.x, 0.0f, 1.0f);
++        event.y = std::clamp(down ? y : finger.y, 0.0f, 1.0f);
++        event.pressure = down ? 1.0f : 0.0f;
++        handle_touch_event(emuenv->touch, event);
++        finger = { down, x, y };
++    }
++}
++
++void buttons() {
++    const auto held = [](unsigned id) { return input_cb(0, RETRO_DEVICE_JOYPAD, 0, id) != 0; };
++    struct Button {
++        unsigned id;
++        uint32_t vita;
++    };
++    static constexpr Button both[] = {
++        { RETRO_DEVICE_ID_JOYPAD_SELECT, SCE_CTRL_SELECT }, { RETRO_DEVICE_ID_JOYPAD_START, SCE_CTRL_START },
++        { RETRO_DEVICE_ID_JOYPAD_UP, SCE_CTRL_UP }, { RETRO_DEVICE_ID_JOYPAD_RIGHT, SCE_CTRL_RIGHT },
++        { RETRO_DEVICE_ID_JOYPAD_DOWN, SCE_CTRL_DOWN }, { RETRO_DEVICE_ID_JOYPAD_LEFT, SCE_CTRL_LEFT },
++        { RETRO_DEVICE_ID_JOYPAD_X, SCE_CTRL_TRIANGLE }, { RETRO_DEVICE_ID_JOYPAD_A, SCE_CTRL_CIRCLE },
++        { RETRO_DEVICE_ID_JOYPAD_B, SCE_CTRL_CROSS }, { RETRO_DEVICE_ID_JOYPAD_Y, SCE_CTRL_SQUARE },
++    };
++    uint32_t vita = 0; // the handheld's own buttons
++    uint32_t pad = 0; // a PS TV's controller, which also has L2, R2, L3 and R3
++    for (const Button &button : both) {
++        if (held(button.id)) {
++            vita |= button.vita;
++            pad |= button.vita;
++        }
++    }
++    if (held(RETRO_DEVICE_ID_JOYPAD_L)) {
++        vita |= SCE_CTRL_L;
++        pad |= SCE_CTRL_L1;
++    }
++    if (held(RETRO_DEVICE_ID_JOYPAD_R)) {
++        vita |= SCE_CTRL_R;
++        pad |= SCE_CTRL_R1;
++    }
++    if (held(RETRO_DEVICE_ID_JOYPAD_L2))
++        pad |= SCE_CTRL_L2;
++    if (held(RETRO_DEVICE_ID_JOYPAD_R2))
++        pad |= SCE_CTRL_R2;
++    if (held(RETRO_DEVICE_ID_JOYPAD_L3))
++        pad |= SCE_CTRL_L3;
++    if (held(RETRO_DEVICE_ID_JOYPAD_R3))
++        pad |= SCE_CTRL_R3;
++    const auto stick = [](unsigned index, unsigned axis) {
++        return std::clamp(input_cb(0, RETRO_DEVICE_ANALOG, index, axis) / 32767.0f, -1.0f, 1.0f);
++    };
++    std::lock_guard<std::mutex> hold(emuenv->ctrl.mutex);
++    auto &keys = emuenv->ctrl.keyboard_state;
++    keys.buttons = vita;
++    keys.buttons_ext = pad;
++    keys.axes[0] = stick(RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
++    keys.axes[1] = stick(RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
++    keys.axes[2] = stick(RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
++    keys.axes[3] = stick(RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
++}
++
++void context_reset() {
++    if (!gl::load()) {
++        shut_down("This device's graphics are missing calls the PS Vita emulator needs.");
++        return;
++    }
++    if (session && !started && !ended)
++        boot();
++}
++
++void context_destroy() {
++    if (started)
++        stop_game(app::AppSessionStopReason::FrontendShutdown);
++}
++
++// The game, found in the file the frontend opened: a .vpk or .zip is installed once, then started from where it was put.
++std::string find_game(const fs::path &path) {
++    const std::string extension = string_utils::tolower(path.extension().string());
++    if (extension == ".vpk" || extension == ".zip" || extension == ".vci") {
++        const auto contents = install_archive(*emuenv, path, nullptr,
++            [](const std::string &, const std::string &) { return false; }); // installed already: kept as it is
++        for (const ContentInfo &content : contents) {
++            if (content.state && content.category.starts_with("gd"))
++                return content.title_id;
++        }
++        say(RETRO_LOG_ERROR, "%s holds no game that could be installed", path.string().c_str());
++        return {};
++    }
++    fs::path folder = fs::is_directory(path) ? path : path.parent_path();
++    if (string_utils::tolower(path.filename().string()) == "param.sfo")
++        folder = folder.parent_path(); // sce_sys/param.sfo
++    const fs::path apps = emuenv->vita_fs_path / "ux0" / "app";
++    std::error_code same_error;
++    if (folder.parent_path() == apps || fs::equivalent(folder.parent_path(), apps, same_error))
++        return folder.filename().string();
++    if (install_contents(*emuenv, folder) == 1)
++        return emuenv->app_info.app_title_id;
++    say(RETRO_LOG_ERROR, "%s is not a PS Vita game folder", folder.string().c_str());
++    return {};
++}
++
++} // namespace
++
++// For the frontend's system files page: installs the player's firmware update file, or the font package (also a .PUP),
++// into <system>/Vita3K/fs. 0 when done.
++extern "C" RETRO_API int kestrel_vita3k_install_pup(const char *pup_path, const char *system_directory) {
++    if (!pup_path || !system_directory)
++        return -1;
++    try {
++        const fs::path vita_fs = fs::path(system_directory) / "Vita3K" / "fs";
++        fs::create_directories(vita_fs);
++        const std::string version = install_pup(vita_fs, fs::path(pup_path));
++        say(RETRO_LOG_INFO, "Installed %s (%s)", pup_path, version.empty() ? "no version" : version.c_str());
++        return 0;
++    } catch (const std::exception &error) {
++        say(RETRO_LOG_ERROR, "Could not install %s: %s", pup_path, error.what());
++        return -1;
++    }
++}
++
++RETRO_API unsigned retro_api_version() { return RETRO_API_VERSION; }
++
++RETRO_API void retro_set_environment(retro_environment_t cb) {
++    environ_cb = cb;
++    static const retro_variable variables[] = {
++        { "vita3k_resolution", "Resolution, when a game starts; 1x (960x544)|1.5x|2x|3x|4x|0.5x" },
++        { "vita3k_touch", "Touch goes to; Front screen|Back panel" },
++        { "vita3k_confirm", "Confirm button; Cross|Circle" },
++        { nullptr, nullptr },
++    };
++    cb(RETRO_ENVIRONMENT_SET_VARIABLES, const_cast<retro_variable *>(variables));
++    retro_log_callback logging{};
++    if (cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging))
++        log_cb = logging.log;
++}
++
++RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
++RETRO_API void retro_set_audio_sample(retro_audio_sample_t) {}
++RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
++RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { poll_cb = cb; }
++RETRO_API void retro_set_input_state(retro_input_state_t cb) { input_cb = cb; }
++
++RETRO_API void retro_init() {
++    kestrel_audio_adapter = make_sound;
++}
++
++RETRO_API void retro_deinit() {}
++
++RETRO_API void retro_get_system_info(retro_system_info *info) {
++    *info = {};
++    info->library_name = "Vita3K";
++    info->library_version = "8ce5acaa";
++    info->valid_extensions = "vpk|zip|vci|sfo|bin";
++    info->need_fullpath = true;
++    info->block_extract = true;
++}
++
++RETRO_API void retro_get_system_av_info(retro_system_av_info *info) {
++    *info = {};
++    info->geometry.base_width = info->geometry.max_width = static_cast<unsigned>(960 * resolution);
++    info->geometry.base_height = info->geometry.max_height = static_cast<unsigned>(544 * resolution);
++    info->geometry.aspect_ratio = 960.0f / 544.0f;
++    info->timing.fps = 60.0;
++    info->timing.sample_rate = output_rate;
++}
++
++RETRO_API void retro_set_controller_port_device(unsigned, unsigned) {}
++RETRO_API void retro_reset() {}
++
++RETRO_API bool retro_load_game(const retro_game_info *game) {
++    if (!game || !game->path)
++        return false;
++    const char *system = nullptr;
++    const char *saves = nullptr;
++    environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system);
++    environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saves);
++    if (!system)
++        return false;
++    read_options();
++    ended = false;
++    try {
++        const fs::path base = fs::path(system) / "Vita3K";
++        root_paths.set_static_assets_path(base); // data/ and shaders-builtin/, from vita3k_assets.zip
++        root_paths.set_vita_fs_path(base / "fs");
++        root_paths.set_log_path(base);
++        root_paths.set_config_path(base);
++        root_paths.set_shared_path(base);
++        root_paths.set_cache_path(base / "cache");
++        root_paths.set_patch_path(base / "patch");
++        root_paths.set_cheat_path(base / "cheats");
++        for (const fs::path &folder : { root_paths.get_vita_fs_path() / "ux0", root_paths.get_cache_path(),
++                 root_paths.get_patch_path(), root_paths.get_cheat_path(), base / "shaderlog", base / "texturelog",
++                 base / "textures" })
++            fs::create_directories(folder);
++        // The player's saves and trophies (ux0:user) live in the saves folder.
++        if (saves) {
++            const fs::path users = root_paths.get_vita_fs_path() / "ux0" / "user";
++            const fs::path kept = fs::path(saves) / "Vita3K" / "user";
++            fs::create_directories(kept);
++            if (!fs::exists(users) && !fs::is_symlink(users))
++                fs::create_directory_symlink(kept, users);
++        }
++
++        logging::init(root_paths, true);
++
++        Config config{};
++        char name[] = "vita3k";
++        char *argv[] = { name, nullptr };
++        if (config::init_config(config, 1, argv, root_paths, false) != Success) {
++            say(RETRO_LOG_ERROR, "Its settings could not be read");
++            return false;
++        }
++        config.backend_renderer = "OpenGL";
++        config.audio_backend = "Kestrel";
++        config.resolution_multiplier = resolution;
++        config.check_for_updates = false;
++        config.psn_signed_in = false;
++        config.http_enable = false;
++        config.discord_rich_presence = false;
++        config.show_welcome = false;
++        config.warn_missing_firmware = false;
++        config.v_sync = false;
++        const char *confirm = variable("vita3k_confirm");
++        config.sys_button = confirm && !strcmp(confirm, "Circle") ? SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE : SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS;
++
++        emuenv = std::make_unique<EmuEnvState>();
++        if (!app::init(*emuenv, config, root_paths)) {
++            say(RETRO_LOG_ERROR, "Its file system could not be set up");
++            emuenv.reset();
++            return false;
++        }
++        init_libraries(*emuenv);
++        app::init_apps_list(*emuenv);
++        app::load_users(*emuenv);
++
++        title_id = find_game(fs::path(game->path));
++        if (title_id.empty() || !app::init_apps_list(*emuenv)) {
++            emuenv.reset();
++            return false;
++        }
++        session = std::make_unique<app::AppSessionController>(*emuenv);
++        if (!session->begin_launch(AppLaunchRequest{ .app_path = title_id })) {
++            say(RETRO_LOG_ERROR, "%s is not installed", title_id.c_str());
++            session.reset();
++            emuenv.reset();
++            return false;
++        }
++        read_options();
++    } catch (const std::exception &error) {
++        say(RETRO_LOG_ERROR, "%s", error.what());
++        session.reset();
++        emuenv.reset();
++        return false;
++    }
++
++    hw = {};
++    hw.context_type = RETRO_HW_CONTEXT_OPENGLES3;
++    hw.context_reset = context_reset;
++    hw.context_destroy = context_destroy;
++    hw.bottom_left_origin = true;
++    hw.depth = false;
++    hw.stencil = false;
++    if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw)) {
++        say(RETRO_LOG_ERROR, "The frontend has no OpenGL ES context to give");
++        session.reset();
++        emuenv.reset();
++        return false;
++    }
++    environ_cb(RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT, nullptr);
++    say(RETRO_LOG_INFO, "Starting %s", title_id.c_str());
++    return true;
++}
++
++RETRO_API bool retro_load_game_special(unsigned, const retro_game_info *, size_t) { return false; }
++
++RETRO_API void retro_unload_game() {
++    if (started)
++        stop_game(app::AppSessionStopReason::FrontendShutdown);
++    session.reset();
++    emuenv.reset();
++    sound = nullptr;
++    for (Finger &finger : fingers)
++        finger = {};
++}
++
++RETRO_API void retro_run() {
++    if (!started) {
++        video_cb(nullptr, frame.shown_width, frame.shown_height, 0);
++        return;
++    }
++    last_run = now_ms();
++    if (paused_here.exchange(false))
++        session->set_pause_reason(app::AppSessionPauseReason::Background, false);
++
++    bool changed = false;
++    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &changed) && changed)
++        read_options();
++
++    poll_cb();
++    buttons();
++    touch();
++
++    static int16_t mixed[output_rate / 60 * 2];
++    if (sound)
++        sound->mix(mixed, output_rate / 60);
++    else
++        std::fill(std::begin(mixed), std::end(mixed), 0);
++    audio_batch_cb(mixed, output_rate / 60);
++
++    if (frame.present())
++        video_cb(RETRO_HW_FRAME_BUFFER_VALID, frame.shown_width, frame.shown_height, 0);
++    else
++        video_cb(nullptr, frame.shown_width, frame.shown_height, 0);
++
++    // The game ended, asked to start another of its programs, or stopped on an error.
++    std::optional<AppLaunchRequest> next = emuenv->take_app_launch_request();
++    if (next && next->reason != AppLaunchReason::ProcessExit) {
++        stop_game(app::AppSessionStopReason::Relaunch);
++        if (session->begin_launch(*next, false) && boot())
++            return;
++        ended = true;
++        return;
++    }
++    if (next || !session->is_running() || session->stop_requested()) {
++        stop_game(app::AppSessionStopReason::UserRequest);
++        ended = true;
++        environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
++    }
++}
++
++RETRO_API size_t retro_serialize_size() { return 0; }
++RETRO_API bool retro_serialize(void *, size_t) { return false; }
++RETRO_API bool retro_unserialize(const void *, size_t) { return false; }
++RETRO_API void retro_cheat_reset() {}
++RETRO_API void retro_cheat_set(unsigned, bool, const char *) {}
++RETRO_API unsigned retro_get_region() { return RETRO_REGION_NTSC; }
++RETRO_API void *retro_get_memory_data(unsigned) { return nullptr; }
++RETRO_API size_t retro_get_memory_size(unsigned) { return 0; }
+diff --git a/vita3k/util/CMakeLists.txt b/vita3k/util/CMakeLists.txt
+index e55d7bec..49f65eb6 100644
+--- a/vita3k/util/CMakeLists.txt
++++ b/vita3k/util/CMakeLists.txt
+@@ -24,6 +24,9 @@ if(ANDROID)
+ 	target_link_libraries(util PRIVATE adrenotools)
+ endif()
+ target_compile_definitions(util PRIVATE $<$<CONFIG:Debug,RelWithDebInfo>:TRACY_ENABLE>)
++if(KESTREL_LIBRETRO)
++	target_compile_definitions(util PRIVATE KESTREL_NO_WEB)
++endif()
+ 
+ if(NOT ANDROID)
+ 	add_executable(
+diff --git a/vita3k/util/src/net_utils.cpp b/vita3k/util/src/net_utils.cpp
+index 12c333b1..3f849ac1 100644
+--- a/vita3k/util/src/net_utils.cpp
++++ b/vita3k/util/src/net_utils.cpp
+@@ -18,7 +18,9 @@
+ #include <util/log.h>
+ #include <util/net_utils.h>
+ 
++#ifndef KESTREL_NO_WEB
+ #include <curl/curl.h>
++#endif
+ 
+ #ifdef _WIN32
+ #include <iphlpapi.h>
+@@ -335,6 +337,10 @@ bool socketSetBlocking(int sockfd, bool blocking) {
+ }
+ 
+ std::string get_web_response(const std::string &url) {
++#ifdef KESTREL_NO_WEB
++    // Kestrel Lab: no update check, compatibility list or other download
++    return {};
++#else
+     auto curl = curl_easy_init();
+     if (!curl)
+         return {};
+@@ -365,6 +371,7 @@ std::string get_web_response(const std::string &url) {
+         return response_string;
+ 
+     return {};
++#endif
+ }
+ 
+ std::string get_web_regex_result(const std::string &url, const std::regex &regex) {

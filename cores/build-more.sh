@@ -86,6 +86,14 @@ case "${1:-}" in
                     -DENABLE_RECOMPILER_TEST_HOOKS=OFF -DUSE_OPENGL=ON -DUSE_VULKAN=OFF -DUSE_BACKTRACE=OFF -DX11_API=OFF
                     -DWAYLAND_API=OFF -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DCMAKE_PREFIX_PATH="$root/build/deps-armsx2"
                     -DCMAKE_FIND_ROOT_PATH="$root/build/deps-armsx2") ;;
+  # PS Vita: Vita3K, with its ARM recompiler and its OpenGL ES renderer, through a libretro core of ours
+  # (cores/patches/vita3k-0001). Its FFmpeg and OpenSSL are built from source first (build/deps-vita3k).
+  vita3k)     url=https://github.com/Vita3K/Vita3K;                 rev=8ce5acaa34cbe48cf8cb37795249fc17cd454f68; build=cmake
+              license=COPYING.txt; target=vita3k
+              args=(-DKESTREL_LIBRETRO=ON -DKESTREL_FFMPEG_DIR="$root/build/deps-vita3k/ffmpeg"
+                    -DOPENSSL_ROOT_DIR="$root/build/deps-vita3k/openssl" -DOPENSSL_USE_STATIC_LIBS=TRUE
+                    -DUSE_DISCORD_RICH_PRESENCE=OFF -DUSE_LTO=NEVER -DSDL_CAMERA=OFF -DSDL_SHARED=OFF -DSDL_STATIC=ON
+                    -DSDL_TEST_LIBRARY=OFF -DBUILD_TESTING=OFF -DCMAKE_FIND_ROOT_PATH="$root/build/deps-vita3k/openssl") ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1
@@ -103,7 +111,7 @@ for lib in pthread rt; do "$tools/llvm-ar" rcs "$stubs/lib$lib.a"; done
 link="-static-libstdc++ -L$stubs -Wl,-z,max-page-size=16384"
 # Emulators that open discs themselves get cores/files.c, which lets them read the player's folder without a copy.
 files=
-case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin|azahar|armsx2)
+case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin|azahar|armsx2|vita3k)
   "$tools/aarch64-linux-android$api-clang" -O2 -fPIC -c "$root/cores/files.c" -o "$root/build/files.o"
   files="$root/build/files.o"
   for call in fopen fopen64 open open64 __open_2 stat stat64 lstat access; do files="$files -Wl,--wrap=$call"; done ;;
@@ -196,6 +204,36 @@ print(len(names), "patches")' "$work/patches.zip" "$patches/patches"
   args+=(-DARMSX2_PATCHES_ZIP="$work/patches.zip" -DARMSX2_PATCHES_ZIP_URL=none)
 fi
 
+if [[ $core == vita3k ]]; then
+  # The libretro header the host is built with, for the core of ours the patch adds.
+  cp "$root/app/src/main/cpp/libretro.h" "$src/vita3k/libretro/libretro.h"
+  deps="$root/build/deps-vita3k"
+  depsrc="$root/build/depsrc-vita3k"
+  mkdir -p "$deps" "$depsrc"
+  # OpenSSL, for the console's package and save encryption. Its LTS release, static, without its programs.
+  if [[ ! -f "$deps/openssl/lib/libcrypto.a" ]]; then
+    [[ -d "$depsrc/openssl" ]] || git clone -q --depth 1 --branch openssl-3.5.4 https://github.com/openssl/openssl "$depsrc/openssl"
+    (cd "$depsrc/openssl" && PATH="$tools:$PATH" ANDROID_NDK_ROOT="$ANDROID_NDK_HOME" ./Configure android-arm64 \
+      -D__ANDROID_API__=$api no-shared no-tests no-docs no-apps no-module --prefix="$deps/openssl" --libdir=lib > /dev/null \
+      && PATH="$tools:$PATH" make -j"$jobs" build_libs > /dev/null && make install_dev > /dev/null)
+    echo "Built OpenSSL 3.5.4"
+  fi
+  # FFmpeg at the version Vita3K's own builds use, with the same decoders and nothing else (its external/ffmpeg).
+  if [[ ! -f "$deps/ffmpeg/lib/libavcodec.a" ]]; then
+    [[ -d "$depsrc/ffmpeg" ]] || git clone -q --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg "$depsrc/ffmpeg"
+    parts=(--enable-decoder={aac,aac_latm,atrac3,atrac3p,atrac9,mp3,pcm_s16le,pcm_s8,h264,mpeg4,mpeg2video,mjpeg,mjpegb}
+      --enable-encoder={pcm_s16le,ffv1,mpeg4,mjpeg} --enable-muxer=avi
+      --enable-demuxer={h264,m4v,mp3,mpegvideo,mpegps,mjpeg,mov,avi,aac,pmp,oma,pcm_s16le,pcm_s8,wav}
+      --enable-parser={h264,mpeg4video,mpegaudio,mpegvideo,mjpeg,aac,aac_latm} --enable-protocol=file --enable-bsf=mjpeg2jpeg)
+    (cd "$depsrc/ffmpeg" && ./configure --prefix="$deps/ffmpeg" --target-os=android --arch=aarch64 --enable-cross-compile \
+      --cc="$tools/aarch64-linux-android$api-clang" --cxx="$tools/aarch64-linux-android$api-clang++" --ar="$tools/llvm-ar" \
+      --nm="$tools/llvm-nm" --ranlib="$tools/llvm-ranlib" --strip="$tools/llvm-strip" --enable-pic --disable-doc \
+      --enable-runtime-cpudetect --disable-autodetect --disable-shared --enable-static --disable-programs --disable-debug \
+      --disable-everything "${parts[@]}" > /dev/null && make -j"$jobs" > /dev/null && make install > /dev/null)
+    echo "Built FFmpeg 7.1.1"
+  fi
+fi
+
 built=
 case "$build" in
   ndk)
@@ -238,6 +276,13 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
 ' "$out/ppsspp_assets.zip" compat.ini flash0 ppge_atlas.meta ppge_atlas.zim font_atlas.meta font_atlas.zim \
     asciifont_atlas.meta asciifont_atlas.zim langregion.ini lang/en_US.ini adhoc-servers.json infra-dns.json)
   cat "$src/ext/ffmpeg/COPYING.LGPLv2.1" > "$out/ppsspp_ffmpeg.LICENSE.txt"
+fi
+if [[ $core == vita3k ]]; then
+  # What it reads while running, all from its source: the host puts this in <system folder>/Vita3K. Its OpenGL shaders
+  # and the trophy icons; the console's own fonts and firmware are the player's.
+  (cd "$src/vita3k" && zip -qr "$out/vita3k_assets.zip" shaders-builtin icons -x 'shaders-builtin/vulkan/*')
+  cp "$depsrc/ffmpeg/COPYING.LGPLv2.1" "$out/vita3k_ffmpeg.LICENSE.txt"
+  cp "$depsrc/openssl/LICENSE.txt" "$out/vita3k_openssl.LICENSE.txt"
 fi
 if [[ $core == dolphin ]]; then
   # The same files the iPhone app carries, all from its source: the host puts this in <system folder>/dolphin-emu.
