@@ -129,19 +129,25 @@ fun Player(game: Game) {
         val top = cutout.getTop(density)
         val upright = size.height > size.width
         val touch = !Pads.connected
+        // A TV or monitor shows the game; this device keeps only the buttons.
+        val tv = TvScreen.display?.takeIf { TvScreen.suits(game.system) }
         // Upright, the picture takes the top and the buttons the rest. Sideways it has the whole height.
         val picture = if (upright && touch) Rect(left, top, size.width - right, top +
             // Two screens, one above the other, get more of the height.
             if (game.system.twoScreens) minOf((size.height - top) * 3 / 5, if (game.system == GameSystem.N3ds) size.width * 6 / 5 else size.width * 3 / 2) else minOf((size.height - top) * 11 / 20, size.width * 9 / 10))
         else Rect(left, if (upright) top else 0, size.width - right, size.height)
-        SideEffect { Session.area(picture, touch) }
+        SideEffect { if (tv == null) Session.area(picture, touch) }
 
-        AndroidView({ context ->
+        if (tv != null) {
+            TvPicture(tv)
+            Txt("Playing on ${tv.name}", 14f, weight = 600, colour = Color.White.copy(alpha = 0.5f), lines = 1,
+                modifier = Modifier.align(Alignment.Center))
+        } else AndroidView({ context ->
             SurfaceView(context).apply {
                 holder.addCallback(object : SurfaceHolder.Callback {
                     override fun surfaceCreated(holder: SurfaceHolder) = Session.surface(holder.surface)
                     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Session.applyArea()
-                    override fun surfaceDestroyed(holder: SurfaceHolder) = Session.surface(null)
+                    override fun surfaceDestroyed(holder: SurfaceHolder) = Session.drop(holder.surface)
                 })
             }
         }, Modifier.fillMaxSize())
@@ -149,8 +155,8 @@ fun Player(game: Game) {
         if (Session.stage == Session.Stage.Playing) {
             val bottom = size.height - with(density) { 12.dp.roundToPx() }
             if (touch) {
-                val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize) {
-                    touchLayout(game.system, size, left.toFloat(), right.toFloat(), if (upright) picture.bottom.toFloat() else 0f, bottom.toFloat(),
+                val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize, tv) {
+                    touchLayout(game.system, size, left.toFloat(), right.toFloat(), if (upright && tv == null) picture.bottom.toFloat() else 0f, bottom.toFloat(),
                         density.density, Prefs.padSize, Session.wii)
                 }
                 TouchPad(layout)

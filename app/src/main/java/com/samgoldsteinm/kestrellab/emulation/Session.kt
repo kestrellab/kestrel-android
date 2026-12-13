@@ -428,6 +428,9 @@ object Session {
         if (stage == Stage.Playing) Native.surface(next)
     }
 
+    /** A screen going away: only if it is the one being drawn on, since the next may have come first (a TV connected). */
+    fun drop(gone: Surface) { if (surface === gone) surface(null) }
+
     /** Where the picture may be, in pixels. */
     fun area(next: Rect, touch: Boolean) {
         if (next == area && touch == touching) return

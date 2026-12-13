@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        com.samgoldsteinm.kestrellab.ui.TvScreen.watch(this)
         if (Session.stage == Session.Stage.Playing) Reports.playing(App.playing)
         Session.foreground()
         Share.foreground()

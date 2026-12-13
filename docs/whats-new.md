@@ -1,3 +1,4 @@
+- A second screen: with a TV or monitor connected by cable or wirelessly, the game shows there and this device keeps the touch buttons (not for DS and 3DS, whose touch screen stays on the device).
 - Help and feedback in Settings › About: answers to common questions, and problem reports and feedback by email. If Kestrel Lab closes during a game, it offers to write a report the next time it opens.
 - With a controller, the pause menu has Buttons: change what each button does for the game you are playing.
 - 3DS games that use tilt and turn read this device's motion sensors.
