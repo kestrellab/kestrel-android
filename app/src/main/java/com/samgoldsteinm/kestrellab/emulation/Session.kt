@@ -135,7 +135,9 @@ object Session {
                     val file = if (game.system == GameSystem.Ps2 && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
                     Achievements.prepare(game.system, online != null)
                     Native.start("lib${game.system.core}_libretro.so", data,
-                        if (disc) GameFiles.FOLDER + file else "${saves.path}/${game.id}.$ending", system.path,
+                        if (disc) GameFiles.FOLDER + file else "${saves.path}/${game.id}.$ending",
+                        // blueMSX reads its machines straight from the folder it is given; the others add their own name.
+                        if (game.system == GameSystem.Msx) File(system, "bluemsx").path else system.path,
                         own.path, if (guest) "" else "${saves.path}/${game.id}.sav", content.path, options, online != null)?.let { return@withContext it }
                     val state = from ?: if (fresh || guest || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
                     if (state != null) note = open(state)

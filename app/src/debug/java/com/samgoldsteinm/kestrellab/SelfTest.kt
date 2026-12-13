@@ -193,7 +193,7 @@ object SelfTest {
             val file = File(root, name.substringAfter('/')).apply { writeBytes(program) }
             val problem = withContext(Dispatchers.IO) {
                 // blueMSX reads its machines and C-BIOS from the files that come with the app.
-                val from = if (console.id == GameSystem.Msx.id) com.samgoldsteinm.kestrellab.emulation.EngineFiles.folder(GameSystem.Msx)!! else system
+                val from = if (console.id == GameSystem.Msx.id) File(com.samgoldsteinm.kestrellab.emulation.EngineFiles.folder(GameSystem.Msx)!!, "bluemsx") else system
                 Native.start("lib${console.core}_libretro.so", program, file.path, from.path, saves.path, "", content.path,
                     arrayOf("kestrel_seed", "1") + if (console.id == GameSystem.NeoGeo.id) arrayOf("geolith_system_type", "aes") else emptyArray(), false)
             }
