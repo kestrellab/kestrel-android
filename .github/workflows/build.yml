@@ -100,7 +100,13 @@ jobs:
             printf '%s' "$SIGNING_KEY_P12" | base64 -d > "$RUNNER_TEMP/key.p12"
             export KESTREL_SIGNING_KEY="$RUNNER_TEMP/key.p12"
           fi
-          gradle assembleDebug assembleRelease --stacktrace
+          # Maven Central sometimes turns a build away for a moment (429): that alone is worth another try.
+          set -o pipefail
+          for wait in 60 180 0; do
+            if gradle assembleDebug assembleRelease --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then break; fi
+            if [ "$wait" = 0 ] || ! grep -q "status code 429" "$RUNNER_TEMP/gradle.log"; then rm -f "$RUNNER_TEMP/key.p12"; exit 1; fi
+            sleep "$wait"
+          done
           rm -f "$RUNNER_TEMP/key.p12"
       - name: Check the signature and the libraries
         run: |
