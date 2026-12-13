@@ -132,19 +132,21 @@ hour, most of it packet headers. To be measured.
 The Windows app's usual core for each of these is already the one named, at that revision, so it needs no second copies.
 Its recompilers (PlayStation, Nintendo 64, GameCube) can each be switched to the interpreter by an option.
 
-**Patches that count** (Windows' list by its emulators session, Android's from `cores/patches`; the iPhone's is to come):
+**Patches that count** (Windows' list by its emulators session, Android's from `cores/patches`; the iPhone's
+by its own session):
 
-| Core | Affects emulation | Windows | Android |
-|---|---|---|---|
-| dolphin | determinism (iPhone's and Android's 0010) | **no: to be ported to MSVC** | yes |
-| dolphin | 0003 interpreter fast paths, 0005 threaded cached interpreter | yes | **no** |
-| dolphin | 0006 motion and disc changes | yes | yes |
-| mame | alg-laserdisc, for American Laser Games machines only | yes | no core yet |
-| gearcoleco, freeintv, a5200 | keypad for both players, to be written | player 1 only | no |
+| Core | Affects emulation | iPhone | Windows | Android |
+|---|---|---|---|---|
+| dolphin | determinism (iPhone's and Android's 0010) | yes | **no: to be ported to MSVC** | yes |
+| dolphin | 0003 interpreter fast paths, 0005 threaded cached interpreter | yes | yes | **no** |
+| dolphin | 0006 motion and disc changes | yes | yes | yes |
+| mame | alg-laserdisc, for American Laser Games machines only; nvram-flush counted too, to be safe | yes | yes | no core yet |
+| gearcoleco, freeintv, a5200 | keypad for both players, to be written | player 1 only | player 1 only | no |
 
 Windows' own dolphin-0010 is something else: networking, off by default. The numbers differ between the apps, so a patch set is
-defined by what is in it and never by numbers. Not counted: dolphin 0004 and 0007 to 0009, both mupen64plus-next patches,
-pcsx_rearmed 0001, clownmdemu 0001 and 0002, mame nvram-flush, Android's stella 0001. Windows has no patches for stella,
+defined by what is in it and never by numbers. Not counted: dolphin 0004 and 0007 to 0009, both mupen64plus-next patches
+(0001's part in libretro.c is still to be compared), pcsx_rearmed 0001, clownmdemu 0001 and 0002, and the stella 0001 of
+the iPhone and Android. Windows has no patches for stella,
 geolith, bluemsx and Beetle Saturn. An .smd file and the same game as .bin don't match by fingerprint.
 
 "Today" is already played by room code (docs/netplay.md) and stays. Patch set `k1` is each core's patches that are the same
@@ -189,7 +191,9 @@ would need it.
 ### Fractions
 
 A compiler may join a multiplication and an addition into one step on ARM and not on x64, which changes the last digit. Our ARM builds
-use clang, which does this unless told not to; Windows builds Dolphin with MSVC, which doesn't. So the shared builds of Nintendo 64, GameCube and Saturn need `-ffp-contract=off` and no fast-math in every app. Measure
+use clang, which does this unless told not to; Windows builds Dolphin with MSVC, which doesn't. So the shared builds of Nintendo 64, GameCube and Saturn need `-ffp-contract=off` and no fast-math in every app. mupen64plus-next's own makefile
+asks for `-Ofast -ffast-math`, and pcsx_rearmed's for `-ffast-math`, so in those it has to be taken out, not only left unset
+(PlayStation may not mind: its arithmetic is in whole numbers. The test says). Measure
 what that costs playing alone first: where it slows a core, the online build is a second copy, and the usual one stays.
 Dolphin's 0003 and 0005 change its interpreter, so every app has both in the shared build.
 
@@ -226,7 +230,7 @@ the SHA-1 of the main memory or `-`.
 
 ## To be answered
 
-**iPhone**: its column of the patch list, with compiler flags. **Windows app**: does all this fit its
+**Windows app**: does all this fit its
 netplay code?
 
 **Android (mine)**: the speed of the PlayStation, Saturn, Nintendo 64 and GameCube interpreters on the owner's tablet.
