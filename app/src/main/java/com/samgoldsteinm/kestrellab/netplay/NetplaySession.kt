@@ -114,7 +114,10 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private var accepted = false
     private var greeted = false
     private var frameRate = 60.0
-    private val joinBy = now() + 30 * SECOND
+    private var joinBy = now() + 30 * SECOND
+    /** The joiner: the host can change emulator (its welcome said v 2), and this device is waiting for its second welcome. */
+    private var twoWay = false
+    private var waitingForBuild = false
 
     // ---- Frames ----------------------------------------------------------------------------------------------------
 
@@ -193,6 +196,28 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         end(problem) { if (to != null) lobby.signal(to, buildJsonObject { put("kind", "no"); put("why", why) }) }
     }
 
+    /**
+     * The joiner has the game but not the host's emulator build: `can` is every build it has for this console, best first. A
+     * host that can change waits for the answer, and this device stays for a minute for its second welcome.
+     */
+    fun declineBuild(can: List<String>, problem: String) {
+        val (to, stay) = synchronized(lock) {
+            val stay = twoWay && !closed
+            if (stay) {
+                waitingForBuild = true
+                joinBy = now() + 60 * SECOND
+                players[0] = null
+                tell("Asking the host to change to an emulator this device has…")
+            }
+            hostId to stay
+        }
+        val message = buildJsonObject {
+            put("kind", "no"); put("why", "their device has another emulator for this console"); put("code", "core")
+            put("can", buildJsonArray { can.forEach { add(it) } })
+        }
+        if (stay) run { if (to != null) lobby.signal(to, message) } else end(problem) { if (to != null) lobby.signal(to, message) }
+    }
+
     /** Leaves the room. From any thread. */
     fun leave() = end(null)
 
@@ -226,7 +251,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             }
             if (nextLocal <= frame + delay) {
                 val pad = game.pad()
-                while (nextLocal <= frame + delay) hold(slot, nextLocal++, pad.buttons and 0xFFFF, pad.lx, pad.ly, pad.rx, pad.ry)
+                while (nextLocal <= frame + delay) hold(slot, nextLocal++, pad.buttons and 0x0FFFFFFF, pad.lx, pad.ly, pad.rx, pad.ry)
                 if (hosting) confirm()
                 sendInputs()
             }
@@ -380,6 +405,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 player.welcomed = true
                 player.lobbyId to buildJsonObject {
                     put("kind", "welcome")
+                    put("v", 2)
                     put("slot", player.slot)
                     put("token", token)
                     put("game", game.json())
@@ -410,6 +436,10 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 val theirs = data["game"] as? JsonObject ?: return end("The host's game couldn't be read")
                 synchronized(lock) {
                     if (closed || players[0] != null) return
+                    // A second welcome only from the same host, for the same place.
+                    if (waitingForBuild && (from != hostId || data.text("slot")?.toIntOrNull() != slot)) return
+                    waitingForBuild = false
+                    twoWay = data.text("v") == "2"
                     val host = Player(0, from, data.text("host") ?: "Host")
                     host.candidates = candidates(data)
                     reach = host.candidates
@@ -423,17 +453,25 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                     show()
                 }
             }
-            "full" -> return if (hosting) Unit else end("That room is full")
+            "full" -> return if (hosting) Unit else end(data.text("why")?.take(200) ?: "That room is full")
             "hello" -> synchronized(lock) {
                 val player = players.firstOrNull { hosting && it?.lobbyId == from } ?: return
                 player.candidates = candidates(data)
                 reach = player.candidates
                 player.until = now() + 25 * SECOND
             }
-            "no" -> return synchronized(lock) {
-                val player = players.firstOrNull { hosting && it?.lobbyId == from } ?: return
-                players[player.slot] = null
-                tell("${player.name} can't join: ${data.text("why").orEmpty()}")
+            "no" -> {
+                val (player, console) = synchronized(lock) {
+                    val player = players.firstOrNull { hosting && it?.lobbyId == from } ?: return
+                    players[player.slot] = null
+                    tell("${player.name} can't join: ${data.text("why").orEmpty()}")
+                    player to game?.system
+                }
+                // This device has one build for each console, so there is nothing to change to.
+                if (data.text("code") == "core") run {
+                    lobby.signal(from, buildJsonObject { put("kind", "full"); put("why", "Your device and ${name}'s have no emulator in common for ${consoleName(console)}.") })
+                }
+                return
             }
             else -> return
         }
@@ -772,7 +810,10 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         synchronized(lock) {
             if (closed) return false
             val now = now()
-            if (!hosting && players[0] == null && now > joinBy) { end("No one answered in that room. Check the code with your friend."); return false }
+            if (!hosting && players[0] == null && now > joinBy) {
+                end(if (waitingForBuild) "The host's device didn't change to an emulator this one has." else "No one answered in that room. Check the code with your friend.")
+                return false
+            }
             val probe = now - probed > SECOND / 10
             if (probe) probed = now
             for (s in 0 until PLAYERS) {
@@ -863,6 +904,8 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     // ---- What the player sees --------------------------------------------------------------------------------------
 
     private fun tell(text: String) { notice = text; show() }
+
+    private fun consoleName(id: String?) = id?.let { com.samgoldsteinm.kestrellab.library.GameSystem.of(it)?.label } ?: "this console"
 
     private fun show() {
         if (closed) return

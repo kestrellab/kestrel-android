@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.BuildConfig
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Library
@@ -34,6 +35,13 @@ object OnlinePlay {
     val systems = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.Genesis, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance,
         GameSystem.Sg1000, GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.PcEngine, GameSystem.NeoGeoPocket, GameSystem.WonderSwan,
         GameSystem.Lynx, GameSystem.VirtualBoy, GameSystem.Atari7800)
+
+    /**
+     * This device's build of a console's emulator (docs/online-cores.md, section 1): the core, its revision from cores/*.sh,
+     * the patch set every app has the same (`k1`) and the processor mode. Only interpreters here so far.
+     */
+    fun build(system: GameSystem): String? = BuildConfig.CORE_REVISIONS.split(',').firstOrNull { it.startsWith("${system.core}=") }
+        ?.substringAfter('=')?.let { "${system.core}_libretro@$it+k1:interp" }
 
     /** The room, while there is one. */
     var status by mutableStateOf<NetplayStatus?>(null)
@@ -78,7 +86,7 @@ object OnlinePlay {
         // As it is inside its zip, so a friend's unpacked copy is the same game.
         val data = Library.read(game)
         val identity = GameDescription.identify(data.size.toLong()) { data.inputStream() }
-        return GameDescription(game.title, game.system.id, identity.sha256, identity.contentKey, data.size.toLong(), "${game.system.core}_libretro")
+        return GameDescription(game.title, game.system.id, identity.sha256, identity.contentKey, data.size.toLong(), "${game.system.core}_libretro", build = build(game.system))
     }
 
     /** Opens a room and starts the game in it; the code is shown over the game. */
@@ -122,6 +130,8 @@ object OnlinePlay {
         room.status.collect { next ->
             if (session !== room) return@collect
             status = next
+            // Back to finding: the host is changing emulator, and its second welcome is to be looked at again.
+            if (next.phase == NetplayPhase.FINDING) looked = false
             if (next.phase == NetplayPhase.FOUND && !looked) {
                 looked = true
                 open(room, next.game ?: return@collect)
@@ -163,8 +173,12 @@ object OnlinePlay {
             busy = null
         }
         if (session !== room) return
+        val mine = build(system)
         when {
             found == null -> room.decline("they don't have the game", "To join, add your own copy of ${wanted.title} to your library. It has to be exactly the same game file.")
+            // The game first, then the emulator: a host with several can change to this one.
+            wanted.build != null && mine != null && !wanted.build.equals(mine, ignoreCase = true) ->
+                room.declineBuild(listOf(mine), "Your friend's device uses another version of the ${system.label} emulator, so you can't play together yet.")
             App.playing != null -> room.decline("they're playing another game", "Close the game you're playing, then join again.")
             else -> Session.play(found, fresh = true, online = Session.Online(Seat(room), false, wanted.options, started = { _, _ -> room.accept() },
                 failed = { why -> room.decline("the game didn't start on their device", why) }, left = { leave() }))

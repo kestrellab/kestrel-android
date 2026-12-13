@@ -36,6 +36,8 @@ data class GameDescription(
     val core: String,
     /** Every core option's value. */
     val options: Map<String, String> = emptyMap(),
+    /** Everything about the core that has to match, `<core>@<revision>+<patch set>:<cpu>` (docs/online-cores.md, section 1). Null from older apps. */
+    val build: String? = null,
 ) {
     /** The same game file. Its name and title don't matter. */
     fun sameGame(other: GameDescription): Boolean =
@@ -50,6 +52,7 @@ data class GameDescription(
         put("contentKey", contentKey)
         put("size", size)
         put("core", core)
+        build?.let { put("build", it) }
         put("options", buildJsonObject { options.forEach { (key, value) -> put(key, value) } })
     }
 
@@ -64,6 +67,7 @@ data class GameDescription(
             contentKey = json.text("contentKey"),
             size = json.text("size")?.toLongOrNull() ?: 0,
             core = json.text("core").orEmpty(),
+            build = json.text("build")?.takeIf { it.length <= 120 && it.all { c -> c.isLetterOrDigit() || c in "_-@+:." } },
             options = (json["options"] as? JsonObject).orEmpty().mapNotNull { (key, value) -> (value as? JsonPrimitive)?.contentOrNull?.let { key to it } }.toMap(),
         )
 

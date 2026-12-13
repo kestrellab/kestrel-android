@@ -99,6 +99,8 @@ private class Faces(
 private enum class Stick { None, First, Second }
 
 private val twoKeys = listOf(Pad.B to "B", Pad.A to "A")
+/** The whole keypad, in its own order (1 2 3 / 4 5 6 / 7 8 9 / * 0 #), as the cores' keypad patch reads it. */
+private fun keypad(star: String, hash: String) = (0 until 12).map { Pad.key(it) to listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", star, "0", hash)[it] }
 private val diamond = listOf(Pad.B to "B", Pad.A to "A", Pad.Y to "Y", Pad.X to "X")
 private val shoulderL = Pad.L to "L"
 private val shoulderR = Pad.R to "R"
@@ -132,8 +134,7 @@ private fun faces(system: GameSystem, wii: WiiController? = null): Faces = when 
     GameSystem.GameGear -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null)
     GameSystem.PcEngine, GameSystem.SuperGrafx -> Faces(listOf(Pad.B to "II", Pad.A to "I"), start = "RUN")
     GameSystem.Atari2600 -> Faces(listOf(Pad.B to "FIRE"), start = "RESET")
-    GameSystem.Atari5200 -> Faces(listOf(Pad.B to "2", Pad.A to "1"), select = "PAUSE",
-        extra = listOf(Pad.Y to "*", Pad.X to "#", Pad.R to "0", Pad.R2 to "1", Pad.L2 to "3", Pad.R3 to "5", Pad.L3 to "7"))
+    GameSystem.Atari5200 -> Faces(listOf(Pad.B to "2", Pad.A to "1"), select = "PAUSE", extra = keypad("*", "#"))
     GameSystem.Atari7800 -> Faces(listOf(Pad.B to "1", Pad.A to "2"), start = "PAUSE", right = Pad.X to "RESET")
     GameSystem.Lynx -> Faces(twoKeys, select = null, start = "PAUSE", left = Pad.L to "OPT 1", right = Pad.R to "OPT 2")
     GameSystem.Jaguar -> Faces(listOf(Pad.Y to "C", Pad.B to "B", Pad.A to "A"), select = "PAUSE", start = "OPTION",
@@ -143,10 +144,8 @@ private fun faces(system: GameSystem, wii: WiiController? = null): Faces = when 
     GameSystem.NeoGeoPocket -> Faces(listOf(Pad.B to "A", Pad.A to "B"), select = null, start = "OPTION")
     GameSystem.WonderSwan -> Faces(twoKeys, select = "TURN", extra = listOf(Pad.R2 to "Y1", Pad.R to "Y2", Pad.L2 to "Y3", Pad.L to "Y4"))
     GameSystem.NeoGeo -> Faces(listOf(Pad.B to "A", Pad.A to "B", Pad.Y to "C", Pad.X to "D"), select = "COIN")
-    GameSystem.ColecoVision -> Faces(listOf(Pad.B to "L", Pad.A to "R"), select = "#", start = "*",
-        extra = listOf(Pad.Y to "1", Pad.X to "2", Pad.L to "3", Pad.R to "4", Pad.L2 to "5", Pad.R2 to "6", Pad.L3 to "7", Pad.R3 to "8"))
-    GameSystem.Intellivision -> Faces(listOf(Pad.A to "L", Pad.Y to "TOP", Pad.B to "R"), select = "SWAP", start = "PAUSE",
-        extra = listOf(Pad.L2 to "CLR", Pad.L3 to "0", Pad.R3 to "5", Pad.R2 to "ENT"))
+    GameSystem.ColecoVision -> Faces(listOf(Pad.B to "L", Pad.A to "R"), select = null, start = null, extra = keypad("*", "#"))
+    GameSystem.Intellivision -> Faces(listOf(Pad.A to "L", Pad.Y to "TOP", Pad.B to "R"), select = "SWAP", start = "PAUSE", extra = keypad("CLR", "ENT"))
     GameSystem.PokemonMini -> Faces(twoKeys, select = "POWER", start = null, left = Pad.L to "SHAKE", right = Pad.R to "C")
     GameSystem.Vectrex -> Faces(listOf(Pad.A to "1", Pad.B to "2", Pad.X to "3", Pad.Y to "4"), select = null, start = null, row = true)
     GameSystem.GameAndWatch -> Faces(listOf(Pad.B to "2", Pad.A to "1", Pad.Y to "4", Pad.X to "3"), select = null, start = null,
@@ -209,10 +208,13 @@ fun touchLayout(system: GameSystem, size: IntSize, left: Float, right: Float, to
     }
     // The small keys clear the main ones, and the right shoulder clears them.
     var over = keys.minOf { it.y - it.r }
-    faces.extra.chunked(4).asReversed().forEach { row ->
-        val y = over - 27 * dp
-        row.forEachIndexed { i, (button, label) -> keys += TouchKey(button, label, keysX + (i - (row.size - 1) / 2f) * 42 * dp, y, 18 * dp) }
-        over = y - 18 * dp
+    // A whole keypad (twelve keys) is three to a row like the real one, and smaller, so its four rows still fit sideways.
+    val pad = faces.extra.size == 12
+    val (columns, step, radius) = if (pad) Triple(3, 36f, 15f) else Triple(4, 42f, 18f)
+    faces.extra.chunked(columns).asReversed().forEach { row ->
+        val y = over - (radius + 9) * dp
+        row.forEachIndexed { i, (button, label) -> keys += TouchKey(button, label, keysX + (i - (row.size - 1) / 2f) * step * dp, y, radius * dp) }
+        over = y - radius * dp
     }
     val shoulder = middle - 128 * dp
     val least = top + 22 * dp

@@ -31,6 +31,8 @@ object Pad {
     const val R2 = 1 shl 13
     const val L3 = 1 shl 14
     const val R3 = 1 shl 15
+    /** A keypad's key, 0 to 11 for 1-9, *, 0, #: the cores' keypad patch reads them on every port (docs/online-cores.md, section 3). */
+    fun key(i: Int) = 1 shl (16 + i)
 }
 
 /** Controllers and the touch buttons, gathered into what each player is holding. */

@@ -26,6 +26,10 @@ android {
         // ScreenScraper's login for this program, for finding manuals. In base64, because a password may hold any sign.
         for ((field, secret) in listOf("SCREENSCRAPER_ID" to "SCREENSCRAPER_DEV_ID", "SCREENSCRAPER_PASSWORD" to "SCREENSCRAPER_DEV_PASSWORD"))
             buildConfigField("String", field, "\"${Base64.getEncoder().encodeToString(System.getenv(secret).orEmpty().toByteArray())}\"")
+        // Every core's pinned revision, for online play's build names (docs/online-cores.md, section 1).
+        val revisions = rootDir.resolve("cores").listFiles { file -> file.name.endsWith(".sh") }.orEmpty().sortedBy { it.name }
+            .flatMap { it.readLines() }.mapNotNull { Regex("""^\s*([a-z0-9_]+)\)\s.*rev=([0-9a-f]{8})""").find(it)?.destructured?.let { (core, rev) -> "$core=$rev" } }
+        buildConfigField("String", "CORE_REVISIONS", "\"${revisions.joinToString(",")}\"")
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
