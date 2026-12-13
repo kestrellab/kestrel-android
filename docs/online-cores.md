@@ -1,7 +1,7 @@
 # Online play between every Kestrel Lab: cores, large consoles and saves
 
 **Draft 3, 2026-12-12. Nothing here is coded.** The Windows emulators and iPhone sessions have checked it, by reading source;
-the Windows app's not yet. It adds to docs/netplay.md, which stays as it is for the consoles it
+the Windows app's too. It adds to docs/netplay.md, which stays as it is for the consoles it
 lists. Nobody codes the wire format or turns a console on until the iPhone, Windows and Android sessions agree on its part.
 "Measured" below means shown by the test in "First"; everything else is a proposal.
 
@@ -16,7 +16,8 @@ A **build** is one text for everything that has to match:
 
     <core>@<first 8 of the revision>+<patch set>:<cpu>      pcsx_rearmed_libretro@7b0e8f8f+k1:interp
 
-- `core` as in `welcome` today, in lower case.
+- `core` as in `welcome` today, in lower case, without `.dll` or `.so`. A build is only letters, digits and `_ - @ + :`;
+  an app accepts one only if it is on its own list for that console.
 - `patch set`: a name from the table in section 6. It stands for everything else that has to match: the patches that
   affect emulation, the compiler's floating-point flags, and files that come with the core (Dolphin's `Sys`).
 - `cpu`: `interp` or `jit`. Two kinds of interpreter that are measured to agree may both be `interp`. `jit` matches `jit`
@@ -81,6 +82,10 @@ Keyboards and mice are still not sent, so MSX is for games played with a joystic
 ## 4. Small and large consoles
 
 **Small**: a state that packs to at most 2 MB, measured per console and written in the table, never decided while playing. As today: the host's state goes to everyone, and friends may come and go.
+
+Two or more devices on **the same build** play a large console this way too, with friends joining mid-game, as two PCs
+play PlayStation today (its states pack to 0.7 to 1.9 MB). That is the owner's rule again: nobody loses what they have
+because another device might join. A room changes to the large-console way only when its builds differ.
 
 **Large**: PlayStation, Nintendo 64, GameCube, Saturn, Arcade, Neo Geo CD, and any other that turns out larger. No state
 is ever sent:
@@ -184,8 +189,10 @@ would need it.
 - GameCube, the host's: widescreen (the console's own), progressive scan, pal60, language, cpu_clock_rate, main_mmu,
   main_accurate_cpu_cache, sync_gpu. Each player's own: efb_scale, anti-aliasing, filtering, aspect, crop, widescreen hack,
   shader compilation, the enhance and texture pack options, pixel lighting, fog, true colour.
-- GameCube: `KESTREL_NETPLAY_RTC` (above 0, 32 bits) and `KESTREL_NETPLAY_GCI_A` are set before the game loads, the folder
-  also when there is no save. The core reads them with `getenv`: Windows must check that what .NET sets gets there.
+- GameCube: the console's clock (above 0, 32 bits) and slot A's folder (also when there is no save) are given before the
+  game loads. Today the patch reads them from `KESTREL_NETPLAY_RTC` and `KESTREL_NETPLAY_GCI_A` with `getenv`, which on
+  Windows probably doesn't see what .NET sets. So they become two core options, `dolphin_netplay_rtc` and
+  `dolphin_netplay_gci_a`, in the shared patch, the same in all three apps.
 - Nintendo 64, forced: EnableCopyColorToRDRAM, EnableCopyDepthToRDRAM and EnableCopyAuxToRDRAM off. The host's:
   EnableFBEmulation, EnableCopyColorFromRDRAM, CountPerOp, CountPerOpDenomPot, virefresh, Framerate, FrameDuping,
   ForceDisableExtraMem, IgnoreTLBExceptions, pak1 to pak4, and the ones the core applies to buttons after it gets them:
