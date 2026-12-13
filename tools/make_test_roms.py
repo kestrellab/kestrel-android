@@ -965,6 +965,12 @@ NETPLAY = {"atari2600/stir.a26": stir_a26, "colecoVision/stir.col": stir_coleco,
            "atari5200/stir.a52": stir_a52, "intellivision/stir.int": stir_intv, "intellivision/exec.bin": intv_exec,
            "intellivision/grom.bin": lambda: bytes(2048), "neoGeo/stir.neo": stir_neo, "neoGeo/aes.zip": neo_bios_zip,
            "segaCD/stir.iso": stir_mcd,
+           # The same program as a disc of several files, for the disc key (docs/online-cores.md): a sheet, the data track
+           # and a second of an audio track.
+           "segaCD/stir2.cue": lambda: b'FILE "stir2 (Track 1).bin" BINARY\r\n  TRACK 01 MODE1/2048\r\n    INDEX 01 00:00:00\r\n'
+                                       b'FILE "stir2 (Track 2).bin" BINARY\r\n  TRACK 02 AUDIO\r\n    INDEX 01 00:00:00\r\n',
+           "segaCD/stir2 (Track 1).bin": stir_mcd,
+           "segaCD/stir2 (Track 2).bin": lambda: bytes((i * 7 + (i >> 9)) & 0xFF for i in range(2352 * 75)),
            "recording.kinp": kinp}
 
 

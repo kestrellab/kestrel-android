@@ -115,6 +115,15 @@ data class GameDescription(
             Identity(if (size <= HASHED) sha.digest().hex() else null, contentKey(crc.value, size))
         }
 
+        /**
+         * A disc of several files: `disc:<SHA-256>:<total size>`, over each track file's own key followed by a line feed, in the
+         * order of its sheet (docs/online-cores.md). Each track is its size and a way to read it.
+         */
+        fun discKey(tracks: List<Pair<Long, () -> InputStream>>): String {
+            val keys = tracks.joinToString("") { (size, open) -> identify(size, open).contentKey + "\n" }
+            return "disc:${MessageDigest.getInstance("SHA-256").digest(keys.toByteArray()).hex()}:${tracks.sumOf { it.first }}"
+        }
+
         fun contentKey(crc: Long, size: Long): String = "crc:%08x:%d".format(java.util.Locale.ROOT, crc, size)
 
         private const val PART = 1 shl 20

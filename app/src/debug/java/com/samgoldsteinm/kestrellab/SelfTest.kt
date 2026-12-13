@@ -39,6 +39,7 @@ import com.samgoldsteinm.kestrellab.emulation.TouchPicture
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
+import com.samgoldsteinm.kestrellab.netplay.GameDescription
 import com.samgoldsteinm.kestrellab.netplay.NetPad
 import com.samgoldsteinm.kestrellab.netplay.NetplayGame
 import com.samgoldsteinm.kestrellab.netplay.NetplayPhase
@@ -173,6 +174,10 @@ object SelfTest {
         val content = File(root, "content").apply { mkdirs() }
         // Each console's id, its emulator and its name; Sega CD is played by the Genesis's emulator.
         class Console(val id: String, val core: String, val label: String)
+        // The key of a disc of several files, as the other apps make it (worked out apart from the app, from the same rule).
+        val tracks = listOf("stir2 (Track 1).bin", "stir2 (Track 2).bin").map { asset("segaCD/$it") }.map { data -> data.size.toLong() to { data.inputStream() as java.io.InputStream } }
+        check("a disc of several files has the key the other apps give it", GameDescription.discKey(tracks) ==
+            "disc:8f96862db5c189bde32396668534a854f544ae8c4c51a6f15578243ca6c2c8f8:209168", GameDescription.discKey(tracks))
         val consoles = listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo)
             .map { Console(it.id, it.core, it.label) } + Console("segaCD", GameSystem.Genesis.core, "Sega CD")
         for (console in consoles) {

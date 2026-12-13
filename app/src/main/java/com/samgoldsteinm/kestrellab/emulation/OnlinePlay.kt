@@ -151,17 +151,12 @@ object OnlinePlay {
         val text = KestrelApp.context.contentResolver.openInputStream(sheet)?.use { String(it.readNBytes(65536), Charsets.UTF_8) } ?: return null
         val files = Regex("""FILE\s+(?:"([^"]+)"|(\S+))""", RegexOption.IGNORE_CASE).findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.distinct().toList()
         if (files.isEmpty()) return null
-        var total = 0L
-        val keys = StringBuilder()
-        for (name in files) {
+        val tracks = files.map { name ->
             val track = Discs.beside(sheet, name) ?: return null
             val size = sizeOf(track).takeIf { it >= 0 } ?: return null
-            val opened = { KestrelApp.context.contentResolver.openInputStream(track)?.buffered() ?: throw java.io.IOException("a track can't be opened") }
-            keys.append(GameDescription.identify(size, opened).contentKey).append('\n')
-            total += size
+            size to { KestrelApp.context.contentResolver.openInputStream(track)?.buffered() ?: throw java.io.IOException("a track can't be opened") }
         }
-        val sha = MessageDigest.getInstance("SHA-256").digest(keys.toString().toByteArray()).joinToString("") { "%02x".format(it) }
-        return "disc:$sha:$total" to total
+        return GameDescription.discKey(tracks) to tracks.sumOf { it.first }
     }
 
     private fun describe(game: Game): GameDescription {
