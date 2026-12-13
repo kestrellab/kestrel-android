@@ -93,7 +93,8 @@ case "${1:-}" in
               args=(-DKESTREL_LIBRETRO=ON -DKESTREL_FFMPEG_DIR="$root/build/deps-vita3k/ffmpeg"
                     -DOPENSSL_ROOT_DIR="$root/build/deps-vita3k/openssl" -DOPENSSL_USE_STATIC_LIBS=TRUE
                     -DUSE_DISCORD_RICH_PRESENCE=OFF -DUSE_LTO=NEVER -DSDL_CAMERA=OFF -DSDL_SHARED=OFF -DSDL_STATIC=ON
-                    -DSDL_TEST_LIBRARY=OFF -DBUILD_TESTING=OFF -DCMAKE_FIND_ROOT_PATH="$root/build/deps-vita3k/openssl") ;;
+                    -DSDL_TEST_LIBRARY=OFF -DBUILD_TESTING=OFF -DCMAKE_FIND_ROOT_PATH="$root/build/deps-vita3k/openssl")
+              vita3k_zlib=1 ;; # Android's own zlib, set below once the NDK is known
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1
@@ -103,6 +104,10 @@ if [[ $core == vita3k ]]; then
   ndk=30.0.16248370
   [[ -d "$ANDROID_HOME/ndk/$ndk" ]] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null || true
   export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ndk"
+fi
+if [[ -n ${vita3k_zlib:-} ]]; then
+  sysroot="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr"
+  args+=(-DZLIB_INCLUDE_DIR="$sysroot/include" -DZLIB_LIBRARY="$sysroot/lib/aarch64-linux-android/29/libz.so")
 fi
 src="$root/build/src-$core"
 out="$root/build/cores/$core"
