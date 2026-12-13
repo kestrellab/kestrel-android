@@ -47,3 +47,20 @@ jobs:
           name: unit-tests
           path: app/build/reports/tests
           if-no-files-found: ignore
+
+  # The C++ host, which the tests above never touch.
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+      - run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "platforms;android-36" "cmake;3.22.1" > /dev/null || true
+          gradle :app:externalNativeBuildDebug --stacktrace

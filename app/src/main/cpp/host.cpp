@@ -905,6 +905,14 @@ public:
         answered.wait(hold, [&] { return finished >= ticket || !alive; });
     }
 
+    // An option changed while the game runs; the emulator hears of it when it next asks. On the game's thread.
+    void choose(const std::string &name, const std::string &value) {
+        auto &now = values[name];
+        if (now == value) return;
+        now = value;
+        changed = true;
+    }
+
     void run(bool on) {
         {
             std::lock_guard<std::mutex> hold(lock);
@@ -1726,12 +1734,7 @@ JNI(void, reset)(JNIEnv *, jobject) { if (auto host = game()) host->call([&host]
 JNI(void, option)(JNIEnv *env, jobject, jstring key, jstring value) {
     auto host = game();
     if (!host) return;
-    host->call([name = text(env, key), next = text(env, value), &host] {
-        auto &now = host->values[name];
-        if (now == next) return;
-        now = next;
-        host->changed = true;
-    });
+    host->call([name = text(env, key), next = text(env, value), &host] { host->choose(name, next); });
 }
 JNI(void, speed)(JNIEnv *, jobject, jfloat value) { if (auto host = game()) host->speed = value; }
 JNI(void, volume)(JNIEnv *, jobject, jfloat value) { if (auto host = game()) host->sound.volume = value; }
