@@ -707,6 +707,76 @@ MORE = {
 }
 
 
+# For the test in docs/online-cores.md: programs that read both controllers every frame and stir them into the console's
+# memory, so that two devices that run them differently soon have different memory. With the same buttons, any device
+# should end each 120 frames with the same memory.
+
+def stir_a26() -> bytes:
+    """Atari 2600: each frame, both joysticks and the fire button mixed into 112 bytes of memory; the last one is the
+    background's colour."""
+    def rel(at, to): return (to - (at + 2)) & 0xFF
+    code = [0x78, 0xD8, 0xA2, 0xFF, 0x9A, 0xA9, 0x00, 0xAA, 0x95, 0x00, 0xE8, 0xD0, 0xFB]  # SEI CLD; stack; clear 0-255
+    frame = len(code)
+    code += [0xA9, 0x02, 0x85, 0x00, 0x85, 0x02, 0x85, 0x02, 0x85, 0x02, 0xA9, 0x00, 0x85, 0x00]  # 3 lines of VSYNC
+    code += [0xAD, 0x80, 0x02, 0x45, 0x0C, 0x45, 0x80, 0x0A, 0x65, 0x81, 0x85, 0x80, 0x69, 0x3B, 0x85, 0x81, 0xA2, 0x00]
+    loop = len(code)  # LDA $82,X; ADC $80; ROL; EOR $81; STA $82,X; STA $80; INX; CPX #$70; BNE
+    code += [0xB5, 0x82, 0x65, 0x80, 0x2A, 0x45, 0x81, 0x95, 0x82, 0x85, 0x80, 0xE8, 0xE0, 0x70, 0xD0]
+    code += [rel(len(code) - 1, loop)]
+    code += [0x85, 0x09, 0xA0, 0xE6]  # STA COLUBK; LDY #230
+    lines = len(code)
+    code += [0x85, 0x02, 0x88, 0xD0]  # STA WSYNC; DEY; BNE
+    code += [rel(len(code) - 1, lines), 0x4C, frame & 0xFF, 0xF8 | frame >> 8]
+    rom = bytearray(2048)
+    rom[:len(code)] = bytes(code)
+    rom[0x7FC:0x800] = bytes([0x00, 0xF8, 0x00, 0xF8])
+    return bytes(rom)
+
+
+def coleco_bios() -> bytes:
+    """A stand-in for the ColecoVision's BIOS, written here: it starts the cartridge at the address in its header."""
+    return padded(bytes([0x2A, 0x0A, 0x80, 0xE9]), 8192)  # LD HL,($800A); JP (HL)
+
+
+def stir_coleco() -> bytes:
+    """ColecoVision: each picture, both controllers mixed into 256 bytes of memory; the last one is the border's colour."""
+    start = 0x800C
+    init = z80_tms()[1:-2]  # the picture chip's registers, without DI and the endless loop
+    code = bytes([0xF3, 0x31, 0x00, 0x74]) + init + bytes([0x3E, 0x00, 0xD3, 0x80])  # DI; LD SP,$7400; ...; joystick mode
+    frame = start + len(code)
+    code += bytes([0xDB, 0xBF, 0x07, 0x30, 0xFB])  # until the picture chip's frame flag: IN A,($BF); RLCA; JR NC
+    code += bytes([0xDB, 0xFC, 0x47, 0xDB, 0xFF, 0xA8, 0x21, 0x00, 0x70, 0xAE, 0x07, 0x4F])  # both pads, XOR (HL), RLCA, to C
+    code += bytes([0x7E, 0x89, 0x17, 0xA9, 0x77, 0x4F, 0x23, 0x7D, 0xB7, 0x20, 0xF5])  # 256 times: stir (HL) with C
+    code += bytes([0x79, 0xE6, 0x0F, 0xD3, 0xBF, 0x3E, 0x87, 0xD3, 0xBF, 0xC3, frame & 0xFF, frame >> 8])
+    return padded(bytes([0xAA, 0x55]) + bytes(8) + start.to_bytes(2, "little") + code, 8192)
+
+
+def kinp(frames: int = 3600, players: int = 2, seed: int = 2026) -> bytes:
+    """A recording (docs/online-cores.md): buttons held for a few frames at a time, from a fixed seed."""
+    import random, struct
+    pick = random.Random(seed)
+    held = [0] * players
+    out = bytearray(b"KINP" + bytes([1, players]) + struct.pack("<i", frames))
+    for _ in range(frames):
+        for p in range(players):
+            if pick.random() < 0.15:
+                held[p] = pick.getrandbits(12)  # B, Y, Select, Start, the pad's four ways, A, X, L, R
+            out += struct.pack("<i4h", held[p], 0, 0, 0, 0)
+    return bytes(out)
+
+
+NETPLAY = {"atari2600/stir.a26": stir_a26, "colecoVision/stir.col": stir_coleco, "colecoVision/colecovision.rom": coleco_bios,
+           "recording.kinp": kinp}
+
+
+if __name__ == "__main__" and sys.argv[1] == "--netplay":
+    for name, make in NETPLAY.items():
+        path = os.path.join(sys.argv[2], name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(make())
+    sys.exit(0)
+
+
 if __name__ == "__main__":
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)

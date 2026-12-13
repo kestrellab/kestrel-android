@@ -235,6 +235,8 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
   an addition of fractions together. Halfway, the state is saved and loaded.
 - Android in its CI emulator (ARM code, translated, so it shows sameness, not speed), Windows in its CI, the iPhone on an ARM
   Mac in CI.
+- `python3 tools/make_test_roms.py --netplay <folder>` writes them. So far: Atari 2600 and ColecoVision (with a stand-in BIOS of
+  ours that only starts the cartridge), and a recording of two players over 3,600 frames. Intellivision is to come.
 - Before comparing two apps, each app compares two of its own runs, one of them having saved a state on the way, to find
   what states keep apart from the game (Windows: `KESTREL_NETPLAY_DUMP`).
 - Equal results turn a console from "proposed" to "may be coded". Ours passing doesn't prove that every game stays in step.
