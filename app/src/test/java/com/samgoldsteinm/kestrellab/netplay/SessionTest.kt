@@ -442,7 +442,10 @@ class SessionTest {
         Thread.sleep(3200)
         device.drift()
         wait("the game is sent again: ${pc.lines.takeLast(5)}") { device.loads > loads && sent() == 2 }
-        pc.inStep(device)
+        // In step again: four more windows, and nothing sent a third time.
+        val from = device.history.size
+        wait("in step again") { device.history.size > from + 600 }
+        assertEquals("sent twice in all: ${pc.lines.filter { it.startsWith("log") }}", 2, sent())
     }
 
     /** And with Windows joining: its checks find its drift, and it asks again. */
