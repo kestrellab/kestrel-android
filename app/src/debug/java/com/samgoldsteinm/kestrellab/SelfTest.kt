@@ -171,7 +171,11 @@ object SelfTest {
         val system = File(root, "system").apply { mkdirs() }
         val saves = File(root, "saves").apply { mkdirs() }
         val content = File(root, "content").apply { mkdirs() }
-        for (console in listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo)) {
+        // Each console's id, its emulator and its name; Sega CD is played by the Genesis's emulator.
+        class Console(val id: String, val core: String, val label: String)
+        val consoles = listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo)
+            .map { Console(it.id, it.core, it.label) } + Console("segaCD", GameSystem.Genesis.core, "Sega CD")
+        for (console in consoles) {
             // The console's folder: its program, stir.*, and our stand-ins for the files a player would give it.
             val files = assets.list("netplay/${console.id}").orEmpty()
             system.listFiles()?.forEach { it.delete() }
@@ -181,7 +185,7 @@ object SelfTest {
             val file = File(root, name.substringAfter('/')).apply { writeBytes(program) }
             val problem = withContext(Dispatchers.IO) {
                 Native.start("lib${console.core}_libretro.so", program, file.path, system.path, saves.path, "", content.path,
-                    arrayOf("kestrel_seed", "1") + if (console == GameSystem.NeoGeo) arrayOf("geolith_system_type", "aes") else emptyArray(), false)
+                    arrayOf("kestrel_seed", "1") + if (console.id == GameSystem.NeoGeo.id) arrayOf("geolith_system_type", "aes") else emptyArray(), false)
             }
             check("${console.label} starts for the online test", problem == null, problem)
             if (problem != null) continue

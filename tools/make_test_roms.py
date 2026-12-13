@@ -898,9 +898,64 @@ def stir_neo() -> bytes:
     return bytes(head) + bytes(p) + s + bytes(m) + v + c
 
 
+def stir_mcd() -> bytes:
+    """Sega CD, for the online test, as a disc image (.iso): the header the emulator's own startup program reads, then two
+    programs of ours. The main processor's reads both joypads and the sub processor's last answer, passes each mix to the
+    sub processor and stirs it into 256 bytes of memory; the sub processor's stirs what it is given into memory of its own
+    and answers with it. Both multiply and rotate. Sega's security code isn't included."""
+    import struct
+
+    def stirring(read: str, write: str, buffer: int, multiplier: int, rotate: str) -> bytes:
+        """Clears 4 KB at `buffer` and the registers, then loops: `read` into d1, mixed in, `write` out, a byte stored."""
+        code = bytes.fromhex(
+            "41F9" + "%08X" % buffer +   # lea buffer,a0
+            "3E3C03FF"                   # move.w #$3FF,d7
+            "4298"                       # clr.l (a0)+
+            "51CFFFFC"                   # dbra d7,*-2
+            "70007200740076007800 7A007C00".replace(" ", "") +  # moveq #0,d0 to d6
+            "43F9" + "%08X" % buffer)    # lea buffer,a1
+        loop = len(code)
+        code += bytes.fromhex(read + "024100FF" + "C8FC%04X" % multiplier + "D841" "DA84" + rotate +
+                              "3006" "024000FF" "13850000" "5246" + write)
+        return code + bytes.fromhex("6000") + struct.pack(">h", loop - (len(code) + 2))
+
+    main = bytes.fromhex("46FC2700") + stirring(
+        "123900A10003"     # move.b $A10003,d1 (joypad 1)
+        "143900A10005"     # move.b $A10005,d2 (joypad 2)
+        "B501"             # eor.b d2,d1
+        "143900A12021"     # move.b $A12021,d2 (the sub processor's answer)
+        "B501",            # eor.b d2,d1
+        "33C100A12010",    # move.w d1,$A12010 (to the sub processor)
+        0xFF8000, 0x4E6D, "E69D")  # ror.l #3,d5
+    sub = stirring(
+        "323900FF8010",    # move.w $FF8010,d1 (from the main processor)
+        "33C500FF8020",    # move.w d5,$FF8020 (the answer)
+        0x10000, 0x3D09, "EB9D")   # rol.l #5,d5
+    # The sub program's header: its name, then where its four entry points are, after it.
+    head = bytearray(0x20)
+    head[:12] = b"MAIN       \0"
+    struct.pack_into(">HHIIII", head, 12, 0x100, 0, 0, 0, 0x20, 0)
+    entries = 10  # four offsets and the zero after them; an RTS (init, interrupt, user) follows, then the program
+    sp = bytes(head) + struct.pack(">5H", entries, entries + 2, entries, entries, 0) + bytes.fromhex("4E75") + sub
+    disc = bytearray(0x8000)
+    disc[0:16] = b"SEGADISCSYSTEM  "
+    disc[0x10:0x1C] = b"KESTRELLAB \0"
+    struct.pack_into(">HH", disc, 0x1C, 1, 0x100)
+    disc[0x20:0x2C] = b"KESTRELLAB \0"
+    struct.pack_into(">IIII", disc, 0x30, 0x200, 0x600, 0, 0)  # the main program: where it is, how long
+    struct.pack_into(">IIII", disc, 0x40, 0x800, 0x800, 0, 0)  # the sub program
+    disc[0x50:0x100] = b" " * 0xB0
+    disc[0x100:0x200] = (b"SEGA MEGA DRIVE " + b"(C)KESTREL 2026 " + b"KESTREL LAB STIR TEST".ljust(48) +
+                         b"KESTREL LAB STIR TEST".ljust(48) + b"GM 00000000-00  " + b"J".ljust(16) + b" " * 80 + b"U".ljust(16))
+    disc[0x200:0x200 + len(main)] = main
+    disc[0x800:0x800 + len(sp)] = sp
+    return bytes(disc)
+
+
 NETPLAY = {"atari2600/stir.a26": stir_a26, "colecoVision/stir.col": stir_coleco, "colecoVision/colecovision.rom": coleco_bios,
            "atari5200/stir.a52": stir_a52, "intellivision/stir.int": stir_intv, "intellivision/exec.bin": intv_exec,
            "intellivision/grom.bin": lambda: bytes(2048), "neoGeo/stir.neo": stir_neo, "neoGeo/aes.zip": neo_bios_zip,
+           "segaCD/stir.iso": stir_mcd,
            "recording.kinp": kinp}
 
 
