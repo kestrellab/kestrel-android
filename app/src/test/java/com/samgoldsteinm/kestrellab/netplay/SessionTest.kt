@@ -436,7 +436,7 @@ class SessionTest {
         playing(here, players = 2)
         // Four windows of 120 frames in step with no resend: the PC's checks equal ours.
         wait("a while in step") { device.history.size > 600 }
-        assertEquals("no resend while in step", 1, device.loads)
+        assertEquals("no resend while in step: ${pc.lines.filter { it.startsWith("log") || it.startsWith("notice") }.take(20)}", 1, device.loads)
         Thread.sleep(3200)
         device.drift()
         wait("the game is sent again") { device.loads > 1 }

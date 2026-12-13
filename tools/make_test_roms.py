@@ -1027,6 +1027,7 @@ def stir_ps1() -> bytes:
     label("loop")
     addiu("a1", "zero", 0x0003); jal("pad"); addu("s5", "v0", "zero")       # the first controller
     addiu("a1", "zero", 0x2003); jal("pad"); addu("s6", "v0", "zero")       # the second
+    i(0x2B, "s5", "s1", 0x400); i(0x2B, "s6", "s1", 0x404)                  # both, after the 256 words, to be seen
     li("t0", 0x41C64E6D); r(0x19, rs="s2", rt="t0"); r(0x12, "t1"); nop(); nop()   # multu, mflo
     addu("s2", "t1", "s5")                              # x = x * $41C64E6D + first
     i(0x0C, "t2", "s2", 0xFFFF); addu("s4", "s4", "t2") # y += the low half of x, as a fraction
@@ -1051,6 +1052,7 @@ def stir_ps1() -> bytes:
     label("wait"); i(0x25, "v1", "s0", 0x1044); nop(); i(0x0C, "v1", "v1", 2)
     prog.append(("b", 5 << 26 | R["v1"] << 21, "got")); addiu("t9", "t9", -1)
     branch(5, "t9", "zero", "wait")
+    i(0x23, "v1", "s1", 0x408); nop(); addiu("v1", "v1", 1); i(0x2B, "v1", "s1", 0x408)   # count the bytes that never came
     addiu("v0", "zero", 0xFF); r(0x08, rs="ra"); nop()
     label("got"); i(0x24, "v0", "s0", 0x1040); nop(); i(0x0D, "v1", "a1", 0x10); sh("v1", 0x104A)   # acknowledge
     r(0x08, rs="ra"); nop()
