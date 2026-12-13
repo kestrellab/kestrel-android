@@ -23,7 +23,7 @@ and how far the work is. It is kept up to date with each build.
 2. Online play for Saturn, Nintendo 64, GameCube, Neo Geo CD, then Arcade.
 3. Smaller gaps: achievements for discs, changing discs, picture-in-picture, 7z, collections and genres, cheats and picture
    adjust, touch-button editing and skins, a core per console and game.
-4. Google Drive sync, after the owner's test of getting games and saves.
+4. Google Drive sync, after the owner's test of getting games and saves. BIOS, system files and firmware go with every sync, both ways, without picking (the owner, 2026-12-13); bringing them from Drive is done.
 5. The two heaviest consoles' cores, last.
 
 ### Library and look
