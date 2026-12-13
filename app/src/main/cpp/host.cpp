@@ -1129,7 +1129,10 @@ public:
 
     bool state(const std::vector<uint8_t> &from) {
         bool ok = false;
-        call([&] { ok = !from.empty() && core.unserialize(from.data(), from.size()); });
+        // Only a state of this build's own size: an emulator that writes its structures as they lie in memory has
+        // another layout on another kind of device (ClownMDEmu between Android, the iPhone and Windows), and would read
+        // one from there wrongly rather than refuse it.
+        call([&] { ok = !from.empty() && from.size() == core.serialize_size() && core.unserialize(from.data(), from.size()); });
         return ok;
     }
 

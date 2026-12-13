@@ -305,7 +305,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             fine = game.load(state)
             loadedOnce = true
         }
-        if (!fine) return end("The host's game didn't load on this device")
+        if (!fine) return end("The host's game didn't load on this device. Its emulator may keep its games differently on the host's kind of device")
         synchronized(lock) {
             // For the one that was loaded: a newer one may be on its way already.
             if (!closed) players[0]?.waiting?.addLast(message(READY, 4) { putInt(loaded) })
