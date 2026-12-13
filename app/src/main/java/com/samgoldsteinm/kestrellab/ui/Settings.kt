@@ -219,6 +219,7 @@ fun SettingsScreen() {
                     if (Prefs.rumble) SliderRow("Rumble strength", "${(Prefs.rumbleStrength * 100).toInt()}%", Prefs.rumbleStrength, 0.1f..1f) { Prefs.rumbleStrength = it }
                 }
                 PhonePadsCard()
+                PadClientCard()
                 Card("Touch buttons") {
                 SliderRow("How clearly they show", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
                 SliderRow("Size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }

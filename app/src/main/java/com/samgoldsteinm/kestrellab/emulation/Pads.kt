@@ -242,6 +242,8 @@ object Pads {
 
     /** The touch buttons, always player 1's. */
     fun touch(buttons: Int, x: Float = 0f, y: Float = 0f, x2: Float = 0f, y2: Float = 0f) {
+        // This phone is another device's controller: its touch buttons go there.
+        if (PadClient.active) return PadClient.touch(buttons, x, y, x2, y2)
         val across = (x * 32767).toInt()
         val down = (y * 32767).toInt()
         val across2 = (x2 * 32767).toInt()

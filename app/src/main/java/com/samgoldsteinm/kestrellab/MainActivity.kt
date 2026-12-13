@@ -1,5 +1,7 @@
 package com.samgoldsteinm.kestrellab
 
+import com.samgoldsteinm.kestrellab.ui.PadControllerScreen
+import com.samgoldsteinm.kestrellab.emulation.PadClient
 import android.content.Intent
 import com.samgoldsteinm.kestrellab.emulation.PhonePads
 import com.samgoldsteinm.kestrellab.ui.raised
@@ -200,7 +202,7 @@ private fun Root() {
     val home = remember { HomeState().also { HomeState.open = it } }
     val grid = remember { GridState() }
     val view = LocalView.current
-    val awake = Share.awake || Drive.status != null || PhonePads.names.isNotEmpty() || App.reading != null || Manuals.Batch.running || Art.All.running
+    val awake = Share.awake || Drive.status != null || PhonePads.names.isNotEmpty() || PadClient.active || App.reading != null || Manuals.Batch.running || Art.All.running
     DisposableEffect(awake) {
         view.keepScreenOn = awake
         onDispose { view.keepScreenOn = false }
@@ -249,6 +251,7 @@ private fun Root() {
             val manual = remember(game.id) { Manuals.of(game) }
             if (manual != null) ManualReader(game, manual) { App.reading = null } else LaunchedEffect(game.id) { App.reading = null }
         }
+        if (PadClient.active) PadControllerScreen()
         Notices(Modifier.align(Alignment.BottomCenter))
         App.restartFor?.let { game ->
             Ask("Restart Kestrel Lab?", "The Xbox emulator keeps the last game it played until the app starts again. Restart now, then open ${game.title}.",
