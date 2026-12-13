@@ -251,6 +251,10 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
   recording of two players over 3,600 frames that also holds keypad keys. Atari 2600 and ColecoVision give the same memory and
   state on all three apps (netplay3, 2026-12-13); Intellivision (memory) and Atari 5200 (state) too, once every app set its
   ports to joypads (netplay4, 2026-12-13). Android plays all four online with devices that name the same build.
+  Neo Geo (`stir.neo` with `aes.zip`, a stand-in AES startup program of ours; `geolith_system_type=aes`; its 68000 code is
+  stored with each word's bytes swapped, as Neo Geo files are) and Sega CD (`stir.iso`, read by ClownMDEmu's own startup
+  program, without Sega's security code; programs for both processors, talking through the communication registers) run
+  on Android (netplay5). Neo Geo is compared by memory: geolith's state holds the clock chip, started from the device's time.
 - The programs clear all memory and set every flag they use, because some cores start random. Those cores also keep their
   random generator in their states, so for them only the memory lines are compared (Stella and Gearcoleco: "memory"), unless
   they have the seed patch. A program reads only the bits a console really drives.
