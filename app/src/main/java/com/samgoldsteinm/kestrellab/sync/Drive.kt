@@ -303,21 +303,31 @@ object Drive : Source {
             while (true) {
                 val offer = offers.firstOrNull { it.key in memory.queue && !it.here } ?: break
                 fetching = offer.key
+                val fetched = HashMap<String, File>()
                 try {
-                    val fetched = HashMap<String, File>()
                     val blobs = offer.files.values.distinct()
                     shown(offer) { for (blob in blobs) fetched[blob.hash] = fetch(account, blob) { offer.key in memory.queue } }
                     Share.add(offer) { blob, target ->
                         val staged = fetched[blob.hash]?.takeIf { it.isFile } ?: throw SyncProblem("A file went missing on this device. Try again.")
                         target.parentFile?.mkdirs()
-                        if (blobs.size < offer.files.size) staged.copyTo(target, overwrite = true)
-                        else if (!staged.renameTo(target)) throw SyncProblem("It couldn't be put in its place on this device.")
+                        // System files are kept in another part of the device, where a file can only be copied to.
+                        if (blobs.size < offer.files.size || !staged.renameTo(target)) {
+                            val part = File(target.path + ".part")
+                            try {
+                                staged.copyTo(part, overwrite = true)
+                                if (!part.renameTo(target)) throw IOException("can't write $target")
+                            } catch (_: IOException) {
+                                part.delete()
+                                throw SyncProblem("It couldn't be put in its place on this device.")
+                            }
+                        }
                     }
                     withContext(Dispatchers.IO) { fetched.values.forEach { it.delete() } }
                     done += offer.title
                 } catch (_: Dropped) {
                     continue
                 } catch (error: SyncProblem) {
+                    withContext(Dispatchers.IO) { fetched.values.forEach { it.delete() } }
                     failed += "${offer.title}: ${error.message}"
                     picked = picked + offer.key
                 }

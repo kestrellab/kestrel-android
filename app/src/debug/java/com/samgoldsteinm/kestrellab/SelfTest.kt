@@ -634,13 +634,16 @@ object SelfTest {
         wait(20) { Session.stage != Session.Stage.Loading }
         check("$name starts", Session.stage == Session.Stage.Playing, if (Session.stage == Session.Stage.Failed) Session.problem else Native.coreName())
         if (Session.stage != Session.Stage.Playing) return leave()
+        // Without a graphics chip, and translated, its first pictures take many seconds each here: how fast it is says nothing.
+        val slow = game.system == GameSystem.N3ds
+        if (slow) check("$name goes on", wait(90) { Native.frames() > 10 }, "${Native.frames()} frames")
         delay(2500)
         val from = Native.frames()
         val began = System.nanoTime()
         // Long enough that catching up after one hiccup isn't taken for running fast.
         delay(5000)
         val rate = (Native.frames() - from) / ((System.nanoTime() - began) / 1e9)
-        check("$name runs, no faster than it should", rate > 4 && rate < Native.rate() * 1.06, "%.1f of %.1f frames a second".format(rate, Native.rate()))
+        check("$name runs, no faster than it should", rate > (if (slow) 0 else 4) && rate < Native.rate() * 1.06, "%.1f of %.1f frames a second".format(rate, Native.rate()))
         exact(game)
         val colour = middle()
         if (game.system in turnsBlue) check("$name shows its blue", blue(colour), "#%06X".format(colour)) else say("$name shows #%06X".format(colour))
@@ -658,13 +661,13 @@ object SelfTest {
         }
         if (game.system.states) {
             Session.save()
-            val saved = wait(8) { SaveStates.list(game.id).any { !it.automatic } }
+            val saved = wait(if (slow) 60 else 8) { SaveStates.list(game.id).any { !it.automatic } }
             check("$name saves its state", saved)
             App.notice = null
             if (saved) {
                 Session.pause()
                 Session.load(SaveStates.list(game.id).first { !it.automatic })
-                check("$name loads its state", wait(5) { !Session.paused }, App.notice)
+                check("$name loads its state", wait(if (slow) 60 else 5) { !Session.paused }, App.notice)
             }
         }
         leave()
