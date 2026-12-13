@@ -231,7 +231,9 @@ The same program with the same recorded buttons, run on each platform, and the m
 **Recording** (`.kinp`, little-endian): `KINP`, version 1 (byte), players (byte), frames (int32), then for every frame
 and player the 12 bytes of docs/netplay.md.
 
-**Running it**: the core with an empty temporary system and save folder; ports at or above the player count read nothing;
+**Running it**: the core with an empty temporary system and save folder; after `retro_load_game` every port up to the player
+count is set to `RETRO_DEVICE_JOYPAD` with `retro_set_controller_port_device`, as rooms do (a5200 reads its buttons differently
+until it is told); ports at or above the player count read nothing;
 frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is saved and loaded straight back.
 
 **Result** (text, lower-case hex): a first line `<core>@<the core's library_version>:<platform>` (`windows-x64`,
