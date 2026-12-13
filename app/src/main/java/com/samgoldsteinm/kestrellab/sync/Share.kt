@@ -339,8 +339,11 @@ object Share : Source {
     fun forget(phone: Phone) {
         remember { memory -> memory.copy(phones = memory.phones.filter { it.id != phone.id }, lists = memory.lists - phone.id) }
         KestrelApp.scope.launch {
-            // Another iPhone stops syncing when a list it has seen disappears, so then the list stays.
-            if (phones.isEmpty()) one.withLock { withContext(Dispatchers.IO) { File(root, "Devices").listFiles { it -> it.name.endsWith("[${phone.id}]") }?.forEach { it.deleteRecursively() } } }
+            // An iPhone stops syncing when a list it has seen disappears, so with one paired every list stays. Looked at only once
+            // the sync that was running is over: an iPhone paired again in the meantime has read the old list by then.
+            one.withLock {
+                if (phones.isEmpty()) withContext(Dispatchers.IO) { File(root, "Devices").listFiles { it -> !it.name.endsWith("[${memory.id}]") }?.forEach { it.deleteRecursively() } }
+            }
             sync()
         }
     }

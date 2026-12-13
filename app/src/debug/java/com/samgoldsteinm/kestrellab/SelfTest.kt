@@ -351,7 +351,20 @@ object SelfTest {
         withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, newest, 3, after = true) }
         check("a save played on from this one is used at once", wait(20) { file.readBytes().contentEquals(newest) }, Share.problem)
         delay(1000)
-        Share.forget(Share.phones.first())
+        // Forgotten while a sync runs, and paired again before it ends: the new pairing has seen the old list, so it stays.
+        val first = Share.phones.first()
+        val again = Phone(java.util.UUID.randomUUID().toString().uppercase(), "Paired again", first.key)
+        fun lists() = File(KestrelApp.context.getExternalFilesDir(null), "Wi-Fi Sync/Kestrel Lab Sync/Devices").list().orEmpty().count { it.endsWith("[${first.id}]") }
+        Share.beforePlacing = { Share.beforePlacing = null; Share.forget(first); Thread.sleep(1000); Share.paired(again) }
+        Share.sync()
+        check("a phone can be paired again during a sync", wait(20) { Share.phones == listOf(again) }, Share.problem)
+        delay(4000)
+        check("and the list it has seen stays", lists() == 1)
+        Share.paired(first)
+        Share.forget(again)
+        delay(2000)
+        Share.forget(Share.phones.single())
+        check("with no phone left the lists go", wait(20) { lists() == 0 })
         delay(6000)
         check("forgetting a phone keeps the newest save", file.readBytes().contentEquals(newest) && Share.problem == null, Share.problem)
         Library.remove(game.id)
