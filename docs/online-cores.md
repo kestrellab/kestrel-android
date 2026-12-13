@@ -256,7 +256,11 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
   program, without Sega's security code; programs for both processors, talking through the communication registers) run
   on Android (netplay5). Neo Geo is compared by memory: geolith's state holds the clock chip, started from the device's time.
   The PC matches both by memory on every line (PC build 453). Sega CD is compared by memory too: ClownMDEmu writes its
-  structures as they lie in memory, and their sizes and padding differ between Windows and Android.
+  structures as they lie in memory, and clowncommon's C89 types make `long` fields 8 bytes on Android and the iPhone
+  (LP64) but 4 on Windows (LLP64): the PC's state is 680 bytes smaller and can't be shared. The iPhone matches Android
+  by memory on every line and by state from frame 600 on: from a cold start, two fields of the CD drive (state offsets
+  0xe20d0 and 0x101f98) reach the same values a little later on one than the other. A room starts every device from
+  the host's state, so that start doesn't reach online play.
 - The programs clear all memory and set every flag they use, because some cores start random. Those cores also keep their
   random generator in their states, so for them only the memory lines are compared (Stella and Gearcoleco: "memory"), unless
   they have the seed patch. A program reads only the bits a console really drives.
