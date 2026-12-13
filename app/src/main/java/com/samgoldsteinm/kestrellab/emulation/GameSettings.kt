@@ -110,11 +110,11 @@ object Resolution {
         Dreamcast to ("reicast_internal_resolution" to listOf("640x480", "1280x960", "1920x1440")),
         Psp to ("ppsspp_internal_resolution" to listOf("480x272", "960x544", "1440x816")),
         GameCube to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")), Wii to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")),
-        N3ds to ("citra_resolution_factor" to listOf("1", "2", "3")))
+        N3ds to ("citra_resolution_factor" to listOf("1", "2", "3")), Ps2 to ("armsx2_upscale" to listOf("1x", "2x", "3x", "4x")))
 
     fun choices(system: GameSystem): List<String> = known[system]?.second.orEmpty()
-    /** GameCube, Wii and 3DS count in multiples of the console's own: for the 3DS, of its top screen. */
-    fun label(system: GameSystem, choice: String) = choice.toIntOrNull()?.let { if (system == N3ds) "${400 * it}x${240 * it}" else "${640 * it}x${528 * it}" } ?: choice
+    /** GameCube, Wii, PlayStation 2 and 3DS count in multiples of the console's own: for the 3DS, of its top screen. */
+    fun label(system: GameSystem, choice: String) = choice.removeSuffix("x").toIntOrNull()?.let { if (system == Ps2) "${640 * it}x${448 * it}" else if (system == N3ds) "${400 * it}x${240 * it}" else "${640 * it}x${528 * it}" } ?: choice
     /** What a game starts with when nothing else is chosen. */
     fun usual(system: GameSystem): String? = known[system]?.let { system.options()[it.first] }
     fun options(system: GameSystem, own: String?): Map<String, String> =
@@ -138,7 +138,12 @@ data class GameChoices(
     val resolution: String? = null,
     /** Null is the one the game is known for. */
     val wii: WiiController? = null,
+    /** PlayStation 2: the community's patches for this game, where there are any. */
+    val widescreen: Boolean = false,
+    val sharper: Boolean = false,
 ) {
+    fun patches(system: GameSystem): Map<String, String> = if (system != Ps2) emptyMap() else
+        mapOf("armsx2_widescreen_patches" to if (widescreen) "enabled" else "disabled", "armsx2_no_interlacing_patches" to if (sharper) "enabled" else "disabled")
     fun effect(system: GameSystem) = if (ScreenEffect.supports(system)) effect ?: ScreenEffect.default(system) else ScreenEffect.None
     fun ahead(system: GameSystem) = if (system in RunAhead.systems) runAhead ?: Prefs.runAhead else RunAhead.Off
     fun smooth() = smooth ?: Prefs.smoothPicture
@@ -158,6 +163,8 @@ data class GameChoices(
         mapping?.let { put("mapping", it) }
         resolution?.let { put("resolution", it) }
         wii?.let { put("wii", it.name) }
+        if (widescreen) put("widescreen", true)
+        if (sharper) put("sharper", true)
     }
 
     companion object {
@@ -166,7 +173,7 @@ data class GameChoices(
         fun read(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick<TouchPicture>("touchPicture"),
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),
             from.pick<GameLanguage>("language"), from.optInt("hold"), from.optBoolean("rumble", true), from.optString("mapping").ifEmpty { null },
-            from.optString("resolution").ifEmpty { null }, from.pick<WiiController>("wii"))
+            from.optString("resolution").ifEmpty { null }, from.pick<WiiController>("wii"), from.optBoolean("widescreen"), from.optBoolean("sharper"))
     }
 }
 

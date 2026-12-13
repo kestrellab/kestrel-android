@@ -94,6 +94,10 @@ fun GameSettingsRows(game: Game) {
         own.resolution, "Used the next time this game starts") { GameSettings.change(game) { copy(resolution = it) } }
     if (system == GameSystem.Wii) PickRow("Wii controller", listOf(Option<WiiController?>(null, "Automatic", "The one this game is known for")) +
             WiiController.entries.map { Option(it, it.label, it.detail) }, own.wii, "Used the next time this game starts") { GameSettings.change(game) { copy(wii = it) } }
+    if (system == GameSystem.Ps2) {
+        SwitchRow("Widescreen", "Uses the game's widescreen patch, where there is one. Used the next time this game starts.", own.widescreen) { GameSettings.change(game) { copy(widescreen = it) } }
+        SwitchRow("Sharper picture", "Uses the game's patch against flickering lines, where there is one. Used the next time this game starts.", own.sharper) { GameSettings.change(game) { copy(sharper = it) } }
+    }
     // The consoles with a choice of resolution are always smoothed.
     if (sharpness.isEmpty()) SwitchRow("Smooth picture", if (own.effect(system) != ScreenEffect.None) "No effect while a screen effect is on." else "Softens the pixels instead of keeping them sharp.",
         own.smooth()) { GameSettings.change(game) { copy(smooth = if (it == Prefs.smoothPicture) null else it) } }

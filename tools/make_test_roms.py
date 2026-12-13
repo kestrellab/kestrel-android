@@ -474,6 +474,53 @@ def ps1_disc() -> bytes:
     return disc("PLAYSTATION", {"SYSTEM.CNF": b"BOOT = cdrom:\\KST.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n", "KST.EXE": ps1_exe()}, raw=True)
 
 
+def ps2_disc() -> bytes:
+    """PlayStation 2 disc with a program that only loops: without Sony's BIOS nothing starts it, and ours (below) doesn't."""
+    import struct
+    program = struct.pack("<2I", 0x1000FFFF, 0)  # b . ; nop
+    elf = b"\x7fELF" + bytes([1, 1, 1]) + bytes(9) + struct.pack("<2H5I6H", 2, 8, 1, 0x100000, 52, 0, 0x20924001, 52, 32, 1, 40, 0, 0)
+    elf += struct.pack("<8I", 1, 0x80, 0x100000, 0x100000, len(program), len(program), 5, 0x80)
+    return disc("PLAYSTATION", {"SYSTEM.CNF": b"BOOT2 = cdrom0:\\KEST_000.01;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n", "KEST_000.01": elf.ljust(0x80, b"\0") + program})
+
+
+def ps2_bios() -> bytes:
+    """A stand-in for the PlayStation 2's BIOS, written here, with none of Sony's in it: a list of its parts as the emulator
+    looks for them, and a first program that draws a blue 640x448 rectangle every frame. Expected middle pixel: blue."""
+    import struct
+    regs_at, draw_at = 0x200, 0x300
+    lui = lambda r, v: 0x3C000000 | r << 16 | v
+    ori = lambda r, s, v: 0x34000000 | s << 21 | r << 16 | v
+    addiu = lambda r, s, v: 0x24000000 | s << 21 | r << 16 | v & 0xFFFF
+    memory = lambda op, r, at, base: op << 26 | base << 21 | r << 16 | at
+    lw, ld, sd, lq, sq = 0x23, 0x37, 0x3F, 0x1E, 0x1F
+    bnez = lambda r, to: 0x14000000 | r << 21 | to & 0xFFFF
+    beqz = lambda r, to: 0x10000000 | r << 21 | to & 0xFFFF
+    registers = [(0x10, 0x740834504), (0x20, 1), (0x00, 0x66), (0x90, 0x1400),    # NTSC, interlaced, second circuit, 640 wide from 0
+                 (0xA0, 636 | 50 << 12 | 3 << 23 | 2559 << 32 | 447 << 44), (0xE0, 0)]
+    drawing = [(0x4C, 10 << 16), (0x4E, 140 | 1 << 32), (0x18, 0), (0x40, 639 << 16 | 447 << 48), (0x47, 0x30000), (0x1A, 1), (0x00, 6),
+               (0x01, 0x3F80000080FF0000), (0x05, 0), (0x05, 640 << 4 | 448 << 20)]  # a sprite, blue, from corner to corner
+    code = [0x40087800, 0, 0x3108FF00, bnez(8, 3), 0, 0x1000FFFF, 0,             # which processor is this? The small one waits for ever
+            lui(16, 0xBFC0), ori(16, 16, regs_at), ori(9, 0, len(registers)),
+            memory(lw, 10, 0, 16), memory(ld, 11, 8, 16), memory(sd, 11, 0, 10), addiu(9, 9, -1), bnez(9, -5), addiu(16, 16, 16),
+            lui(12, 0xB000), ori(12, 12, 0x6000), lui(13, 0xB200), ori(13, 13, 0x1000), ori(14, 0, 8)]
+    frame = len(code)
+    code += [lui(16, 0xBFC0), ori(16, 16, draw_at), ori(9, 0, len(drawing) + 1),
+             memory(lq, 11, 0, 16), memory(sq, 11, 0, 12), addiu(9, 9, -1), bnez(9, -4), addiu(16, 16, 16),
+             memory(sd, 14, 0, 13), memory(ld, 15, 0, 13), 0x31EF0008, beqz(15, -3), 0]  # until the next picture starts
+    code += [0x10000000 | frame - len(code) - 1 & 0xFFFF, 0]
+    first = bytearray(0x1000)
+    struct.pack_into(f"<{len(code)}I", first, 0, *code)
+    assert len(code) * 4 <= regs_at
+    for i, (register, value) in enumerate(registers):
+        struct.pack_into("<2IQ", first, regs_at + 16 * i, 0xB2000000 + register, 0, value)
+    struct.pack_into("<2Q", first, draw_at, len(drawing) | 1 << 15 | 1 << 60, 0xE)
+    for i, (register, value) in enumerate(drawing):
+        struct.pack_into("<2Q", first, draw_at + 16 + 16 * i, value, register)
+    entry = lambda name, size: struct.pack("<10sHI", name, 0, size)
+    parts = entry(b"RESET", len(first)) + entry(b"ROMDIR", 0x50) + entry(b"EXTINFO", 0x20) + entry(b"ROMVER", 16) + bytes(16)
+    return (bytes(first) + parts + bytes(16) + b"20260101-000000\0" + b"0200AC20260101\n\0").ljust(4 << 20, b"\0")
+
+
 def gamecube(wii: bool = False) -> bytes:
     """GameCube or Wii program: sets the picture up as 480 lines and fills it, in memory, with blue. Expected middle pixel: blue."""
     import struct
@@ -644,6 +691,7 @@ MORE = {
     "selftest.tic": tic, "selftest.wasm": wasm4, "selftest.uw8": lambda: wasm(b"upd", b"", 4), "selftest.gtr": gametank,
     "selftest.nx": lambda: b"#1:MAIN PROGRAM\nCLS\nDO\nWAIT VBL\nLOOP\n", "selftest.hex": lambda: b":02000000FFCF30\n:00000001FF\n",
     "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc, "PSP/selftest.iso": psp_disc, "selftest.dol": gamecube, "Wii/selftest.dol": lambda: gamecube(True), "selftest.3dsx": n3ds,
+    "PS2/selftest.iso": ps2_disc, "PS2/our-own-ps2.bin": ps2_bios,
     "Discs/selftest.cue": lambda: cue("track01.bin", "MODE1/2048"), "Discs/track01.bin": saturn_disc, "mpr-17933.bin": saturn_bios,
     "GD/selftest.gdi": lambda: b"3\n1 0 4 2048 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.bin 0\n",
     "GD/track01.bin": lambda: bytes(2048 * 300), "GD/track02.raw": lambda: bytes(2352 * 300), "GD/track03.bin": dreamcast_disc,

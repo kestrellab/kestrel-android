@@ -3,6 +3,7 @@ package com.samgoldsteinm.kestrellab.emulation
 import android.graphics.Rect
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.system.Os
 import android.view.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -114,14 +115,17 @@ object Session {
                         else GameSettings[game].wii ?: WiiController.suggested(Discs.wiiCode(Uri.parse(game.uri)))
                     withContext(Dispatchers.Main) { this@Session.wii = wii }
                     val chosen = if (guest) online!!.options else game.system.options() + GameLanguage.options(game.system, GameSettings[game].language) +
-                        Resolution.options(game.system, GameSettings[game].resolution) +
+                        Resolution.options(game.system, GameSettings[game].resolution) + GameSettings[game].patches(game.system) +
                         listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() }) +
                         // The Wii's pointer: the right stick of a controller, or a finger on the picture or an iPhone that is turned.
                         if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected && !PhonePads.aims) "1" else "2")
                     val options = chosen.flatMap { listOf(it.key, it.value) }.toTypedArray()
                     Pads.stick = game.system.hasStick && wii != WiiController.Sideways
+                    if (game.system == GameSystem.Ps2) Os.setenv("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path, true)
+                    // This emulator opens the disc's own file, not the .cue that names it.
+                    val file = if (game.system == GameSystem.Ps2 && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
                     Native.start("lib${game.system.core}_libretro.so", data,
-                        if (disc) GameFiles.FOLDER + game.fileName else "${saves.path}/${game.id}.$ending", system.path,
+                        if (disc) GameFiles.FOLDER + file else "${saves.path}/${game.id}.$ending", system.path,
                         own.path, if (guest) "" else "${saves.path}/${game.id}.sav", content.path, options, online != null)?.let { return@withContext it }
                     val state = from ?: if (fresh || guest || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
                     if (state != null) note = open(state)

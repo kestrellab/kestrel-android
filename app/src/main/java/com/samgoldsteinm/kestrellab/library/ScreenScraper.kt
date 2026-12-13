@@ -120,6 +120,7 @@ object ScreenScraper {
         GameSystem.GameAndWatch -> 52
         GameSystem.SuperCassetteVision -> 67
         GameSystem.Ps1 -> 57
+        GameSystem.Ps2 -> 58
         GameSystem.Psp -> 61
         GameSystem.GameCube -> 13
         GameSystem.Wii -> 16

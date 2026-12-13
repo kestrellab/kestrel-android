@@ -287,17 +287,18 @@ fun SystemFilesScreen() {
         if (uris.isNotEmpty()) KestrelApp.scope.launch { App.notice = withContext(Dispatchers.IO) { SystemFiles.keep(uris) } }
     }
     var removing by remember { mutableStateOf<SystemFile?>(null) }
-    val have = remember(SystemFiles.changed) { SystemFiles.all.filter { SystemFiles.has(it.name) }.toSet() }
+    val listed = remember(SystemFiles.changed) { SystemFiles.listed() }
+    val have = remember(listed) { listed.filter { SystemFiles.has(it.name) }.toSet() }
     SettingsPage("System files", { Pill("Add files") { pick.launch(arrayOf("*/*")) } }) {
         Txt("Some consoles had a small program of their own inside, and their games won't run without it. Kestrel Lab doesn't include or look for these " +
             "files: they have to come from your own console. Any that sit in your games folders are picked up when the folder is added.",
             14f, weight = 500, colour = Color.White.copy(alpha = 0.75f))
-        SystemFiles.all.groupBy { it.system }.forEach { (system, files) ->
+        listed.groupBy { it.system }.forEach { (system, files) ->
             Card(system.label) {
                 files.forEach { file ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Txt(file.name, 15f, weight = 600)
+                            Txt(file.name.substringAfterLast('/'), 15f, weight = 600)
                             Txt(file.about, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
                         }
                         if (file in have) Pill("Remove") { removing = file }
@@ -308,7 +309,7 @@ fun SystemFilesScreen() {
         }
     }
     removing?.let { file ->
-        Ask("Remove ${file.name}?", "Kestrel Lab's copy is deleted. Your own file stays where it is.", "Remove", { removing = null }) { SystemFiles.remove(file) }
+        Ask("Remove ${file.name.substringAfterLast('/')}?", "Kestrel Lab's copy is deleted. Your own file stays where it is.", "Remove", { removing = null }) { SystemFiles.remove(file) }
     }
 }
 
@@ -403,7 +404,7 @@ fun Licences() {
             Txt("Kestrel Lab is free software under the GNU General Public License, version 3. Its source code is at $SOURCE.\n\n" +
                 "The iPhone app it follows is based on Texel by hernan0078 (github.com/hernan0078/Texel), also GPL-3.0.\n\n" +
                 "The consoles are played by Mesen (NES) and Mesen-S (Super NES) by Sour, mGBA (Game Boy, Game Boy Color, Game Boy Advance) by Vicki Pfau, " +
-                "and ClownMDEmu (Genesis) by Clownacy; and by Stella (Atari 2600), a5200 (Atari 5200), ProSystem (Atari 7800), Handy (Atari Lynx), Virtual Jaguar (Atari Jaguar), Gearsystem (Master System, Game Gear, SG-1000), Gearcoleco (ColecoVision), Beetle PCE Fast (PC Engine), Beetle SuperGrafx (SuperGrafx), Beetle VB (Virtual Boy), Beetle NeoPop (Neo Geo Pocket), Beetle WonderSwan (WonderSwan), Geolith (Neo Geo), melonDS (Nintendo DS), PokeMini (Pokémon Mini), FreeIntv (Intellivision), vecx (Vectrex), gw-libretro (Game & Watch), O2EM (Odyssey² and Videopac), FreeChaF (Channel F), Potator (Supervision), SameDuck (Mega Duck), JollyCV (CreatiVision, My Vision), EmuSCV (Super Cassette Vision), VeMUlator (VMU), Uzem (Uzebox), fake-08 (PICO-8), TIC-80 (TIC-80), WASM-4 (WASM-4), LowRes NX (LowRes NX), Arduous (Arduboy), JAXE (CHIP-8), MicroW8 (MicroW8), GameTank (GameTank), PCSX-ReARMed (PlayStation), mupen64plus-next with GLideN64 (Nintendo 64), Beetle Saturn (Sega Saturn), Flycast (Dreamcast), PPSSPP (PSP), Dolphin (GameCube, Wii), Azahar (Nintendo 3DS). The Vectrex system ROM comes with vecx, as its owners allow. Each is built from its published source at a fixed version. Box art comes from the " +
+                "and ClownMDEmu (Genesis) by Clownacy; and by Stella (Atari 2600), a5200 (Atari 5200), ProSystem (Atari 7800), Handy (Atari Lynx), Virtual Jaguar (Atari Jaguar), Gearsystem (Master System, Game Gear, SG-1000), Gearcoleco (ColecoVision), Beetle PCE Fast (PC Engine), Beetle SuperGrafx (SuperGrafx), Beetle VB (Virtual Boy), Beetle NeoPop (Neo Geo Pocket), Beetle WonderSwan (WonderSwan), Geolith (Neo Geo), melonDS (Nintendo DS), PokeMini (Pokémon Mini), FreeIntv (Intellivision), vecx (Vectrex), gw-libretro (Game & Watch), O2EM (Odyssey² and Videopac), FreeChaF (Channel F), Potator (Supervision), SameDuck (Mega Duck), JollyCV (CreatiVision, My Vision), EmuSCV (Super Cassette Vision), VeMUlator (VMU), Uzem (Uzebox), fake-08 (PICO-8), TIC-80 (TIC-80), WASM-4 (WASM-4), LowRes NX (LowRes NX), Arduous (Arduboy), JAXE (CHIP-8), MicroW8 (MicroW8), GameTank (GameTank), PCSX-ReARMed (PlayStation), mupen64plus-next with GLideN64 (Nintendo 64), Beetle Saturn (Sega Saturn), Flycast (Dreamcast), PPSSPP (PSP), Dolphin (GameCube, Wii), Azahar (Nintendo 3DS), ARMSX2, from PCSX2 (PlayStation 2). The PlayStation 2 widescreen and no-interlacing patches were made by the PCSX2 community and collected by the PCSX2 project (github.com/PCSX2/pcsx2_patches), with no licence stated. Authors include Arapapa, PeterDelta, ElHecht, Gabominated, nemesis2000, El_Patas, asasega, CRASHARKI, Little Giant, Silent, Souzooka and many others; each patch file names its author where known, and the patches remain their authors' work. The Vectrex system ROM comes with vecx, as its owners allow. Each is built from its published source at a fixed version. Box art comes from the " +
                 "libretro-thumbnails community. The screen effects are Greg Hogan's zfast LCD and CRT shaders and Timothy Lottes's public domain CRT shader, from the libretro shader collections, as adapted by Texel. The menu music is made by the app; the track Glass is Texel's. Manuals found online come from ScreenScraper.fr and its contributors. The text is set in Nunito.\n\nNone of them endorse this app. Console names belong to their owners.",
                 14f, weight = 500, modifier = Modifier.padding(vertical = 8.dp))
         }

@@ -17,6 +17,8 @@ object EngineFiles {
         val (name, place) = when (system) {
             GameSystem.Psp -> "PPSSPP" to "PPSSPP"
             GameSystem.GameCube, GameSystem.Wii -> "Dolphin" to "dolphin-emu"
+            // All it needs is built in: an empty place for the settings and shaders it writes, away from the player's files.
+            GameSystem.Ps2 -> return File(KestrelApp.context.filesDir, "Engines").apply { mkdirs() }
             else -> return null
         }
         val root = File(KestrelApp.context.filesDir, "Engines")

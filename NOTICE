@@ -50,6 +50,13 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
   PPSSPP (PSP): https://github.com/hrydgard/ppsspp, GPL-2.0-or-later, with FFmpeg (https://ffmpeg.org), LGPL-2.1-or-later
   Dolphin (GameCube, Wii): https://github.com/libretro/dolphin, GPL-2.0-or-later
   Azahar, from Citra (Nintendo 3DS): https://github.com/azahar-emu/azahar, GPL-2.0-or-later
+  ARMSX2, from PCSX2 (PlayStation 2): https://github.com/ARMSX2/ARMSX2, GPL-3.0
+
+Inside ARMSX2, PCSX2 community patches: PlayStation 2 widescreen and no-interlacing patches. Licence: none stated.
+https://github.com/PCSX2/pcsx2_patches
+Made by the PCSX2 community and collected by the PCSX2 project. Authors include Arapapa, PeterDelta, ElHecht, Gabominated,
+nemesis2000, El_Patas, asasega, CRASHARKI, Little Giant, Silent, Souzooka and many others; each patch file names its author
+where known. The patches remain their authors' work.
 
 The libretro API header is by the RetroArch team, under the MIT licence.
 The screen effects (app/src/main/cpp/effects.h) come from the libretro shader collections, as adapted by Texel:

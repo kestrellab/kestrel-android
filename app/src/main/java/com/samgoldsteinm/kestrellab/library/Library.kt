@@ -411,6 +411,8 @@ object Library {
             if (!SystemFiles.has(file.name)) SystemFiles.keep(found.uri, found.name)
             return emptyList()
         }
+        if (SystemFiles.mayBePs2(found.name, found.size) && (!found.cloud || Regex("scph|ps2|bios", RegexOption.IGNORE_CASE).containsMatchIn(found.name)) &&
+            (SystemFiles.has("${SystemFiles.PS2}/${found.name}") || runCatching { SystemFiles.keep(found.uri, found.name) }.getOrDefault(false))) return emptyList()
         // The folder it is in, from the path Android gives a document.
         // In the cloud that says nothing, and the folders' names have to do more: the nearest one that names a console.
         val folder = if (found.cloud) found.folders.lastOrNull { GameSystem.forFolder(it) != null || Discs.forFolder(it) != null }.orEmpty()

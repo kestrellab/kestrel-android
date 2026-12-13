@@ -300,7 +300,7 @@ object SelfTest {
         // System files wait to be chosen. What is marked on one console's page stays marked on the next.
         val own = File(SystemFiles.folder, "o2rom.bin").readBytes()
         delay(3000)
-        check("no system file comes by itself", !SystemFiles.has("bios.gg") && !File(SystemFiles.folder, "pcsx2").exists())
+        check("no system file comes by itself", !SystemFiles.has("bios.gg") && !SystemFiles.has("pcsx2/bios/ps2.bin"))
         App.open(Page.WifiGet()); shot("26-wifi-consoles")
         for (console in listOf("gameGear", "ps2", "nintendoSwitch")) {
             App.open(Page.WifiGet(console)); delay(500)
@@ -624,9 +624,9 @@ object SelfTest {
     /** Programs of ours that turn the screen blue. The others only loop: they show that the console starts and runs. */
     private val turnsBlue = setOf(GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.Sg1000, GameSystem.PcEngine, GameSystem.SuperGrafx,
         GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Pico8, GameSystem.Tic80, GameSystem.Wasm4, GameSystem.Ds, GameSystem.Ps1,
-        GameSystem.N64, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds)
+        GameSystem.N64, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2)
 
-    private val heavy = setOf(GameSystem.Ps1, GameSystem.N64, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds)
+    private val heavy = setOf(GameSystem.Ps1, GameSystem.N64, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2)
 
     private suspend fun tryOut(game: Game) {
         val name = game.system.label
@@ -635,8 +635,10 @@ object SelfTest {
         check("$name starts", Session.stage == Session.Stage.Playing, if (Session.stage == Session.Stage.Failed) Session.problem else Native.coreName())
         if (Session.stage != Session.Stage.Playing) return leave()
         // Without a graphics chip, and translated, its first pictures take many seconds each here: how fast it is says nothing.
-        val slow = game.system == GameSystem.N3ds
+        val slow = game.system == GameSystem.N3ds || game.system == GameSystem.Ps2
         if (slow) check("$name goes on", wait(90) { Native.frames() > 10 }, "${Native.frames()} frames")
+        // It starts beside the app, which shows nothing until then.
+        if (game.system == GameSystem.Ps2) wait(90) { blue(middle()) }
         delay(2500)
         val from = Native.frames()
         val began = System.nanoTime()
@@ -670,6 +672,25 @@ object SelfTest {
                 check("$name loads its state", wait(if (slow) 60 else 5) { !Session.paused }, App.notice)
             }
         }
+        leave()
+        if (game.system == GameSystem.Ps2) again(game)
+    }
+
+    /** The PlayStation 2 a second time: it goes on from where it was left while it is still starting, at twice the size. */
+    private suspend fun again(game: Game) {
+        val name = game.system.label
+        check("$name's BIOS was found beside the games", SystemFiles.missing(game.system) == null && SystemFiles.has("${SystemFiles.PS2}/our-own-ps2.bin"))
+        val state = SaveStates.automatic(game.id)
+        check("$name keeps its place", state != null, state?.file?.length())
+        check("$name's states are no bigger than they need to be", state != null && state.file.length() < 40_000_000, state?.file?.length())
+        App.notice = null
+        GameSettings.change(game) { copy(resolution = "2x") }
+        Session.play(game)
+        check("$name continues there", wait(60) { Session.stage == Session.Stage.Playing } && App.notice?.contains("couldn't") != true, App.notice)
+        check("$name shows its blue there", wait(60) { blue(middle()) }, "#%06X".format(middle()))
+        val size = Native.picture()
+        check("$name draws at the resolution chosen", size != null && size[0] >= 1200, "${size?.get(0)}x${size?.get(1)}")
+        GameSettings.change(game) { copy(resolution = null) }
         leave()
     }
 

@@ -1,0 +1,217 @@
+Kestrel Lab: the OpenGL path's picture follows the internal resolution and the game's shape, as the Vulkan path's does (it
+stayed 640x448), and the frontend hears its size. Two players. A state to carry on from waits until the console has started. A
+game that can't start, or ends, says so (RETRO_ENVIRONMENT_SHUTDOWN). What was reported about one game isn't kept for the next.
+GPL-3.0, as ARMSX2.
+
+diff --git a/pcsx2/GS/Renderers/OpenGL/GLLibretro.h b/pcsx2/GS/Renderers/OpenGL/GLLibretro.h
+--- a/pcsx2/GS/Renderers/OpenGL/GLLibretro.h
++++ b/pcsx2/GS/Renderers/OpenGL/GLLibretro.h
+@@ -74,6 +74,10 @@
+ 	// checked by GSDeviceOGL during init and present.
+ 	extern bool Active;
+ 
++	// Kestrel Lab: the largest picture the GS side makes for the frontend, as VKLibretro has.
++	static constexpr u32 kMaxCanvasWidth = 2732;
++	static constexpr u32 kMaxCanvasHeight = 2048;
++
+ 	// Turns the handoff off. For the GS thread, which is the thread that reads
+ 	// Active: past a context loss there is no frontend context to publish into.
+ 	void Deactivate();
+diff --git a/pcsx2/GS/Renderers/Common/GSRenderer.cpp b/pcsx2/GS/Renderers/Common/GSRenderer.cpp
+--- a/pcsx2/GS/Renderers/Common/GSRenderer.cpp
++++ b/pcsx2/GS/Renderers/Common/GSRenderer.cpp
+@@ -18,6 +18,9 @@
+ #include "GSDumpReplayer.h"
+ #ifdef ENABLE_VULKAN
+ #include "GS/Renderers/Vulkan/VKLibretro.h"
++#endif
++#if defined(ENABLE_OPENGL) && defined(ENABLE_LIBRETRO)
++#include "GS/Renderers/OpenGL/GLLibretro.h"
+ #endif
+ #include "Host.h"
+ #include "PerformanceMetrics.h"
+@@ -1290,6 +1293,30 @@
+ 				const float clamp_scale = std::min({1.0f,
+ 					static_cast<float>(VKLibretro::kMaxCanvasWidth) / fwidth,
+ 					static_cast<float>(VKLibretro::kMaxCanvasHeight) / fheight});
++				const u32 canvas_width = std::max(1, static_cast<int>(std::lround(fwidth * clamp_scale)));
++				const u32 canvas_height = std::max(1, static_cast<int>(std::lround(fheight * clamp_scale)));
++				if (canvas_width != static_cast<u32>(g_gs_device->GetWindowWidth()) ||
++					canvas_height != static_cast<u32>(g_gs_device->GetWindowHeight()))
++				{
++					g_gs_device->ResizeWindow(canvas_width, canvas_height, g_gs_device->GetWindowScale());
++					ImGuiManager::WindowResized();
++				}
++			}
++#endif
++#if defined(ENABLE_OPENGL) && defined(ENABLE_LIBRETRO)
++			// Kestrel Lab: the same for the OpenGL path, whose canvas otherwise stays 640x448 at every internal resolution.
++			if (GLLibretro::Active)
++			{
++				const float aspect = GetCurrentAspectRatioFloat(GetVideoMode() == GSVideoMode::SDTV_480P);
++				float fwidth = static_cast<float>(current->GetWidth());
++				float fheight = static_cast<float>(current->GetHeight());
++				if (fwidth / fheight >= aspect)
++					fheight = fwidth / aspect;
++				else
++					fwidth = fheight * aspect;
++				const float clamp_scale = std::min({1.0f,
++					static_cast<float>(GLLibretro::kMaxCanvasWidth) / fwidth,
++					static_cast<float>(GLLibretro::kMaxCanvasHeight) / fheight});
+ 				const u32 canvas_width = std::max(1, static_cast<int>(std::lround(fwidth * clamp_scale)));
+ 				const u32 canvas_height = std::max(1, static_cast<int>(std::lround(fheight * clamp_scale)));
+ 				if (canvas_width != static_cast<u32>(g_gs_device->GetWindowWidth()) ||
+diff --git a/pcsx2-libretro/Main.cpp b/pcsx2-libretro/Main.cpp
+--- a/pcsx2-libretro/Main.cpp
++++ b/pcsx2-libretro/Main.cpp
+@@ -146,6 +146,25 @@
+ 
+ static std::atomic<bool> s_shutdown_requested{false};
+ 
++// Kestrel Lab: what the frontend was last told about this game. Reset with each one, as the core stays loaded between games.
++static float s_reported_fps = 59.94f;
++static u32 s_reported_width = 0;
++static u32 s_reported_height = 0;
++static bool s_reported_end = false;
++
++// Kestrel Lab: the VM boots on its own thread after load_game returns. A state to carry on from waits for it here.
++static bool WaitForVM()
++{
++	for (int i = 0; i < 20000 && !VMManager::HasValidVM(); i++)
++	{
++		if (s_shutdown_requested.load(std::memory_order_acquire) ||
++			!LibretroCore::s_vm_thread_running.load(std::memory_order_acquire))
++			return false;
++		std::this_thread::sleep_for(std::chrono::milliseconds(1));
++	}
++	return VMManager::HasValidVM();
++}
++
+ // Pending CPU-thread callbacks queued by Host::RunOnCPUThread (same
+ // mechanism as the SDL frontend; drained by Host::PumpMessagesOnCPUThread
+ // every vsync).
+@@ -238,6 +257,7 @@
+ 		auto lock = Host::GetSettingsLock();
+ 		s_base_settings->SetIntValue("EmuCore/GS", "Renderer",
+ 			static_cast<int>(GSRendererType::VK));
++		s_base_settings->SetStringValue("Pad2", "Type", "DualShock2"); // Kestrel Lab: two players
+ 		s_base_settings->SetBoolValue("InputSources", "SDL", false);
+ 		// Audio goes out through retro_run pulling the stream ring; the Null
+ 		// backend keeps SPU2 mixing into the ring with no device thread.
+@@ -1754,8 +1774,11 @@
+ #ifdef ENABLE_VULKAN
+ 	info->geometry.max_width = VKLibretro::kMaxCanvasWidth;
+ 	info->geometry.max_height = VKLibretro::kMaxCanvasHeight;
+-#endif
+-	info->geometry.aspect_ratio = 4.0f / 3.0f;
++#elif defined(ENABLE_OPENGL)
++	info->geometry.max_width = GLLibretro::kMaxCanvasWidth;
++	info->geometry.max_height = GLLibretro::kMaxCanvasHeight;
++#endif
++	info->geometry.aspect_ratio = s_reported_height ? static_cast<float>(s_reported_width) / static_cast<float>(s_reported_height) : 4.0f / 3.0f;
+ 	info->timing.fps = 59.94;
+ 	info->timing.sample_rate = 48000.0;
+ }
+@@ -1819,6 +1842,9 @@
+ 	params.fast_boot = true;
+ 
+ 	s_shutdown_requested.store(false, std::memory_order_release);
++	s_reported_fps = 59.94f;
++	s_reported_width = s_reported_height = 0;
++	s_reported_end = false;
+ 
+ 	// Which hardware context to ask for.
+ 	//
+@@ -2130,6 +2156,14 @@
+ {
+ 	input_poll_cb();
+ 
++	// Kestrel Lab: a game that couldn't boot, or that ended, is said once instead of leaving a black picture.
++	if (!s_reported_end && (s_shutdown_requested.load(std::memory_order_acquire) ||
++							   !LibretroCore::s_vm_thread_running.load(std::memory_order_acquire)))
++	{
++		s_reported_end = true;
++		environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
++	}
++
+ 	bool options_updated = false;
+ 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &options_updated) && options_updated)
+ 		ApplyCoreOptions(false);
+@@ -2138,7 +2172,9 @@
+ 	// bind slots (bypasses InputManager entirely).
+ 	if (VMManager::HasValidVM())
+ 	{
+-		if (PadBase* pad = Pad::GetPad(0))
++		// Kestrel Lab: two players.
++		for (unsigned port = 0; port < 2; port++)
++		if (PadBase* pad = Pad::GetPad(port))
+ 		{
+ 			static constexpr struct
+ 			{
+@@ -2163,17 +2199,17 @@
+ 				{RETRO_DEVICE_ID_JOYPAD_R3, PadDualshock2::Inputs::PAD_R3},
+ 			};
+ 			for (const auto& m : bmap)
+-				pad->Set(m.ds2, input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, m.retro) ? 1.0f : 0.0f);
++				pad->Set(m.ds2, input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, m.retro) ? 1.0f : 0.0f);
+ 
+ 			// Analog sticks: split each axis into the two directional slots.
+ 			const auto axis = [](s16 v, bool positive) {
+ 				const float f = std::clamp(static_cast<float>(v) / 32767.0f, -1.0f, 1.0f);
+ 				return positive ? std::max(f, 0.0f) : std::max(-f, 0.0f);
+ 			};
+-			const s16 lx = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
+-			const s16 ly = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
+-			const s16 rx = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
+-			const s16 ry = input_state_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
++			const s16 lx = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
++			const s16 ly = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
++			const s16 rx = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
++			const s16 ry = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
+ 			pad->Set(PadDualshock2::Inputs::PAD_L_RIGHT, axis(lx, true));
+ 			pad->Set(PadDualshock2::Inputs::PAD_L_LEFT, axis(lx, false));
+ 			pad->Set(PadDualshock2::Inputs::PAD_L_DOWN, axis(ly, true));
+@@ -2288,6 +2324,19 @@
+ 			glBindFramebuffer(GL_READ_FRAMEBUFFER, target_fbo);
+ 			last_gl_width = frame.width;
+ 			last_gl_height = frame.height;
++			if (frame.width != s_reported_width || frame.height != s_reported_height)
++			{
++				// Kestrel Lab: the canvas is already in the picture's shape, as on the Vulkan path.
++				s_reported_width = frame.width;
++				s_reported_height = frame.height;
++				retro_game_geometry geometry = {};
++				geometry.base_width = frame.width;
++				geometry.base_height = frame.height;
++				geometry.max_width = GLLibretro::kMaxCanvasWidth;
++				geometry.max_height = GLLibretro::kMaxCanvasHeight;
++				geometry.aspect_ratio = static_cast<float>(frame.width) / static_cast<float>(frame.height);
++				environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
++			}
+ 			video_cb(RETRO_HW_FRAME_BUFFER_VALID, frame.width, frame.height, 0);
+ 		}
+ 		else
+@@ -2311,11 +2360,10 @@
+ 	// frequency (PAL 50Hz, progressive modes), update the frontend.
+ 	if (VMManager::HasValidVM())
+ 	{
+-		static float reported_fps = 59.94f;
+ 		const float fps = VMManager::GetFrameRate();
+-		if (fps > 1.0f && std::abs(fps - reported_fps) > 0.25f)
+-		{
+-			reported_fps = fps;
++		if (fps > 1.0f && std::abs(fps - s_reported_fps) > 0.25f)
++		{
++			s_reported_fps = fps;
+ 			struct retro_system_av_info av;
+ 			retro_get_system_av_info(&av);
+ 			av.timing.fps = fps;
+@@ -2416,7 +2464,7 @@
+ 
+ RETRO_API bool retro_unserialize(const void* data, size_t size)
+ {
+-	if (!VMManager::HasValidVM() || size < sizeof(u64))
++	if (size < sizeof(u64) || !WaitForVM())
+ 		return false;
+ 
+ 	u64 zip_size;

@@ -199,7 +199,7 @@ object Share : Source {
     }
 
     /** The player's system files on this device. */
-    fun held(): List<Held> = (SystemFiles.all.map { it.name }.filter(SystemFiles::has) + memory.files.filter { File(SystemFiles.folder, it).isFile }).distinct()
+    fun held(): List<Held> = (SystemFiles.listed().map { it.name }.filter(SystemFiles::has) + memory.files.filter { File(SystemFiles.folder, it).isFile }).distinct()
         .groupBy(Consoles::group).map { (id, paths) -> Held(id, paths, paths.sumOf { File(SystemFiles.folder, it).length() }) }.sortedBy { it.title.lowercase() }
 
     fun sendFiles(ids: Collection<String>, on: Boolean) {

@@ -76,6 +76,10 @@ enum class GameSystem(
         mapOf("reicast_internal_resolution" to "640x480", "reicast_device_port1_slot1" to "VMU", "reicast_per_content_vmus" to "All VMUs")),
     Vmu("vmu", "VMU", "VMU", "vemulator", setOf("vms", "dci"), 0.78f, arc(16.2f), "", 1998, states = false),
     WonderSwan("wonderSwan", "WonderSwan", "WS", "mednafen_wswan", setOf("ws", "wsc", "pc2"), 0.78f, arc(4.667f), "Bandai_-_WonderSwan_Color", 1999),
+    Ps2("ps2", "PlayStation 2", "PS2", "armsx2", emptySet(), 0.71f, arc(8f), "Sony_-_PlayStation_2", 2000,
+        mapOf("armsx2_renderer" to "OpenGL", "armsx2_aspect_ratio" to "Auto 4:3/3:2", "armsx2_deinterlacing" to "Automatic", "armsx2_mtvu" to "enabled",
+            "armsx2_fast_boot" to "enabled", "armsx2_blending_accuracy" to "Basic", "armsx2_hw_download_mode" to "Accurate", "armsx2_ee_cycle_rate" to "100%",
+            "armsx2_ee_cycle_skip" to "disabled", "armsx2_bios" to "auto", "armsx2_cheats" to "disabled")),
     GameBoyAdvance("gba", "Game Boy Advance", "GBA", "mgba", setOf("gba"), 1f, arc(7f), "Nintendo_-_Game_Boy_Advance", 2001),
     GameCube("gamecube", "GameCube", "GC", "dolphin", emptySet(), 0.71f, arc(6.75f), "Nintendo_-_GameCube", 2001,
         mapOf("dolphin_cpu_core" to "4", "dolphin_dsp_hle" to "enabled", "dolphin_renderer" to "Hardware", "dolphin_efb_scale" to "1", "dolphin_osd_enabled" to "disabled")),
@@ -112,20 +116,28 @@ enum class GameSystem(
         GameGear -> if (SystemFiles.has("bios.gg")) mapOf("gearsystem_bios_gg" to "Enabled") else emptyMap()
         // It draws with a newer OpenGL ES than some devices have; those get its slow renderer.
         N3ds -> mapOf("citra_graphics_api" to if (KestrelApp.context.getSystemService(ActivityManager::class.java).deviceConfigurationInfo.reqGlEsVersion >= 0x30002) "OpenGL" else "Software")
+        // Twice the console's own picture where there is a big screen to see it on and, going by its memory, the strength for it.
+        Ps2 -> mapOf("armsx2_upscale" to if (strongTablet()) "2x" else "1x")
         else -> emptyMap()
+    }
+
+    private fun strongTablet(): Boolean {
+        val context = KestrelApp.context
+        val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+        return context.resources.configuration.smallestScreenWidthDp >= 600 && memory.totalMem > 7_000_000_000
     }
 
     /** Emulators that write files of their own under fixed names: each game gets a folder, so two never share one. */
     val ownFolder: Boolean get() = core !in setOf("mesen", "mesens", "mgba", "clownmdemu")
 
     /** States big enough that keeping one is felt: no rewinding, and the place is kept only on leaving. As on the iPhone. */
-    val bigStates: Boolean get() = this == N64 || this == Saturn || this == Dreamcast || this == Psp || this == Jaguar || this == GameCube || this == Wii || this == N3ds
+    val bigStates: Boolean get() = this == N64 || this == Saturn || this == Dreamcast || this == Psp || this == Jaguar || this == GameCube || this == Wii || this == N3ds || this == Ps2
 
     /** Two screens, the lower one for touching. */
     val twoScreens: Boolean get() = this == Ds || this == N3ds
 
     /** Has a stick of its own: a controller's stick is then the stick, not another way to press the d-pad. */
-    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp || this == GameCube || this == Wii || this == N3ds
+    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp || this == GameCube || this == Wii || this == N3ds || this == Ps2
 
     /** The controller the console is told it has, in libretro's numbers: for PlayStation, the one with sticks. */
     val controller: Int? get() = if (this == Ps1) (2 shl 8) or 5 else null

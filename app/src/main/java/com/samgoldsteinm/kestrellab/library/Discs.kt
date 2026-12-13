@@ -10,10 +10,10 @@ import java.nio.channels.FileChannel
 /** Games on discs, and 3DS cards, which are as big: which console one belongs to, and the files beside it. A disc is always read where it is. */
 object Discs {
     private val cards = setOf("3ds", "cci", "cxi", "3dsx", "zcci", "zcxi", "z3dsx")
-    val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol") + cards
+    val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol", "zso") + cards
 
     /** The consoles whose games are read where they are, and that this version plays. */
-    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds)
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2)
 
     sealed interface Kind
     class Plays(val system: GameSystem) : Kind
@@ -59,6 +59,7 @@ object Discs {
             }
             // Packed, so nothing inside can be read here. PlayStation 2 discs are sometimes kept this way too.
             "cso" -> named ?: Plays(GameSystem.Psp)
+            "zso" -> named ?: Plays(GameSystem.Ps2)
             "wbfs", "wad" -> Plays(GameSystem.Wii)
             // The ways GameCube and Wii discs are packed each say which of the two is inside.
             "rvz", "wia" -> when (channel(uri) { it.part(0x48, 4) }?.takeIf { it.size == 4 }?.get(3)?.toInt()) {
@@ -77,13 +78,18 @@ object Discs {
                 if ("CHGD" in described || "CHGT" in described) Plays(GameSystem.Dreamcast) else named ?: Unclear
             }
             "cue" -> {
-                val sheet = channel(uri) { it.part(0, minOf(it.size(), 65536L).toInt()) } ?: return NotAGame
-                val track = Regex("""FILE\s+(?:"([^"]+)"|(\S+))""", RegexOption.IGNORE_CASE).find(String(sheet, Charsets.UTF_8))
-                    ?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } } ?: return NotAGame
+                val track = firstTrack(uri) ?: return NotAGame
                 beside(uri, track)?.let { channel(it, ::sniff) } ?: named ?: Unclear
             }
             else -> channel(uri, ::sniff) ?: named ?: NotAGame
         }
+    }
+
+    /** The file a .cue lists first: the one the game itself is on. */
+    fun firstTrack(uri: Uri): String? {
+        val sheet = channel(uri) { it.part(0, minOf(it.size(), 65536L).toInt()) } ?: return null
+        return Regex("""FILE\s+(?:"([^"]+)"|(\S+))""", RegexOption.IGNORE_CASE).find(String(sheet, Charsets.UTF_8))
+            ?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
     }
 
     /** Which console a disc is for as far as its ending and its folder say, for one that would have to be downloaded to look inside. */
@@ -93,13 +99,15 @@ object Discs {
         "wbfs", "wad" -> Plays(GameSystem.Wii)
         "cso", "pbp" -> forFolder(folder) ?: Plays(GameSystem.Psp)
         "dol" -> forFolder(folder) ?: Plays(GameSystem.GameCube)
+        "zso" -> forFolder(folder) ?: Plays(GameSystem.Ps2)
         else -> forFolder(folder) ?: Unclear
     }
 
     fun forFolder(folder: String): Kind? {
         val plain = folder.lowercase().filter { it.isLetterOrDigit() }
         return when {
-            listOf("playstation2", "ps2", "segacd", "megacd", "wiiu", "3do", "pcengine", "turbografx").any { it in plain } -> Later
+            "playstation2" in plain || "ps2" in plain -> Plays(GameSystem.Ps2)
+            listOf("segacd", "megacd", "wiiu", "3do", "pcengine", "turbografx").any { it in plain } -> Later
             "gamecube" in plain -> Plays(GameSystem.GameCube)
             "wii" in plain -> Plays(GameSystem.Wii)
             "psp" in plain || "portable" in plain -> Plays(GameSystem.Psp)
@@ -163,7 +171,7 @@ object Discs {
             while (at + 34 < root.size && root[at].toInt() != 0) {
                 if (root.text(at + 33, 10).equals("SYSTEM.CNF", true)) {
                     val config = sector(root.int(at + 2).toLong()).text(0, 2048)
-                    return if (Regex("""(?im)^\s*BOOT2\b""").containsMatchIn(config)) Later else Plays(GameSystem.Ps1)
+                    return if (Regex("""(?im)^\s*BOOT2\b""").containsMatchIn(config)) Plays(GameSystem.Ps2) else Plays(GameSystem.Ps1)
                 }
                 at += root[at].toInt() and 255
             }

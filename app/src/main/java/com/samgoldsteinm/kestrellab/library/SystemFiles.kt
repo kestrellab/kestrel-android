@@ -44,6 +44,33 @@ object SystemFiles {
         SystemFile("firmware.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),
     )
 
+    /** A PlayStation 2 BIOS keeps the player's own name for it, as on the iPhone: any will do, from a console of any region. */
+    const val PS2 = "pcsx2/bios"
+    private const val PS2_SIZE = 4L shl 20
+    private fun ps2File(path: String) = SystemFile(path, GameSystem.Ps2, true, "The console's startup program. A 4 MB file from your own console, whatever its name")
+    private fun ps2() = File(folder, PS2).listFiles { file -> file.isFile && file.length() == PS2_SIZE }.orEmpty().map { "$PS2/${it.name}" }.sorted()
+
+    /** Every file a console here can use, and each PlayStation 2 BIOS there is. Off the main thread where it matters. */
+    fun listed() = all + ps2().map(::ps2File).ifEmpty { listOf(ps2File("PS2 BIOS")) }
+
+    /** Worth opening to see whether it is a PlayStation 2 BIOS. */
+    fun mayBePs2(name: String, size: Long) = size == PS2_SIZE && name.substringAfterLast('.', "").lowercase() in setOf("bin", "rom0")
+
+    /** The list of parts every PlayStation 2 BIOS has, with its version among them. The arcade boards' is not for games. */
+    private fun isPs2(data: ByteArray): Boolean {
+        if (data.size.toLong() != PS2_SIZE) return false
+        fun name(at: Int) = String(data, at, 10, Charsets.ISO_8859_1).substringBefore('\u0000')
+        fun int(at: Int) = (data[at].toInt() and 255) or (data[at + 1].toInt() and 255 shl 8) or (data[at + 2].toInt() and 255 shl 16) or (data[at + 3].toInt() and 255 shl 24)
+        var at = (0 until data.size - 16 step 16).firstOrNull { data[it] == 'R'.code.toByte() && name(it) == "RESET" } ?: return false
+        var place = 0L
+        while (at < data.size - 16 && name(at).isNotEmpty()) {
+            if (name(at) == "ROMVER") return place + 5 < data.size && data[place.toInt() + 4] != 'T'.code.toByte()
+            place += (int(at + 12).toLong() and 0xFFFFFFFFL) + 15 and 15L.inv()
+            at += 16
+        }
+        return false
+    }
+
     val folder get() = File(KestrelApp.context.filesDir, "System").apply { mkdirs() }
 
     /** Goes up when a file is added or removed, so the settings page looks again. */
@@ -55,6 +82,8 @@ object SystemFiles {
 
     /** Null when this console can play, else what it is waiting for, in words for the player. */
     fun missing(system: GameSystem): String? {
+        if (system == GameSystem.Ps2) return if (ps2().isNotEmpty()) null else
+            "PlayStation 2 games need the BIOS from a PlayStation 2 of your own, a 4 MB file. If you have yours, add it in Settings, under System files."
         val names = if (system == GameSystem.NeoGeo) {
             if (has("aes.zip") || has("neogeo.zip")) return null
             "aes.zip or neogeo.zip"
@@ -69,7 +98,7 @@ object SystemFiles {
 
     /** Keeps a copy of one of the player's files. Off the main thread. False when it isn't a file any console uses. */
     fun keep(uri: Uri, name: String): Boolean {
-        val file = named(name) ?: return false
+        val file = named(name)
         val data = KestrelApp.context.contentResolver.openInputStream(uri)?.use { stream ->
             val out = ByteArrayOutputStream()
             val block = ByteArray(65536)
@@ -80,9 +109,10 @@ object SystemFiles {
             }
             out.toByteArray().takeIf { it.isNotEmpty() && it.size <= MOST }
         } ?: return false
-        val part = File(folder, file.name + ".part")
+        val path = file?.name ?: if (isPs2(data)) "$PS2/${name.substringAfterLast('/')}" else return false
+        val part = File(folder, "$path.part").apply { parentFile?.mkdirs() }
         part.writeBytes(data)
-        return part.renameTo(File(folder, file.name)).also { changed++ }
+        return part.renameTo(File(folder, path)).also { changed++ }
     }
 
     /** Adds what it can of the files the player picked, and says what happened. */

@@ -925,7 +925,10 @@ public:
     bool save(const std::string &path) {
         // Only the copy is made on the game's thread, so saving while it plays isn't felt.
         const std::vector<uint8_t> now = state();
-        return !now.empty() && writeWhole(path, now.data(), now.size());
+        size_t size = now.size();
+        // The PlayStation 2's always has the same 68 MB, most of it empty: the state itself says where it ends.
+        if (size && request.core.find("armsx2") != std::string::npos) while (size > 64 && !now[size - 1]) size--;
+        return size && writeWhole(path, now.data(), std::min(now.size(), size + 64));
     }
 
     bool restore(const std::string &path) {
@@ -1533,6 +1536,8 @@ private:
                     if (("|" + std::string(item->extensions) + "|").find(mine) != std::string::npos) h.inMemory = !item->need_fullpath;
                 return true;
             }
+            // Every context here shares its pictures with the others of its family, the emulator's own included.
+            case RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT: return true;
             case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER: *static_cast<unsigned *>(data) = RETRO_HW_CONTEXT_OPENGLES3; return true;
             case RETRO_ENVIRONMENT_SET_HW_RENDER: {
                 auto *wanted = static_cast<retro_hw_render_callback *>(data);
