@@ -2084,6 +2084,19 @@ JNI(jbyteArray, state)(JNIEnv *env, jobject) {
     if (result) env->SetByteArrayRegion(result, 0, jsize(data.size()), reinterpret_cast<const jbyte *>(data.data()));
     return result;
 }
+// Piece `index` of `count` of the console's main memory (docs/online-cores.md, section 4, "21 memory"): bytes
+// size*index/count up to size*(index+1)/count. Null when the emulator gives none. On the game's thread, between frames.
+JNI(jbyteArray, memoryPiece)(JNIEnv *env, jobject, jint index, jint count) {
+    auto host = game();
+    if (!host || count <= 0 || index < 0 || index >= count) return nullptr;
+    const auto *memory = static_cast<const uint8_t *>(host->core.get_memory_data(RETRO_MEMORY_SYSTEM_RAM));
+    const uint64_t size = memory ? host->core.get_memory_size(RETRO_MEMORY_SYSTEM_RAM) : 0;
+    if (!size) return nullptr;
+    const uint64_t from = size * uint64_t(index) / uint64_t(count), to = size * uint64_t(index + 1) / uint64_t(count);
+    jbyteArray result = env->NewByteArray(jsize(to - from));
+    if (result) env->SetByteArrayRegion(result, 0, jsize(to - from), reinterpret_cast<const jbyte *>(memory + from));
+    return result;
+}
 JNI(jboolean, takeState)(JNIEnv *env, jobject, jbyteArray state) {
     auto host = game();
     if (!host) return false;

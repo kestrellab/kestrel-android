@@ -16,6 +16,11 @@ interface NetplayGame {
     /** The whole state, or null when this game has none. */
     fun state(): ByteArray?
     fun load(state: ByteArray): Boolean
+    /**
+     * Piece `index` of `count` of the console's main memory (RETRO_MEMORY_SYSTEM_RAM), for the memory check; null when the
+     * emulator gives none.
+     */
+    fun memoryPiece(index: Int, count: Int): ByteArray? = null
     /** One frame without picture or sound, with nothing pressed. */
     fun runQuietly()
     /** This device's player 1 now. Must not call the session. */

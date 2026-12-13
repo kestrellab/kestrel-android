@@ -50,6 +50,7 @@ object Native {
     /** The console's own speed, in frames a second. */
     external fun rate(): Float
     external fun shaderProblems(): Int
+    external fun memoryPiece(index: Int, count: Int): ByteArray?
     external fun raInit()
     external fun raDone(request: Long, body: ByteArray?, status: Int)
     external fun raLogin(user: String, secret: String, token: Boolean)

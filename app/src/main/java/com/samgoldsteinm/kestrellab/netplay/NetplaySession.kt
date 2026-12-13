@@ -147,6 +147,9 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private val ourChecks = HashMap<Int, ByteArray>()
     private val hostChecks = HashMap<Int, ByteArray>()
     private var checked = 0
+    /** The memory check: the last frame whose piece was taken, and the fingerprints of this window's pieces so far. */
+    private var pieced = -1
+    private val pieces = MessageDigest.getInstance("SHA-1")
     /** The joiner: a check has matched since the game was last asked for. */
     private var matched = false
     private val patience = Patience()
@@ -238,9 +241,17 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         if (taking >= 0) give(game, taking)
         if (loading != null) load(game, loading.first, loading.second)
 
-        // A fingerprint of the game every 300 frames, to find one that has drifted.
-        val check = synchronized(lock) { if (!closed && !syncing && mask != 1 && frame > checked && frame % CHECK_EVERY == 0) frame else -1 }
+        // A fingerprint of the game every 300 frames, to find one that has drifted; for consoles checked by memory, a piece of
+        // the memory every frame and a fingerprint of the pieces every 120 (docs/online-cores.md, section 4, "21 memory").
+        val memory = synchronized(lock) { this.game?.let(::byMemory) ?: false }
+        val check = synchronized(lock) { if (!closed && !syncing && mask != 1 && frame > checked && frame % CHECK_EVERY == 0 && !memory) frame else -1 }
         val print = if (check >= 0) game.state()?.let { MessageDigest.getInstance("SHA-1").digest(it).copyOf(8) } else null
+        val piece = synchronized(lock) { if (memory && !closed && !syncing && mask != 1 && frame > pieced) frame else -1 }
+        val window = if (piece >= 0) {
+            val bytes = game.memoryPiece(piece % MEMORY_PIECES, MEMORY_PIECES)
+            pieces.update(MessageDigest.getInstance("SHA-1").digest(bytes ?: ByteArray(0)))
+            if (piece % MEMORY_PIECES == MEMORY_PIECES - 1) pieces.digest().copyOf(8) else null
+        } else null
 
         synchronized(lock) {
             if (closed) return alone(game)
@@ -248,6 +259,10 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             if (check == frame) {
                 checked = frame
                 if (print != null && hosting) sendCheck(print) else if (print != null) { ourChecks[frame] = print; compare(frame) }
+            }
+            if (piece == frame) {
+                pieced = frame
+                if (window != null && hosting) sendMemory(frame + 1, window) else if (window != null) { ourChecks[frame + 1] = window; compare(frame + 1) }
             }
             if (nextLocal <= frame + delay) {
                 val pad = game.pad()
@@ -621,10 +636,13 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 start(newDelay, newMask)
                 tell("Playing with ${others()} · you're player ${slot + 1}")
             }
-            CHECK -> if (!hosting && left >= 16 && body.getInt() == generation) {
+            CHECK, MEMORY -> if (!hosting && left >= 16 && body.getInt() == generation) {
                 val at = body.getInt()
-                hostChecks[at] = message.copyOfRange(9, 17)
-                compare(at)
+                // Each console has one kind: a stray of the other kind (an older app's) is left unread.
+                if ((message[0].toInt() == MEMORY) == (game?.let(::byMemory) ?: false)) {
+                    hostChecks[at] = message.copyOfRange(9, 17)
+                    compare(at)
+                }
             }
             RESYNC -> if (hosting && !syncing) {
                 // Differing at one check after the other, from the first: sending it didn't help.
@@ -670,6 +688,8 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         for (player in players) if (player != null) { player.theirs = newDelay - 1; player.ours = newDelay - 1; player.differed = 0 }
         ourChecks.clear()
         hostChecks.clear()
+        pieced = -1
+        pieces.reset()
         // How long the state took doesn't count against whoever is a frame late now.
         stalled = 0
         stallShown = false
@@ -784,6 +804,11 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             at++
         }
         if (hosting) confirm()
+    }
+
+    private fun sendMemory(at: Int, print: ByteArray) {
+        val message = message(MEMORY, 16) { putInt(generation).putInt(at).put(print) }
+        for (player in players) if (player != null && player.inGame) player.waiting.addLast(message)
     }
 
     private fun sendCheck(print: ByteArray) {
@@ -974,6 +999,15 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         private const val CHECK = 16
         private const val RESYNC = 17
         private const val LEAVE = 18
+        private const val MEMORY = 21
+        private const val MEMORY_PIECES = 120
+
+        /**
+         * Consoles checked by memory rather than by state (docs/online-cores.md, section 4): PlayStation, whose states keep
+         * values loading doesn't put back, and Intellivision, whose state holds pointers that differ on every run.
+         */
+        private val MEMORY_SYSTEMS = setOf("ps1", "intellivision")
+        fun byMemory(game: GameDescription) = game.system in MEMORY_SYSTEMS
 
         private fun now() = System.nanoTime()
     }

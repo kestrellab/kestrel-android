@@ -98,6 +98,12 @@ class SessionTest {
 
         override fun runQuietly() = frame(arrayOfNulls(4))
 
+        // Its memory, for consoles checked by memory: the 4096 words, little-endian.
+        override fun memoryPiece(index: Int, count: Int): ByteArray {
+            val all = ByteBuffer.allocate(4096 * 8).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply { memory.forEach(::putLong) }.array()
+            return all.copyOfRange(all.size * index / count, all.size * (index + 1) / count)
+        }
+
         override fun pad() = NetPad(buttons.nextInt(65536), buttons.nextInt(65536).toShort(), buttons.nextInt(65536).toShort(), buttons.nextInt(65536).toShort(), buttons.nextInt(65536).toShort())
 
         /** Makes this game differ from the others', as a core that isn't exact would. */
@@ -118,7 +124,7 @@ class SessionTest {
 
     private fun lobby(relay: TestRelay? = null) = (if (relay == null) TestLobby() else TestLobby(relay.servers)).also { closing += it::close }
 
-    private fun host(lobby: TestLobby, name: String = "Host", attach: Boolean = true) = NetplaySession.host(game, name, lobby.address).also {
+    private fun host(lobby: TestLobby, name: String = "Host", attach: Boolean = true, game: GameDescription = this.game) = NetplaySession.host(game, name, lobby.address).also {
         closing += it::leave
         if (attach) it.attach(options, 240.0)
         // Whoever is first in a room is its host.
@@ -392,6 +398,26 @@ class SessionTest {
         // The host ignores a request within 3 seconds of the last.
         Thread.sleep(3200)
         friendGame.drift()
+        wait("the game is sent again") { friendGame.loads > loads }
+        playing(host, friend)
+        inStep(hostGame, friendGame)
+    }
+
+    /** A PlayStation room is checked by memory, a piece every frame: a drift in memory is found and the game sent again. */
+    @Test fun aDriftFoundByMemory() {
+        val lobby = lobby()
+        val host = host(lobby, game = game.copy(system = "ps1", core = "pcsx_rearmed_libretro"))
+        val hostGame = device(host, 1)
+        val friend = join(lobby, "Friend")
+        found(friend)
+        friend.accept()
+        val friendGame = device(friend, 2)
+        playing(host, friend)
+        wait("a while in step") { friendGame.history.size > 100 }
+        val loads = friendGame.loads
+        Thread.sleep(3200)
+        friendGame.drift()
+        // The last piece is checked at the end of the window it falls in: within two windows of 120 frames.
         wait("the game is sent again") { friendGame.loads > loads }
         playing(host, friend)
         inStep(hostGame, friendGame)
