@@ -1,3 +1,4 @@
+- MSX: cartridges start with C-BIOS, a free startup program that comes with the app. Disks and tapes need your own MSX2+ files (Settings, under System files).
 - Wii U (first try, not yet tested on a device): .wua, .wux, .wud and .rpx. Disc images need your console's keys.txt, added in Settings, under System files. It needs a device with Vulkan.
 - Sega CD, with no system file needed: discs as .cue and .bin, .iso or .chd, read where they are.
 - PlayStation Vita (first try, not yet tested on a device): .vpk games, installed the first time they start. Your own firmware and font package (.PUP files) can be added in Settings, under System files.

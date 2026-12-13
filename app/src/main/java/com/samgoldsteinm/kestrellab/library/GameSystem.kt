@@ -56,6 +56,9 @@ enum class GameSystem(
     Snes("snes", "Super NES", "SNES", "mesens", setOf("sfc", "smc", "swc", "fig"), 1.4f, arc(1f), "Nintendo_-_Super_Nintendo_Entertainment_System", 1990),
     GameGear("gameGear", "Game Gear", "GG", "gearsystem", setOf("gg"), 0.71f, arc(3.5f), "Sega_-_Game_Gear", 1990),
     NeoGeo("neoGeo", "Neo Geo", "NEO GEO", "geolith", setOf("neo"), 0.71f, arc(18f), "SNK_-_Neo_Geo", 1990, mapOf("geolith_aspect" to "4:3")),
+    // A home computer: cartridges start on C-BIOS, which comes with the app; disks and tapes need the player's MSX2+ ROMs.
+    Msx("msx", "MSX", "MSX", "bluemsx", setOf("mx1", "mx2", "dsk", "cas"), 0.71f, arc(4.25f), "Microsoft_-_MSX", 1983,
+        mapOf("bluemsx_msxtype" to "Auto")),
     // Its discs, played by the Genesis's emulator with a startup program of its own: no system file is needed.
     SegaCd("segaCD", "Sega CD", "SCD", "clownmdemu", emptySet(), 1f, arc(2.5f), "Sega_-_Mega-CD_-_Sega_CD", 1991),
     Supervision("supervision", "Supervision", "SV", "potator", setOf("sv"), 0.78f, arc(3.583f), "Watara_-_Supervision", 1992),
@@ -171,7 +174,7 @@ enum class GameSystem(
         private val shared = listOf("channelf" to ChannelF, "2600" to Atari2600, "5200" to Atari5200, "7800" to Atari7800, "odyssey" to Odyssey2,
             "videopac" to Odyssey2, "intellivision" to Intellivision, "creativision" to CreatiVision, "coleco" to ColecoVision, "vectrex" to Vectrex,
             "sg1000" to Sg1000, "cassettevision" to SuperCassetteVision, "mastersystem" to MasterSystem, "gamegear" to GameGear,
-            "supervision" to Supervision, "megaduck" to MegaDuck, "virtualboy" to VirtualBoy, "myvision" to MyVision, "vmu" to Vmu)
+            "supervision" to Supervision, "megaduck" to MegaDuck, "virtualboy" to VirtualBoy, "myvision" to MyVision, "vmu" to Vmu, "msx" to Msx)
         val sharedExtensions = setOf("bin", "rom")
 
         fun forFolder(folder: String): GameSystem? {

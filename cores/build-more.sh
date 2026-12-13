@@ -40,6 +40,9 @@ case "${1:-}" in
   jollycv)    url=https://github.com/libretro/jollycv;              rev=2790d59c7194d29e83f8603ffd7e9da17f11575e; dir=libretro ;;
   vemulator)  url=https://github.com/libretro/vemulator-libretro;   rev=27a062f6ae532e5028e4fb54f523cc689e78146a ;;
   emuscv)     url=https://gitlab.com/MaaaX-EmuSCV/libretro-emuscv;  rev=33900ce24f45c429b533fdae7844e04d64a9a1b9; makefile=Makefile.libretro; license=licence.txt ;;
+  # MSX: the iPhone's and the PC's revision, so that rooms run the same frames. Its machines and databases are made into
+  # bluemsx_assets.zip below.
+  bluemsx)    url=https://github.com/libretro/blueMSX-libretro;     rev=75de53a3c851e1e951f09add6b59314cdf06b46b; license=license.txt ;;
   geolith)    url=https://github.com/libretro/geolith-libretro;     rev=b165a0dfbfcb3b048f6da3f61cbeab2cc57f9a43; dir=libretro ;;
   # Fantasy consoles and homebrew machines.
   uzem)       url=https://github.com/libretro/libretro-uzem;        rev=d991ee94547c8294abc1c4cb73d63116aa58b5bc; makefile=Makefile.libretro; license=avr8.cpp ;;
@@ -383,6 +386,31 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
   echo "Made vita3k_assets.zip"
   cp "$depsrc/ffmpeg/COPYING.LGPLv2.1" "$out/vita3k_ffmpeg.LICENSE.txt"
   cp "$depsrc/openssl/LICENSE.txt" "$out/vita3k_openssl.LICENSE.txt"
+fi
+if [[ $core == bluemsx ]]; then
+  # Its support files, as the iPhone and the PC ship them (the PC's cores/bluemsx-assets.sh): the media databases, C-BIOS
+  # (a free MSX BIOS, BSD 2-clause, cbios.txt) for its MSX, MSX2 and MSX2+ machines, and its "MSX2+" machine trimmed to
+  # the three ROMs a player adds in System files. None of the proprietary ROMs in its tree. The host unpacks it into
+  # Engines/bluemsx, and gives blueMSX Engines as its system folder.
+  from="$src/system/bluemsx"; stage="$root/build/bluemsx-assets"; to="$stage/bluemsx"
+  rm -rf "$stage"; mkdir -p "$to/Databases" "$to/Machines/MSX2+"
+  cp "$from"/Databases/*.xml "$to/Databases/"
+  for machine in "MSX - C-BIOS" "MSX2 - C-BIOS" "MSX2+ - C-BIOS"; do
+    mkdir -p "$to/Machines/$machine"
+    cp "$from/Machines/$machine/config.ini" "$from/Machines/$machine/cbios.txt" "$from/Machines/$machine"/cbios_*.rom "$to/Machines/$machine/"
+    if grep -E '\.rom"' "$to/Machines/$machine/config.ini" | grep -v '/cbios_'; then echo "error: $machine opens a ROM that isn't C-BIOS's" >&2; exit 1; fi
+  done
+  grep -v -E 'Shared Roms/(KANJI|MOONSOUND|MSX2PMUS|MSXKANJI|XBASIC2)\.rom' "$from/Machines/MSX2+/config.ini" > "$to/Machines/MSX2+/config.ini"
+  for rom in MSX2P MSX2PEXT PANASONICDISK; do
+    grep -q "Shared Roms/$rom.rom" "$to/Machines/MSX2+/config.ini" || { echo "error: the MSX2+ machine doesn't open $rom.rom" >&2; exit 1; }
+  done
+  [[ $(grep -c 'Shared Roms/' "$to/Machines/MSX2+/config.ini") == 3 ]] || { echo "error: the MSX2+ machine opens other ROMs" >&2; exit 1; }
+  (cd "$to" && python3 -c 'import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
+    for name in sorted(os.path.relpath(os.path.join(d, f)) for d, _, fs in os.walk(".") for f in fs):
+        out.writestr(zipfile.ZipInfo(name), open(name, "rb").read(), zipfile.ZIP_DEFLATED)
+' "$out/bluemsx_assets.zip")
+  echo "Made bluemsx_assets.zip"
 fi
 if [[ $core == cemu ]]; then
   # What it reads while running, all from its source: the host puts this in <system folder>/Cemu. Its game profiles and

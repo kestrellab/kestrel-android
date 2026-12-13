@@ -133,6 +133,8 @@ private fun faces(system: GameSystem, wii: WiiController? = null): Faces = when 
     GameSystem.Dreamcast -> Faces(diamond, select = null, left = Pad.L2 to "L", right = Pad.R2 to "R", stick = Stick.First)
     GameSystem.GameBoyAdvance -> Faces(twoKeys, left = shoulderL, right = shoulderR)
     GameSystem.Genesis, GameSystem.SegaCd -> Faces(listOf(Pad.Y to "A", Pad.B to "B", Pad.A to "C", Pad.L to "X", Pad.X to "Y", Pad.R to "Z"), select = "MODE")
+    // blueMSX: the joystick's two triggers are A and B. Select would open its own keyboard; the app draws its own.
+    GameSystem.Msx -> Faces(listOf(Pad.B to "2", Pad.A to "1"), select = null, start = null)
     GameSystem.Sg1000 -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null, start = "PAUSE")
     GameSystem.MasterSystem -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = "RESET", start = "PAUSE")
     GameSystem.GameGear -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null)

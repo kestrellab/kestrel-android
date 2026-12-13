@@ -31,7 +31,7 @@ jobs:
         core: [mesen, mesens, mgba, clownmdemu,
                gearsystem, gearcoleco, mednafen_pce_fast, mednafen_supergrafx, mednafen_vb, mednafen_ngp, mednafen_wswan, stella, handy,
                virtualjaguar, prosystem, a5200, freeintv, pokemini, vecx, gw, o2em, freechaf,
-               potator, sameduck, jollycv, vemulator, emuscv, geolith, uzem, fake08, lowresnx,
+               potator, sameduck, jollycv, vemulator, emuscv, geolith, bluemsx, uzem, fake08, lowresnx,
                jaxe, gametank, uw8, arduous, wasm4, tic80, melonds,
                pcsx_rearmed, mupen64plus_next, mednafen_saturn, flycast, ppsspp, dolphin, azahar, armsx2, vita3k, cemu]
     steps:
@@ -90,6 +90,7 @@ jobs:
           cp cores-built/dolphin_assets.zip app/src/main/assets/engines/Dolphin.zip
           cp cores-built/vita3k_assets.zip app/src/main/assets/engines/Vita3K.zip
           cp cores-built/cemu_assets.zip app/src/main/assets/engines/Cemu.zip
+          cp cores-built/bluemsx_assets.zip app/src/main/assets/engines/MSX.zip
           for text in cores-built/cemu_*.LICENSE.txt; do
             name=$(basename "$text" .LICENSE.txt); [ "$name" = cemu_libretro ] || cp "$text" "app/src/main/assets/licenses/Cemu_${name#cemu_}.txt"
           done

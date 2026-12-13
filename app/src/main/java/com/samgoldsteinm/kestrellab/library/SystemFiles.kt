@@ -42,11 +42,16 @@ object SystemFiles {
         SystemFile("bios7.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),
         SystemFile("bios9.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),
         SystemFile("firmware.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),
+        SystemFile("MSX2P.rom", GameSystem.Msx, false, "Your MSX2+'s own startup program, for disks and tapes"),
+        SystemFile("MSX2PEXT.rom", GameSystem.Msx, false, "Its extension, with the one above"),
+        SystemFile("PANASONICDISK.rom", GameSystem.Msx, false, "Its disk drive's, with the two above"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
     )
 
     /** A PlayStation 2 BIOS keeps the player's own name for it, as on the iPhone: any will do, from a console of any region. */
     const val PS2 = "pcsx2/bios"
+    /** The MSX2+ machine's ROMs, for disks and tapes; cartridges start with C-BIOS, which comes with the app. */
+    val MSX = listOf("MSX2P.rom", "MSX2PEXT.rom", "PANASONICDISK.rom")
     private const val PS2_SIZE = 4L shl 20
     private fun ps2File(path: String) = SystemFile(path, GameSystem.Ps2, true, "The console's startup program. A 4 MB file from your own console, whatever its name")
     private fun ps2() = File(folder, PS2).listFiles { file -> file.isFile && file.length() == PS2_SIZE }.orEmpty().map { "$PS2/${it.name}" }.sorted()

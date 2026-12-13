@@ -22,6 +22,8 @@ object EngineFiles {
             GameSystem.Vita -> "Vita3K" to "Vita3K"
             // Its game profiles and fonts; beside them the keys, system files and saves, which an update keeps.
             GameSystem.WiiU -> "Cemu" to "Cemu"
+            // Its machines, C-BIOS and databases; the player's own MSX2+ ROMs are put beside them before each game.
+            GameSystem.Msx -> "MSX" to "bluemsx"
             GameSystem.Ps2 -> return File(KestrelApp.context.filesDir, "Engines").apply { mkdirs() }
             else -> return null
         }

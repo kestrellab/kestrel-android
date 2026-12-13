@@ -124,6 +124,12 @@ object Session {
                     // The player's keys, where the Wii U emulator reads them.
                     if (game.system == GameSystem.WiiU) File(SystemFiles.folder, "Cemu/keys.txt").takeIf { it.isFile }
                         ?.copyTo(File(system, "Cemu/keys.txt"), overwrite = true)
+                    // The player's own MSX2+ ROMs, where blueMSX's machine looks for them.
+                    if (game.system == GameSystem.Msx) for (name in SystemFiles.MSX) {
+                        val mine = File(SystemFiles.folder, name)
+                        val there = File(system, "bluemsx/Machines/Shared Roms/$name")
+                        if (mine.isFile) mine.copyTo(there, overwrite = true) else there.delete()
+                    }
                     if (game.system == GameSystem.Ps2) Os.setenv("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path, true)
                     // This emulator opens the disc's own file, not the .cue that names it.
                     val file = if (game.system == GameSystem.Ps2 && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
