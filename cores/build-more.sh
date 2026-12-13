@@ -236,7 +236,8 @@ if [[ $core == vita3k ]]; then
     parts=(--enable-decoder={aac,aac_latm,atrac3,atrac3p,atrac9,mp3,pcm_s16le,pcm_s8,h264,mpeg4,mpeg2video,mjpeg,mjpegb}
       --enable-encoder={pcm_s16le,ffv1,mpeg4,mjpeg} --enable-muxer=avi
       --enable-demuxer={h264,m4v,mp3,mpegvideo,mpegps,mjpeg,mov,avi,aac,pmp,oma,pcm_s16le,pcm_s8,wav}
-      --enable-parser={h264,mpeg4video,mpegaudio,mpegvideo,mjpeg,aac,aac_latm} --enable-protocol=file --enable-bsf=mjpeg2jpeg)
+      --enable-parser={h264,mpeg4video,mpegaudio,mpegvideo,mjpeg,aac,aac_latm,hevc} --enable-protocol=file --enable-bsf=mjpeg2jpeg)
+    # (the HEVC parser only because FFmpeg 7.1.1's H.264 SEI code needs its film grain part to link)
     (cd "$depsrc/ffmpeg" && ./configure --prefix="$deps/ffmpeg" --target-os=android --arch=aarch64 --enable-cross-compile \
       --cc="$tools/aarch64-linux-android$api-clang" --cxx="$tools/aarch64-linux-android$api-clang++" --ar="$tools/llvm-ar" \
       --nm="$tools/llvm-nm" --ranlib="$tools/llvm-ranlib" --strip="$tools/llvm-strip" --enable-pic --disable-doc \
