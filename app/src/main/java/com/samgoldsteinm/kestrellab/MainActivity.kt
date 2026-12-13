@@ -51,6 +51,7 @@ import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.Manuals
 import com.samgoldsteinm.kestrellab.music.Music
+import com.samgoldsteinm.kestrellab.sync.Drive
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.ui.ConsoleGrid
 import com.samgoldsteinm.kestrellab.ui.GamePage
@@ -81,6 +82,7 @@ import com.samgoldsteinm.kestrellab.ui.ManualScreen
 import com.samgoldsteinm.kestrellab.ui.ManualsScreen
 import com.samgoldsteinm.kestrellab.ui.MenuMusicScreen
 import com.samgoldsteinm.kestrellab.ui.OnlineScreen
+import com.samgoldsteinm.kestrellab.ui.DriveScreen
 import com.samgoldsteinm.kestrellab.ui.WifiGetScreen
 import com.samgoldsteinm.kestrellab.ui.WifiSendScreen
 import com.samgoldsteinm.kestrellab.ui.WifiScreen
@@ -108,6 +110,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         Session.foreground()
         Share.foreground()
+        Drive.foreground()
         PhonePads.foreground(this)
         Music.foreground()
     }
@@ -178,7 +181,7 @@ private fun Root() {
     val home = remember { HomeState().also { HomeState.open = it } }
     val grid = remember { GridState() }
     val view = LocalView.current
-    val awake = Share.awake || PhonePads.names.isNotEmpty() || App.reading != null || Manuals.Batch.running || Art.All.running
+    val awake = Share.awake || Drive.status != null || PhonePads.names.isNotEmpty() || App.reading != null || Manuals.Batch.running || Art.All.running
     DisposableEffect(awake) {
         view.keepScreenOn = awake
         onDispose { view.keepScreenOn = false }
@@ -209,7 +212,8 @@ private fun Root() {
                         is Page.Mapping -> MappingScreen(page.system?.let(GameSystem::of), page.mapping)
                         Page.SystemFiles -> SystemFilesScreen()
                         Page.Wifi -> WifiScreen()
-                        is Page.WifiGet -> WifiGetScreen(page.system)
+                        is Page.WifiGet -> WifiGetScreen(page.system, page.drive)
+                        Page.Drive -> DriveScreen()
                         is Page.WifiSend -> WifiSendScreen(page.system)
                     }
                 }

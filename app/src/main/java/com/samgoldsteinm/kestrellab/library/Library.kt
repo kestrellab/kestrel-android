@@ -160,10 +160,12 @@ object Library {
     }
 
     /** A game another device sent, kept in the app's own folder. */
-    fun addReceived(file: File, name: String, title: String, system: GameSystem) {
+    /** Gives the game's id. */
+    fun addReceived(file: File, name: String, title: String, system: GameSystem): String {
         val uri = Uri.fromFile(file)
         val game = make(Found(uri, name, file.length()), null, name, system, file.length()).copy(title = title)
         if (game(game.id) == null) change(data.copy(games = data.games + game, removed = data.removed - game.id))
+        return game.id
     }
 
     fun removeFolder(folder: String) {
@@ -226,7 +228,7 @@ object Library {
     }
 
     /** Whether files here come over the internet. Android's own providers, and this app's, are on the device. */
-    private fun isCloud(uri: Uri): Boolean {
+    fun isCloud(uri: Uri): Boolean {
         val from = uri.authority.orEmpty()
         return from !in setOf("com.android.externalstorage.documents", "com.android.providers.downloads.documents", "com.android.providers.media.documents") &&
             from != KestrelApp.context.packageName + ".test"

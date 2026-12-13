@@ -96,7 +96,7 @@ class Held(val id: String, val paths: List<String>, val size: Long) {
  * comes to it, as it does to Kestrel Lab on a PC. Games are sent only when chosen here; saves follow by themselves for every
  * game both devices have. Save states stay where they are: they belong to one build of one emulator.
  */
-object Share {
+object Share : Source {
     /** Another device's list, with the small files beside it. Without them it is from a version that sends everything at once. */
     private class Device(val name: String, val catalog: Catalog, val offers: Catalog?, val held: Catalog?, val wants: Wants?, val settled: Boolean) {
         val knows = catalog.request != null
@@ -164,10 +164,13 @@ object Share {
     val sendingFiles get() = memory.sendingFiles
     val kept get() = memory.kept
     /** What the player has marked to bring here. It stays marked from one console's page to the next. */
-    var picked by mutableStateOf<Set<String>>(emptySet())
+    override var picked by mutableStateOf<Set<String>>(emptySet())
         private set
     /** Asked of the other device: it comes by itself once that one has sent it. */
-    val wants get() = memory.wants
+    override val wants get() = memory.wants
+    override fun waiting(offer: Offer) = "Waiting for ${offer.from}"
+    override val nothing get() = if (moving || status != null) "The iPhone is still syncing. Its list comes last, so its games show up here once the whole sync is done."
+        else "Nothing yet. Sync on the iPhone, and what it has shows up here once the sync is done."
     /** Another device is sending or fetching. */
     var moving by mutableStateOf(false)
     /** The sharing page is open, waiting for one. */
@@ -182,7 +185,7 @@ object Share {
     var older by mutableStateOf<List<String>>(emptyList())
         private set
 
-    fun unwant(key: String) {
+    override fun unwant(key: String) {
         remember { it.copy(wants = it.wants - key) }
         sync()
     }
@@ -190,7 +193,7 @@ object Share {
     /** What this device has room for. */
     fun room(): Long = storage.usableSpace
 
-    fun pick(offers: Collection<Offer>, on: Boolean) {
+    override fun pick(offers: Collection<Offer>, on: Boolean) {
         val keys = offers.filter { !it.here && it.key !in wants }.map { it.key }.toSet()
         picked = if (on) picked + keys else picked - keys
     }
@@ -233,12 +236,12 @@ object Share {
     private var codeUntil = 0L
     private var wrong = 0
     /** What is going on, for the player: their phone's words while it sends, or this device's. */
-    var status by mutableStateOf<String?>(null)
+    override var status by mutableStateOf<String?>(null)
         private set
     private var statusAt = 0L
     var problem by mutableStateOf<String?>(null)
         private set
-    var offers by mutableStateOf<List<Offer>>(emptyList())
+    override var offers by mutableStateOf<List<Offer>>(emptyList())
         private set
     var conflicts by mutableStateOf<List<Conflict>>(emptyList())
         private set
@@ -608,7 +611,7 @@ object Share {
         return fingerprint(file.inputStream()).also { systemPrints[file.path] = date to it }
     }
 
-    private fun save(game: Game) = File(KestrelApp.context.filesDir, "Saves/${game.id}.sav")
+    internal fun save(game: Game) = File(KestrelApp.context.filesDir, "Saves/${game.id}.sav")
     private fun keyOf(system: String, hash: String) = SharedGame("", system, "game", mapOf("game" to Blob(hash, 0)), null).key
 
     private suspend fun pass(choice: Pair<Conflict, Revision>?) = withContext(Dispatchers.IO) {
@@ -1035,10 +1038,10 @@ object Share {
         return Layout.inside(SystemFiles.folder, name)
     }
 
-    private fun placed(id: String) = if (id == Consoles.FIRMWARE) File(SystemFiles.folder, id).list()?.isNotEmpty() == true else place(id)?.exists() == true
+    internal fun placed(id: String) = if (id == Consoles.FIRMWARE) File(SystemFiles.folder, id).list()?.isNotEmpty() == true else place(id)?.exists() == true
 
     /** Brings what the player chose to this device, or asks for what hasn't been sent yet. Nothing already here is replaced. */
-    fun receive(chosen: List<Offer>) {
+    override fun receive(chosen: List<Offer>) {
         val (wanted, later) = chosen.filter { !it.here }.partition { it.ready }
         if (later.isNotEmpty()) {
             val keys = later.map { it.key }.toSet()
@@ -1054,12 +1057,9 @@ object Share {
                 wanted.forEachIndexed { index, offer ->
                     say("Adding ${offer.title}" + if (wanted.size > 1) " (${index + 1} of ${wanted.size})" else "")
                     try {
-                        if (offer.game == null) withContext(Dispatchers.IO) { install(folder, offer) }
-                        else if (offer.playable) addGame(folder, offer, offer.game)
-                        else withContext(Dispatchers.IO) { keep(folder, offer, offer.game) }
+                        put(folder::fetch, offer)
                         picked = picked - offer.key
                         done += offer.title
-                        remember { it.copy(wants = it.wants - offer.key, met = it.met + offer.mark) }
                     } catch (error: SyncProblem) {
                         Log.w(TAG, "${offer.title}: ${error.message}")
                         failed += "${offer.title}: ${error.message}"
@@ -1088,27 +1088,51 @@ object Share {
         }
     }
 
-    private suspend fun addGame(folder: Folder, offer: Offer, game: SharedGame) {
+    /** Puts something that came another way in its place here. `fetch` gives a file, whole and read through. */
+    internal suspend fun add(offer: Offer, fetch: (Blob, File) -> Unit) = one.withLock { put(fetch, offer) }
+
+    private suspend fun put(fetch: (Blob, File) -> Unit, offer: Offer) {
+        if (offer.game == null) withContext(Dispatchers.IO) { install(fetch, offer) }
+        else if (offer.playable) addGame(fetch, offer, offer.game)
+        else withContext(Dispatchers.IO) { keep(fetch, offer, offer.game) }
+        remember { it.copy(wants = it.wants - offer.key, met = it.met + offer.mark) }
+    }
+
+    /** Which of these games are in the library here. One that would have to be downloaded to be looked at isn't. */
+    internal fun mine(all: Map<String, SharedGame>): Map<String, Game> {
+        val sizes = all.values.filter { it.files.size == 1 && it.copy == null }.map { it.system to it.files.values.first().size }.toSet()
+        val here = linkedMapOf<String, Game>()
+        for (game in Library.games) {
+            if ((game.system.id to game.size) !in sizes || (!game.isCopy && Library.isCloud(android.net.Uri.parse(game.uri)))) continue
+            val blob = runCatching { print(game) }.getOrNull() ?: continue
+            keyOf(game.system.id, blob.hash).let { if (it in all) here.putIfAbsent(it, game) }
+        }
+        return here
+    }
+
+    private suspend fun addGame(fetch: (Blob, File) -> Unit, offer: Offer, game: SharedGame) {
         val blob = offer.files.values.first()
         val target = withContext(Dispatchers.IO) {
             val plain = File(received, Layout.received(game))
             // Two different games can have the same file name.
             val file = if (plain.exists() && fingerprint(plain.inputStream()) != blob) File(plain.parentFile, "${blob.hash.take(8)} ${plain.name}") else plain
-            if (!file.exists()) folder.fetch(blob, file)
+            if (!file.exists()) fetch(blob, file)
             file
         }
-        Library.addReceived(target, game.launch.substringAfterLast('/'), game.title, offer.console!!)
+        val added = Library.addReceived(target, game.launch.substringAfterLast('/'), game.title, offer.console!!)
+        // Read through on its way here, so it needn't be again.
+        remember { it.copy(prints = it.prints + (added to Print(blob.size, blob.hash))) }
     }
 
     private fun damaged() = SyncProblem("The list from the iPhone has a file name that can't be used here.")
 
     /** All of a set, or none of it: it is put together beside its place and then moved there. */
-    private fun together(folder: Folder, files: Map<String, Blob>, target: File) {
+    private fun together(fetch: (Blob, File) -> Unit, files: Map<String, Blob>, target: File) {
         if (files.values.sumOf { it.size } > room() - (200L shl 20)) throw SyncProblem("There isn't enough space on this device.")
         val staging = File(target.path + ".part")
         staging.deleteRecursively()
         try {
-            files.forEach { (path, blob) -> folder.fetch(blob, Layout.inside(staging, path) ?: throw damaged()) }
+            files.forEach { (path, blob) -> fetch(blob, Layout.inside(staging, path) ?: throw damaged()) }
             target.parentFile?.mkdirs()
             target.deleteRecursively()
             if (!staging.renameTo(target)) throw IOException("can't write $target")
@@ -1117,18 +1141,18 @@ object Share {
         }
     }
 
-    private fun install(folder: Folder, offer: Offer) {
+    private fun install(fetch: (Blob, File) -> Unit, offer: Offer) {
         val id = offer.key.removePrefix(FILE)
         if (placed(id)) return
-        if (id == Consoles.FIRMWARE) together(folder, offer.files.mapKeys { it.key.removePrefix("$id/") }, File(SystemFiles.folder, id))
-        else folder.fetch(offer.files.values.first(), place(id) ?: throw damaged())
+        if (id == Consoles.FIRMWARE) together(fetch, offer.files.mapKeys { it.key.removePrefix("$id/") }, File(SystemFiles.folder, id))
+        else fetch(offer.files.values.first(), place(id) ?: throw damaged())
         val new = offer.files.keys.filter { '/' in it || SystemFiles.named(it) == null }
         if (new.isNotEmpty()) remember { it.copy(files = it.files + new) }
     }
 
-    private fun keep(folder: Folder, offer: Offer, game: SharedGame) {
+    private fun keep(fetch: (Blob, File) -> Unit, offer: Offer, game: SharedGame) {
         val place = Layout.kept(game, offer.key)
-        together(folder, offer.files, Layout.inside(received, place) ?: throw damaged())
+        together(fetch, offer.files, Layout.inside(received, place) ?: throw damaged())
         remember { it.copy(kept = it.kept.filter { old -> old.key != offer.key } + Kept(offer.key, game.system, game.title, game.launch, place, offer.files.size)) }
     }
 

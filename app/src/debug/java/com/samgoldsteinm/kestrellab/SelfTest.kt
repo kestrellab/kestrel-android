@@ -6,6 +6,8 @@ import android.net.Uri
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.samgoldsteinm.kestrellab.ui.SettingsPart
+import com.samgoldsteinm.kestrellab.sync.Drive
+import com.samgoldsteinm.kestrellab.sync.Google
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.sync.fingerprint
 import android.app.Activity
@@ -237,6 +239,7 @@ object SelfTest {
         delay(700) // the page before has to be gone
         for (part in SettingsPart.entries) { Prefs.settingsPart = part; App.open(Page.Settings); shot("06-settings-$part"); App.back() }
         wifi()
+        drive()
         App.open(Page.Icons); shot("07-icons"); App.back()
         App.open(Page.SystemFiles); shot("09-system-files"); App.back()
         App.quickMenu = true; shot("08-quick-menu"); App.quickMenu = false
@@ -452,6 +455,56 @@ object SelfTest {
         Share.send(listOf(mine), false)
         Library.games.firstOrNull { it.title == "Asked Comet" }?.let { Library.remove(it.id) }
         saveOf(both).delete()
+    }
+
+    /** Games from Google Drive, with a stand-in for the service: passes that run out, a busy answer, pages, pieces, and a connection that breaks off. */
+    private suspend fun drive() {
+        val rom = KestrelApp.context.assets.open("selftest/selftest.gb").use { it.readBytes() }
+        val big = ByteArray((33 shl 20) + 77) { (it * 31 + (it shr 13)).toByte() }.also { rom.copyInto(it) }
+        val save = ByteArray(8192) { (it * 5).toByte() }
+        val mine = Library.games.first { it.system == GameSystem.GameGear && it.entry == null }
+        val games = listOf(TestDrive.Game("Drive Comet", "gb", big, save), TestDrive.Game("Small Comet", "gb", rom.copyOf(50_000), null),
+            TestDrive.Game(mine.title, mine.system.id, withContext(Dispatchers.IO) { Library.read(mine) }, null))
+        val files = mapOf("bios_drive.bin" to ByteArray(2048) { 9 })
+        Google.passes = { if (it) TestDrive.PASS else "first" }
+        Google.host = withContext(Dispatchers.IO) { TestDrive.start() }
+        App.open(Page.Drive); shot("46-drive-connect")
+        TestDrive.fill(games, files, list = false)
+        Drive.connect("player@example.com")
+        check("Drive: an upload without its list is said to be on its way", wait(30) { Drive.status == null && "so far" in Drive.nothing }, Drive.problem ?: Drive.nothing)
+        TestDrive.fill(games, files, list = true)
+        Drive.run()
+        check("Drive: what the iPhone has is offered", wait(30) { Drive.offers.any { it.title == "Drive Comet" && !it.here } }, Drive.problem)
+        check("Drive: a run-out pass is renewed, a busy answer tried again, and every page read",
+            TestDrive.refused.get() > 0 && TestDrive.busy.get() > 1 && TestDrive.pages.get() > 3, "${TestDrive.refused} refused, ${TestDrive.pages} pages")
+        check("Drive: a game already here isn't offered again", Drive.offers.any { it.title == mine.title && it.here }, Drive.offers.map { "${it.title} ${it.here}" })
+        wait(20) { Drive.status == null }
+        shot("46-drive-connected")
+        App.open(Page.WifiGet(drive = true)); shot("47-drive-consoles")
+        App.open(Page.WifiGet("gb", true)); shot("47-drive-games"); App.back(); App.back(); App.back()
+        Drive.receive(Drive.offers.filter { it.title == "Drive Comet" || it.title == "bios_drive.bin" })
+        check("Drive: a game in two pieces is added", wait(90) { Library.games.any { it.title == "Drive Comet" } }, Drive.problem)
+        val added = Library.games.firstOrNull { it.title == "Drive Comet" }
+        val whole = added != null && withContext(Dispatchers.IO) { Library.read(added).contentEquals(big) }
+        check("Drive: whole, after the connection broke off", whole && TestDrive.resumed.get() > 0, "${TestDrive.cut} cut, ${TestDrive.resumed} carried on")
+        val file = added?.let { saveOf(it) }
+        check("Drive: its save comes with it", wait(20) { file?.isFile == true && file.readBytes().contentEquals(save) }, Drive.problem)
+        check("Drive: a system file comes too", wait(20) { Drive.status == null && File(SystemFiles.folder, "bios_drive.bin").length() == 2048L }, Drive.problem)
+        check("Drive: what wasn't chosen stays there", Library.games.none { it.title == "Small Comet" })
+        check("Drive: nothing is left over", File(KestrelApp.context.getExternalFilesDir(null), "Drive").list().isNullOrEmpty())
+        val own = ByteArray(8192) { 1 }
+        file?.writeBytes(own)
+        Drive.run()
+        wait(20) { Drive.status == null }
+        check("Drive: a save played on here is never replaced", file?.readBytes()?.contentEquals(own) == true, Drive.problem)
+        Drive.disconnect()
+        check("Drive: disconnecting keeps the game", Drive.account == null && Library.games.any { it.title == "Drive Comet" })
+        added?.let { Library.remove(it.id) }
+        file?.delete()
+        File(SystemFiles.folder, "bios_drive.bin").delete()
+        Google.passes = null
+        Google.host = "https://www.googleapis.com"
+        TestDrive.stop()
     }
 
     /** A game's own settings, seen and felt: effects, shapes, held buttons, a mapping, run-ahead. */

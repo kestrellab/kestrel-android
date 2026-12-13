@@ -44,9 +44,11 @@ import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.SystemFiles
 import com.samgoldsteinm.kestrellab.sync.Consoles
+import com.samgoldsteinm.kestrellab.sync.Drive
 import com.samgoldsteinm.kestrellab.sync.Held
 import com.samgoldsteinm.kestrellab.sync.Offer
 import com.samgoldsteinm.kestrellab.sync.Share
+import com.samgoldsteinm.kestrellab.sync.Source
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -68,24 +70,28 @@ private fun toCome(context: Context, of: List<Offer>): String {
 
 // Kept between visits, so coming back from a console finds the list where it was.
 private val getScroll = LazyListState()
+private val driveScroll = LazyListState()
 private val sendScroll = LazyListState()
 
 /** What the iPhone has, to be brought here. Marks are kept in Share, so they last from one console to the next. */
 @Composable
-fun WifiGetScreen(system: String?) {
+fun WifiGetScreen(system: String?, drive: Boolean = false) {
+    val from: Source = if (drive) Drive else Share
     val context = LocalContext.current
-    val offers = Share.offers
+    val offers = from.offers
     var deleting by remember { mutableStateOf<Offer?>(null) }
-    val marked = offers.filter { it.key in Share.picked }
+    val marked = offers.filter { it.key in from.picked }
     val shown = if (system == null) offers else offers.filter { it.system == system }
-    val open = shown.filter { !it.here && it.key !in Share.wants }
-    PickPage(if (system == null) "iPhone to Android" else Consoles.label(system), if (system == null) getScroll else remember(system) { LazyListState() }, top = {
-        if (system != null && open.isNotEmpty()) {
-            val all = open.all { it.key in Share.picked }
-            Pill(if (all) "Unmark all" else "Mark all") { Share.pick(open, !all) }
+    val open = shown.filter { !it.here && it.key !in from.wants }
+    PickPage(if (system == null) (if (drive) "From Google Drive" else "iPhone to Android") else Consoles.label(system), if (system == null) (if (drive) driveScroll else getScroll) else remember(system) { LazyListState() }, top = {
+        // For everything at once, only what can be played here: the rest can be many gigabytes for later.
+        val these = if (system != null) open else open.filter { it.playable }
+        if (these.isNotEmpty()) {
+            val all = these.all { it.key in from.picked }
+            Pill(if (all) "Unmark all" else if (system != null) "Mark all" else "Mark all that play here") { from.pick(these, !all) }
         }
     }, bottom = {
-        val busy = Share.status
+        val busy = from.status
         if (marked.isNotEmpty() || busy != null) Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 if (marked.isNotEmpty()) {
@@ -96,49 +102,48 @@ fun WifiGetScreen(system: String?) {
                 if (busy != null) Txt(busy, 12f, weight = 600, lines = 2)
             }
             if (marked.isNotEmpty()) {
-                Pill("Clear") { Share.pick(marked, false) }
-                Choice("Add", true, height = 42.dp) { Share.receive(marked) }
+                Pill("Clear") { from.pick(marked, false) }
+                Choice("Add", true, height = 42.dp) { from.receive(marked) }
             }
         }
     }) {
-        if (offers.isEmpty()) item { Quiet(if (Share.moving || Share.status != null) "The iPhone is still syncing. Its list comes last, so its games show up here once the whole sync is done."
-            else "Nothing yet. Sync on the iPhone, and what it has shows up here once the sync is done.") }
+        if (offers.isEmpty()) item { Quiet(from.nothing) }
         if (system == null) {
-            consoles(offers.groupBy { it.system }, { of -> of.count { it.key in Share.picked } }, "marked",
-                { of -> amount(of.count { it.game != null }, of.count { it.game == null }) + " · " + toCome(context, of) }) { App.open(Page.WifiGet(it)) }
+            consoles(offers.groupBy { it.system }, { of -> of.count { it.key in from.picked } }, "marked",
+                { of -> amount(of.count { it.game != null }, of.count { it.game == null }) + " · " + toCome(context, of) }) { App.open(Page.WifiGet(it, drive)) }
         } else {
             if (shown.isNotEmpty()) item(key = "total") { Total(amount(shown.count { it.game != null }, shown.count { it.game == null }) + " · " + toCome(context, shown)) }
             if (GameSystem.of(system) == null && shown.any { it.game != null })
                 item { Quiet("This version doesn't play these yet. What you add is kept on this device for a version that does.") }
             val (files, games) = shown.partition { it.game == null }
             section("BIOS and firmware", files.size)
-            items(files, key = { it.key }) { offer -> OfferRow(offer) { deleting = offer } }
+            items(files, key = { it.key }) { offer -> OfferRow(from, offer) { deleting = offer } }
             section("Games", games.size)
-            items(games, key = { it.key }) { offer -> OfferRow(offer) { deleting = offer } }
+            items(games, key = { it.key }) { offer -> OfferRow(from, offer) { deleting = offer } }
         }
     }
-    deleting?.let { offer -> Ask("Delete ${offer.title}?", "It is deleted from this device only.", "Delete", { deleting = null }) { Share.discard(offer.key) } }
+    deleting?.let { offer -> Ask("Delete ${offer.title}?", "It is deleted from this device only.", "Delete", { deleting = null }) { Share.discard(offer.key); Drive.recount() } }
 }
 
 @Composable
-private fun OfferRow(offer: Offer, delete: () -> Unit) {
+private fun OfferRow(from: Source, offer: Offer, delete: () -> Unit) {
     val context = LocalContext.current
-    val marked = offer.key in Share.picked
-    val waiting = !offer.here && offer.key in Share.wants
+    val marked = offer.key in from.picked
+    val waiting = !offer.here && offer.key in from.wants
     val row = Modifier.fillMaxWidth()
-    Row((if (offer.here || waiting) row else row.tap(12.dp, lift = 1.01f) { Share.pick(listOf(offer), !marked) }).padding(vertical = 8.dp),
+    Row((if (offer.here || waiting) row else row.tap(12.dp, lift = 1.01f) { from.pick(listOf(offer), !marked) }).padding(vertical = 8.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Mark(offer.here || marked, faint = offer.here)
         Column(Modifier.weight(1f)) {
             Txt(offer.title, 15f, weight = 600, lines = 2)
             Txt(Formatter.formatShortFileSize(context, offer.size) + when {
                 offer.here -> " · On this device"
-                waiting -> " · Waiting for ${offer.from}"
+                waiting -> " · ${from.waiting(offer)}"
                 offer.game != null && offer.console != null && !offer.playable -> " · Several files: kept until a later version plays it"
                 else -> ""
             }, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f), lines = 2)
         }
-        if (waiting) Pill("Cancel") { Share.unwant(offer.key) }
+        if (waiting) Pill("Cancel") { from.unwant(offer.key) }
         if (offer.here && Share.extra(offer.key)) Pill("Delete", action = delete)
     }
 }
