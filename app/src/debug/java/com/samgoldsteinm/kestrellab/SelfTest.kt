@@ -331,7 +331,7 @@ object SelfTest {
         check("and added", wait(20) { Library.games.any { it.title == "Pocket Comet" } }, Share.problem)
         val game = Library.games.firstOrNull { it.title == "Pocket Comet" } ?: return
         val file = File(KestrelApp.context.filesDir, "Saves/${game.id}.sav")
-        check("its save comes with it", wait(20) { file.exists() && file.readBytes().contentEquals(save) }, Share.problem)
+        check("its save comes with it", wait(20) { file.exists() && bytesOf(file).contentEquals(save) }, Share.problem)
 
         // System files wait to be chosen. What is marked on one console's page stays marked on the next.
         val own = File(SystemFiles.folder, "o2rom.bin").readBytes()
@@ -368,14 +368,14 @@ object SelfTest {
         Share.beforePlacing = { Share.beforePlacing = null; file.writeBytes(later) }
         Share.sync()
         check("a newer save goes back", wait(20) { TestPhone.savesOf(game.system.id, program).any { it.contentEquals(later) } }, Share.problem)
-        check("a save made during a sync is kept", file.readBytes().contentEquals(later))
+        check("a save made during a sync is kept", bytesOf(file).contentEquals(later))
         // Played there without syncing first: both are kept until the player chooses.
         val apart = ByteArray(8192) { (it * 3).toByte() }
         withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, apart, 2) }
-        check("saves changed on both sides are not chosen between", wait(20) { Share.conflicts.size == 1 } && file.readBytes().contentEquals(later), Share.problem)
+        check("saves changed on both sides are not chosen between", wait(20) { Share.conflicts.size == 1 } && bytesOf(file).contentEquals(later), Share.problem)
         App.open(Page.Wifi); shot("24-wifi-conflict"); App.back()
         Share.conflicts.firstOrNull()?.let { Share.choose(it, it.versions.first { version -> version.device == "Test iPhone" }) }
-        check("the chosen save is used", wait(20) { Share.conflicts.isEmpty() && file.readBytes().contentEquals(apart) }, Share.problem)
+        check("the chosen save is used", wait(20) { Share.conflicts.isEmpty() && bytesOf(file).contentEquals(apart) }, Share.problem)
 
         val nes = Library.games.first { it.fileName == "selftest.nes" }
         Share.send(listOf(nes), true)
@@ -385,7 +385,7 @@ object SelfTest {
         // The phone's newest save is here, and then its list goes: the older one listed here must not come back.
         val newest = ByteArray(8192) { (it * 11).toByte() }
         withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, newest, 3, after = true) }
-        check("a save played on from this one is used at once", wait(20) { file.readBytes().contentEquals(newest) }, Share.problem)
+        check("a save played on from this one is used at once", wait(20) { bytesOf(file).contentEquals(newest) }, Share.problem)
         delay(1000)
         // Forgotten while a sync runs, and paired again before it ends: the new pairing has seen the old list, so it stays.
         val first = Share.phones.first()
@@ -402,7 +402,7 @@ object SelfTest {
         Share.forget(Share.phones.single())
         check("with no phone left the lists go", wait(20) { lists() == 0 })
         delay(6000)
-        check("forgetting a phone keeps the newest save", file.readBytes().contentEquals(newest) && Share.problem == null, Share.problem)
+        check("forgetting a phone keeps the newest save", bytesOf(file).contentEquals(newest) && Share.problem == null, Share.problem)
         Library.remove(game.id)
         check("removing a received game deletes the copy", wait(10) { !File(Uri.parse(game.uri).path!!).exists() })
         Share.turn(false)
@@ -416,6 +416,7 @@ object SelfTest {
             .any { fingerprint(data.inputStream()).hash in it.name }
         suspend fun phone(work: () -> Unit) = withContext(Dispatchers.IO) { work() }
         fun saveOf(game: Game) = File(KestrelApp.context.filesDir, "Saves/${game.id}.sav")
+        // The sync puts a save in place by replacing the file: read in between, it is not there for a moment.
         val comet = TestPhone.Has("Asked Comet", "gb", "Asked Comet.gb", KestrelApp.context.assets.open("selftest/selftest.gb").use { it.readBytes() } + ByteArray(1024) { 9 })
         val rom = mapOf("asked.bin" to ByteArray(2048) { 8 })
         phone { TestPhone.offer(listOf(comet), rom, sent = false) }
@@ -449,7 +450,7 @@ object SelfTest {
         val own = Library.game(both.id)!!.playSeconds
         phone { TestPhone.plays(shared.key, 7200); TestPhone.playsBadly() }
         phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(shared to first), turn = 1) }
-        check("a save comes without its game being sent", wait(20) { saveOf(both).exists() && saveOf(both).readBytes().contentEquals(first) } && !TestPhone.stored(shared.program), Share.problem)
+        check("a save comes without its game being sent", wait(20) { saveOf(both).exists() && bytesOf(saveOf(both)).contentEquals(first) } && !TestPhone.stored(shared.program), Share.problem)
         check("play time adds up", wait(20) { Library.game(both.id)?.let { it.playSeconds == own && it.otherSeconds == 7200L && it.lastPlayedAt != null } == true }, Library.game(both.id)?.totalSeconds)
         check("and only this device's own is told", wait(20) { TestPhone.played(shared.key) == own.toDouble() }, TestPhone.played(shared.key))
         val second = ByteArray(8192) { (it * 17).toByte() }
@@ -458,9 +459,9 @@ object SelfTest {
         check("and goes back the same way", wait(20) { TestPhone.heldSave(shared.key)?.contentEquals(second) == true }, Share.problem)
         check("with the game still not sent", TestPhone.offers(shared.key) && !TestPhone.lists(shared.key) && !TestPhone.stored(shared.program))
         phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(shared to first), turn = 1, late = true) }
-        check("saves still on their way are waited for", wait(20) { Share.problem?.contains("haven't arrived") == true } && saveOf(both).readBytes().contentEquals(second), Share.problem)
+        check("saves still on their way are waited for", wait(20) { Share.problem?.contains("haven't arrived") == true } && bytesOf(saveOf(both)).contentEquals(second), Share.problem)
         phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, saves = mapOf(shared to first), turn = 1) }
-        check("and then it carries on", wait(20) { Share.problem == null } && saveOf(both).readBytes().contentEquals(second), Share.problem)
+        check("and then it carries on", wait(20) { Share.problem == null } && bytesOf(saveOf(both)).contentEquals(second), Share.problem)
         phone { TestPhone.offer(emptyList(), emptyMap(), sent = true, wants = listOf(shared.key), saves = mapOf(shared to first), turn = 1) }
         check("a game the phone asks for is sent", wait(20) { TestPhone.lists(shared.key) && TestPhone.fetches(shared.program) }, Share.problem)
         check("and its saves move with it", TestPhone.listedSave(shared.key)?.contentEquals(second) == true && TestPhone.heldSave(shared.key) == null)
@@ -537,7 +538,7 @@ object SelfTest {
         val whole = added != null && withContext(Dispatchers.IO) { Library.read(added).contentEquals(big) }
         check("Drive: whole, after the connection broke off", whole && TestDrive.resumed.get() > 0, "${TestDrive.cut} cut, ${TestDrive.resumed} carried on")
         val file = added?.let { File(KestrelApp.context.filesDir, "Saves/${it.id}.sav") }
-        check("Drive: its save comes with it", wait(20) { file?.isFile == true && file.readBytes().contentEquals(save) }, Drive.problem)
+        check("Drive: its save comes with it", wait(20) { file?.isFile == true && bytesOf(file).contentEquals(save) }, Drive.problem)
         check("Drive: a system file comes too", wait(20) { Drive.status == null && File(SystemFiles.folder, "bios_drive.bin").length() == 2048L }, Drive.problem)
         check("Drive: what wasn't chosen stays there", Library.games.none { it.title == "Small Comet" })
         check("Drive: nothing is left over", File(KestrelApp.context.getExternalFilesDir(null), "Drive").list().isNullOrEmpty())
@@ -545,7 +546,7 @@ object SelfTest {
         file?.writeBytes(own)
         Drive.run()
         wait(20) { Drive.status == null }
-        check("Drive: a save played on here is never replaced", file?.readBytes()?.contentEquals(own) == true, Drive.problem)
+        check("Drive: a save played on here is never replaced", file?.let(::bytesOf)?.contentEquals(own) == true, Drive.problem)
         Drive.disconnect()
         check("Drive: disconnecting keeps the game", Drive.account == null && Library.games.any { it.title == "Drive Comet" })
         added?.let { Library.remove(it.id) }
@@ -1272,3 +1273,6 @@ open class TestFolder : DocumentsProvider() {
         return ParcelFileDescriptor.open(file(id), ParcelFileDescriptor.MODE_READ_ONLY)
     }
 }
+
+/** A file's bytes, or none while it is being replaced. */
+private fun bytesOf(file: File): ByteArray = runCatching { file.readBytes() }.getOrDefault(ByteArray(0))

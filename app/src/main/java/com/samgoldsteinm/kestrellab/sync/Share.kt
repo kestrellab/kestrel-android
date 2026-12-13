@@ -824,9 +824,11 @@ object Share : Source {
         for ((key, game) in here) {
             if (App.playing?.id == game.id) continue
             val local = save(game).takeIf { it.isFile && it.length() > 0 }
-            if (local == null) looked[key] = if (save(game).isFile) mapOf("sav" to fingerprint(save(game).inputStream())) else emptyMap()
-            if (local != null) {
-                val data = local.readBytes()
+            // Read once each: a game being played or a save being put in place can replace the file in between.
+            if (local == null) looked[key] = runCatching { mapOf("sav" to fingerprint(save(game).inputStream())) }.getOrDefault(emptyMap())
+            val data = local?.let { runCatching { it.readBytes() }.getOrNull() }
+            if (local != null && data == null) looked[key] = emptyMap()
+            if (local != null && data != null) {
                 val files = mapOf("sav" to fingerprint(data.inputStream()))
                 looked[key] = files
                 val blob = files.getValue("sav")
@@ -948,7 +950,7 @@ object Share : Source {
             if (versions.any { it.files != first.files }) {
                 open += Conflict(key, library.getValue(key).title, versions)
                 // Playing on from here builds on the version that is here, and isn't one more to choose from.
-                val local = save(game).takeIf { it.isFile }?.let { mapOf("sav" to fingerprint(it.inputStream())) }
+                val local = runCatching { mapOf("sav" to fingerprint(save(game).inputStream())) }.getOrNull()
                 versions.firstOrNull { it.files == local }?.let(Catalog::revision)?.let { mine ->
                     if (memory.seen[key] != mine) remember { it.copy(seen = it.seen + (key to mine)) }
                 }
