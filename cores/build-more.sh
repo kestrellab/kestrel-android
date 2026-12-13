@@ -78,6 +78,14 @@ case "${1:-}" in
               args=(-DENABLE_LIBRETRO=ON -DENABLE_OPENGL=ON -DENABLE_VULKAN=OFF -DENABLE_TESTS=OFF
                     -DENABLE_BUILTIN_KEYBLOB=OFF -DENABLE_LTO=OFF -DCITRA_USE_PRECOMPILED_HEADERS=OFF
                     -DCITRA_WARNINGS_AS_ERRORS=OFF) ;;
+  # PS2: ARMSX2, PCSX2's ARM64 port with its recompilers (JIT, allowed here), at the iPhone's revision, through its own
+  # libretro core and its OpenGL renderer on OpenGL ES. Its libraries are built from source first (build/deps-armsx2).
+  armsx2)     url=https://github.com/ARMSX2/ARMSX2;                 rev=f41b5b5eb1d31727acdda895abd9cde85a7e1fb7; build=cmake
+              license=COPYING.GPLv3; target=pcsx2-libretro
+              args=(-DENABLE_LIBRETRO=ON -DENABLE_QT_UI=OFF -DENABLE_SDL_FRONTEND=OFF -DENABLE_GSRUNNER=OFF -DENABLE_TESTS=OFF
+                    -DENABLE_RECOMPILER_TEST_HOOKS=OFF -DUSE_OPENGL=ON -DUSE_VULKAN=OFF -DUSE_BACKTRACE=OFF -DX11_API=OFF
+                    -DWAYLAND_API=OFF -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DCMAKE_PREFIX_PATH="$root/build/deps-armsx2"
+                    -DCMAKE_FIND_ROOT_PATH="$root/build/deps-armsx2") ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1
@@ -95,7 +103,7 @@ for lib in pthread rt; do "$tools/llvm-ar" rcs "$stubs/lib$lib.a"; done
 link="-static-libstdc++ -L$stubs -Wl,-z,max-page-size=16384"
 # Emulators that open discs themselves get cores/files.c, which lets them read the player's folder without a copy.
 files=
-case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin|azahar)
+case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin|azahar|armsx2)
   "$tools/aarch64-linux-android$api-clang" -O2 -fPIC -c "$root/cores/files.c" -o "$root/build/files.o"
   files="$root/build/files.o"
   for call in fopen fopen64 open open64 __open_2 stat stat64 lstat access; do files="$files -Wl,--wrap=$call"; done ;;
@@ -130,6 +138,63 @@ for patch in "$root"/cores/patches/"$core"-*.patch; do
     git -C "$src" apply "$patch"
   fi
 done
+
+if [[ $core == armsx2 ]]; then
+  # The libraries ARMSX2 finds with find_package, at the tags its own Android script pins, static, from their source.
+  # Not shaderc: that is only for its Vulkan renderer, which isn't built here.
+  deps="$root/build/deps-armsx2"
+  depsrc="$root/build/depsrc-armsx2"
+  mkdir -p "$deps" "$depsrc"
+  dep() { # <url> <tag> <folder> <cmake source subfolder> <cmake options...>
+    local url=$1 tag=$2 name=$3 sub=$4; shift 4
+    [[ -d "$depsrc/$name" ]] || git clone -q --depth 1 --branch "$tag" "$url" "$depsrc/$name"
+    cmake -S "$depsrc/$name/$sub" -B "$depsrc/$name/b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+      -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a \
+      -DANDROID_PLATFORM=android-$api -DANDROID_STL=c++_static -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF \
+      -DCMAKE_INSTALL_PREFIX="$deps" -DCMAKE_PREFIX_PATH="$deps" -DCMAKE_FIND_ROOT_PATH="$deps" "$@" > /dev/null
+    cmake --build "$depsrc/$name/b" -j "$jobs" > /dev/null
+    cmake --install "$depsrc/$name/b" > /dev/null
+    echo "Built $name $tag"
+  }
+  dep https://github.com/pnggroup/libpng v1.6.51 libpng . -DPNG_SHARED=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_TOOLS=OFF \
+    -DPNG_FRAMEWORK=OFF
+  dep https://github.com/libjpeg-turbo/libjpeg-turbo 3.1.4.1 libjpeg-turbo . -DENABLE_SHARED=OFF -DENABLE_STATIC=ON \
+    -DWITH_TURBOJPEG=OFF
+  dep https://github.com/facebook/zstd v1.5.7 zstd build/cmake -DZSTD_BUILD_SHARED=OFF -DZSTD_BUILD_STATIC=ON \
+    -DZSTD_BUILD_PROGRAMS=OFF -DZSTD_BUILD_TESTS=OFF
+  dep https://github.com/lz4/lz4 v1.10.0 lz4 build/cmake -DLZ4_BUILD_CLI=OFF -DLZ4_BUILD_LEGACY_LZ4C=OFF
+  dep https://github.com/webmproject/libwebp v1.6.0 libwebp . -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF \
+    -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF \
+    -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
+  # Picture and sound go out through libretro: SDL has no audio (on Android it links OpenSL ES) and no OpenGL ES (it
+  # links GLES 1). Its video part stays, as SDL's Android glue needs it.
+  dep https://github.com/libsdl-org/SDL release-3.2.26 sdl3 . -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_AUDIO=OFF \
+    -DSDL_OPENGLES=OFF -DSDL_EXAMPLES=OFF
+  dep https://github.com/freetype/freetype VER-2-14-1 freetype . -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON \
+    -DFT_DISABLE_PNG=ON -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON
+  dep https://github.com/sammycage/plutovg v1.3.2 plutovg . -DPLUTOVG_BUILD_EXAMPLES=OFF
+  dep https://github.com/sammycage/plutosvg v0.0.7 plutosvg . -DPLUTOSVG_ENABLE_FREETYPE=ON -DPLUTOSVG_BUILD_EXAMPLES=OFF
+  dep https://github.com/curl/curl curl-8_11_1 curl . -DCURL_ENABLE_SSL=OFF -DBUILD_CURL_EXE=OFF -DCURL_DISABLE_LDAP=ON \
+    -DCURL_DISABLE_LDAPS=ON -DCURL_USE_LIBPSL=OFF -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF
+  dep https://github.com/the-tcpdump-group/libpcap libpcap-1.10.5 libpcap . -DDISABLE_DBUS=ON -DDISABLE_RDMA=ON \
+    -DDISABLE_DAG=ON -DDISABLE_SEPTEL=ON -DDISABLE_SNF=ON -DDISABLE_TC=ON -DDISABLE_NETMAP=ON -DDISABLE_DPDK=ON \
+    -DDISABLE_BLUETOOTH=ON -DDISABLE_LINUX_USBMON=ON -DBUILD_WITH_LIBNL=OFF -DENABLE_REMOTE=OFF
+  # Its shaders and game list are compiled in from its source. So is patches.zip (the widescreen and no-interlacing
+  # patches its options offer), which its CMake would otherwise download ready-made: here it is zipped flat, as PCSX2
+  # reads it, from PCSX2's own patch collection at a fixed revision.
+  patches="$root/build/src-pcsx2_patches"
+  if [[ ! -d "$patches/.git" ]]; then git init -q "$patches"; git -C "$patches" remote add origin https://github.com/PCSX2/pcsx2_patches.git; fi
+  git -C "$patches" fetch -q --depth=1 origin 835dc05900b9d2360eaccda5f7d75e94ed1241a3
+  git -C "$patches" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+  python3 -c 'import os, sys, zipfile
+folder = sys.argv[2]
+names = sorted(n for n in os.listdir(folder) if n.endswith(".pnach"))
+assert names, "no patches"
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
+    for name in names: out.writestr(zipfile.ZipInfo(name), open(os.path.join(folder, name), "rb").read(), zipfile.ZIP_DEFLATED)
+print(len(names), "patches")' "$work/patches.zip" "$patches/patches"
+  args+=(-DARMSX2_PATCHES_ZIP="$work/patches.zip" -DARMSX2_PATCHES_ZIP_URL=none)
+fi
 
 built=
 case "$build" in
