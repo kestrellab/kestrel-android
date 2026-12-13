@@ -92,7 +92,7 @@ case "${1:-}" in
               license=COPYING.txt; target=vita3k
               args=(-DKESTREL_LIBRETRO=ON -DKESTREL_FFMPEG_DIR="$root/build/deps-vita3k/ffmpeg"
                     -DOPENSSL_ROOT_DIR="$root/build/deps-vita3k/openssl" -DOPENSSL_USE_STATIC_LIBS=TRUE
-                    -DUSE_DISCORD_RICH_PRESENCE=OFF -DUSE_LTO=NEVER -DSDL_CAMERA=OFF -DSDL_SHARED=OFF -DSDL_STATIC=ON
+                    -DUSE_DISCORD_RICH_PRESENCE=OFF -DUSE_LTO=NEVER -DSDL_CAMERA=OFF -DSDL_OPENGLES=OFF -DSDL_SHARED=OFF -DSDL_STATIC=ON
                     -DSDL_TEST_LIBRARY=OFF -DBUILD_TESTING=OFF -DCMAKE_FIND_ROOT_PATH="$root/build/deps-vita3k/openssl")
               vita3k_zlib=1 ;; # Android's own zlib, set below once the NDK is known
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
