@@ -171,8 +171,12 @@ object SelfTest {
         val system = File(root, "system").apply { mkdirs() }
         val saves = File(root, "saves").apply { mkdirs() }
         val content = File(root, "content").apply { mkdirs() }
-        File(system, "colecovision.rom").writeBytes(asset("colecoVision/colecovision.rom"))
-        for ((console, name) in listOf(GameSystem.Atari2600 to "atari2600/stir.a26", GameSystem.ColecoVision to "colecoVision/stir.col")) {
+        for (console in listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision)) {
+            // The console's folder: its program, stir.*, and our stand-ins for the files a player would give it.
+            val files = assets.list("netplay/${console.id}").orEmpty()
+            system.listFiles()?.forEach { it.delete() }
+            files.filter { !it.startsWith("stir.") }.forEach { File(system, it).writeBytes(asset("${console.id}/$it")) }
+            val name = "${console.id}/" + (files.firstOrNull { it.startsWith("stir.") } ?: continue)
             val program = asset(name)
             val file = File(root, name.substringAfter('/')).apply { writeBytes(program) }
             val problem = withContext(Dispatchers.IO) {

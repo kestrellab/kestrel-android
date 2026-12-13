@@ -771,8 +771,55 @@ def kinp(frames: int = 3600, players: int = 2, seed: int = 2026) -> bytes:
     return bytes(out)
 
 
+def stir_a52() -> bytes:
+    """Atari 5200, for the online test: the keypad (KBCODE, SKSTAT), both triggers and the four pots read every frame and
+    stirred into 256 bytes at $0300. Started by the core's own built-in startup program: no player's file is needed."""
+    code = bytes([
+        0x78, 0xD8, 0xA9, 0x00, 0x8D, 0x0E, 0xD4, 0x8D, 0x00, 0xD4,  # SEI CLD; no interrupts from the picture chip, nor its DMA
+        0xAA, 0x95, 0x00, 0x9D, 0x00, 0x02, 0x9D, 0x00, 0x03, 0xE8, 0xD0, 0xF5,  # $00-$FF, $0200-$03FF cleared
+        0xA9, 0x03, 0x8D, 0x0F, 0xE8, 0x8D, 0x0B, 0xE8,  # SKCTL: keypad scanning and pots on; POTGO
+        0xAD, 0x0B, 0xD4, 0xC9, 0x64, 0x90, 0xF9, 0xAD, 0x0B, 0xD4, 0xC9, 0x64, 0xB0, 0xF9,  # once a frame: VCOUNT past 100, and back
+        0xAD, 0x09, 0xE8, 0x4D, 0x0F, 0xE8, 0x4D, 0x10, 0xC0, 0x0A, 0x4D, 0x11, 0xC0,  # KBCODE ^ SKSTAT ^ TRIG0, ASL, ^ TRIG1
+        0x4D, 0x00, 0xE8, 0x4D, 0x01, 0xE8, 0x4D, 0x02, 0xE8, 0x4D, 0x03, 0xE8, 0x8D, 0x0B, 0xE8, 0x85, 0xF0,  # ^ the pots; POTGO
+        0xA0, 0x00, 0x18, 0xB9, 0x00, 0x03, 0x65, 0xF0, 0x2A, 0x45, 0xF0, 0x99, 0x00, 0x03, 0x85, 0xF0, 0xC8, 0xD0, 0xF0,  # stir
+        0x8D, 0x1A, 0xC0, 0x4C, 0x1E, 0x80])  # COLBK; again
+    rom = bytearray(16384)
+    rom[0:len(code)] = code
+    rom[0x3FFE:0x4000] = bytes([0x00, 0x80])
+    return bytes(rom)
+
+
+def cp1610(words: list) -> bytes:
+    """Intellivision words, as its files keep them: big-endian, 16 bits each."""
+    return b"".join(w.to_bytes(2, "big") for w in words)
+
+
+def intv_exec() -> bytes:
+    """A stand-in for the Intellivision's own startup program, written here: MVII #$5000,R7, a jump to the cartridge."""
+    return padded(cp1610([0x2BF, 0x5000]), 8192)
+
+
+def stir_intv() -> bytes:
+    """Intellivision, for the online test: both hand controllers ($1FE, $1FF) read again and again, stirred into 64 words at
+    $0300. Not tied to the frame: the same program with the same buttons is the same on every device anyway."""
+    words = [0x003,                                  # DIS
+             0x2BC, 0x0300, 0x1C0, 0x2B9, 64,        # MVII #$300,R4; CLRR R0; MVII #64,R1
+             0x260, 0x011, 0x22C, 3]                 # clear: MVO@ R0,R4; DECR R1; BNEQ clear
+    main = 0x5000 + len(words)
+    words += [0x280, 0x01FE, 0x281, 0x01FF, 0x041, 0x1C8,  # MVI $1FE,R0; MVI $1FF,R1; SWAP R1; XORR R1,R0
+              0x2BC, 0x0300, 0x2BD, 0x0300, 0x2BA, 64]     # MVII #$300,R4; MVII #$300,R5; MVII #64,R2
+    stir = 0x5000 + len(words)
+    words += [0x2A1, 0x0C1, 0x051, 0x1C1, 0x269, 0x088, 0x012]  # MVI@ R4,R1; ADDR R0,R1; RLC R1; XORR R0,R1; MVO@ R1,R5; MOVR R1,R0; DECR R2
+    at = 0x5000 + len(words)
+    words += [0x22C, at + 1 - stir]                  # BNEQ stir
+    at = 0x5000 + len(words)
+    words += [0x220, at + 1 - main]                  # B main
+    return padded(cp1610(words), 16384)
+
+
 NETPLAY = {"atari2600/stir.a26": stir_a26, "colecoVision/stir.col": stir_coleco, "colecoVision/colecovision.rom": coleco_bios,
-           "recording.kinp": kinp}
+           "atari5200/stir.a52": stir_a52, "intellivision/stir.int": stir_intv, "intellivision/exec.bin": intv_exec,
+           "intellivision/grom.bin": lambda: bytes(2048), "recording.kinp": kinp}
 
 
 if __name__ == "__main__" and sys.argv[1] == "--netplay":
