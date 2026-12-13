@@ -395,6 +395,34 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
         for name in files: out.writestr(zipfile.ZipInfo(name), open(name, "rb").read(), zipfile.ZIP_DEFLATED)
 ' "$out/cemu_assets.zip" gameProfiles resources/sharedFonts)
   echo "Made cemu_assets.zip"
+  # The licences of what is built into the core, beside Cemu's own: cemu_<part>.LICENSE.txt.
+  licence() { # <part> <candidate files...>: the first that exists
+    local part=$1; shift
+    for candidate in "$@"; do
+      if [[ -f "$candidate" ]]; then cp "$candidate" "$out/cemu_$part.LICENSE.txt"; return; fi
+    done
+    echo "error: no licence found for $part" >&2; exit 1
+  }
+  licence openssl "$depsrc/openssl/LICENSE.txt"
+  licence boost "$depsrc/boost/LICENSE_1_0.txt"
+  licence fmt "$depsrc/fmt/LICENSE" "$depsrc/fmt/LICENSE.rst"
+  licence pugixml "$depsrc/pugixml/LICENSE.md"
+  licence rapidjson "$depsrc/rapidjson/license.txt"
+  licence glm "$depsrc/glm/copying.txt"
+  licence zstd "$depsrc/zstd/LICENSE"
+  licence libpng "$depsrc/libpng/LICENSE"
+  licence libzip "$depsrc/libzip/LICENSE"
+  licence glslang "$depsrc/glslang/LICENSE.txt"
+  licence curl "$depsrc/curl/COPYING"
+  licence ih264d "$src/dependencies/ih264d/NOTICE"
+  licence zarchive "$src/dependencies/ZArchive/LICENSE"
+  licence imgui "$src/dependencies/imgui/LICENSE.txt"
+  licence vulkan_headers "$src/dependencies/Vulkan-Headers/LICENSE.md" "$src/dependencies/Vulkan-Headers/LICENSE.txt"
+  licence libadrenotools "$src/dependencies/libadrenotools/LICENSE"
+  licence xbyak_aarch64 "$src/dependencies/xbyak_aarch64/LICENSE"
+  # stb_image keeps its licence at the end of the header itself.
+  sed -n '/^This software is available under 2 licenses/,$p' "$src/dependencies/stb/include/stb_image.h" > "$out/cemu_stb.LICENSE.txt"
+  [[ -s "$out/cemu_stb.LICENSE.txt" ]] || { echo "error: no licence found for stb" >&2; exit 1; }
 fi
 if [[ $core == dolphin ]]; then
   # The same files the iPhone app carries, all from its source: the host puts this in <system folder>/dolphin-emu.
