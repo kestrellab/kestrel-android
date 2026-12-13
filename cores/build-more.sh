@@ -314,7 +314,7 @@ if [[ $core == dolphin ]]; then
 fi
 
 # The library must be arm64, export the libretro calls, and need nothing but Android's own libraries.
-"$tools/llvm-readelf" -h "$library" | grep -q AArch64
+"$tools/llvm-readelf" -h "$library" | grep AArch64 > /dev/null # all of it read: grep -q can close the pipe early
 "$tools/llvm-nm" -D --defined-only "$library" | grep ' retro_run$' > /dev/null
 needed=$("$tools/llvm-readelf" -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
 echo "Needs: $needed"
