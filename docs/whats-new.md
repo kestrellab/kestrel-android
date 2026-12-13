@@ -1,3 +1,4 @@
+- Xbox: original Xbox games (.iso and .xiso), with hakuX. No BIOS or hard disk file needed. One Xbox game each time the app runs: Kestrel Lab offers to restart for the next. No save states yet. Needs a strong device.
 - Wii: "Line up the pointer" in the pause menu, for games where a tap doesn't land where the pointer goes. The game shows its pointer in two places, you tap where it is each time, and that game remembers it.
 - Online play for PlayStation games, with friends on Android or PC. The host's memory card comes along for the match, and friends' devices never keep it. Rooms use the emulator's built-in startup program, so nobody needs a BIOS file.
 - Online play for MSX games, with friends on Android, iPhone or PC (controllers only; the keyboard stays on your device).

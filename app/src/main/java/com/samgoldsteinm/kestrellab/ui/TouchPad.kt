@@ -123,6 +123,9 @@ private fun faces(system: GameSystem, wii: WiiController? = null): Faces = when 
         left2 = Pad.L2 to "L2", right2 = Pad.R2 to "R2", stick = Stick.Second, second = true)
     GameSystem.WiiU -> Faces(diamond, select = "−", start = "+", left = shoulderL, right = shoulderR, left2 = Pad.L2 to "ZL", right2 = Pad.R2 to "ZR",
         stick = Stick.Second, second = true)
+    // White and Black on the shoulders, as the core has them.
+    GameSystem.Xbox -> Faces(listOf(Pad.B to "A", Pad.A to "B", Pad.Y to "X", Pad.X to "Y"), select = "BACK", left = Pad.L to "White", right = Pad.R to "Black",
+        left2 = Pad.L2 to "LT", right2 = Pad.R2 to "RT", stick = Stick.Second, second = true)
     GameSystem.Vita -> Faces(listOf(Pad.B to "✕", Pad.A to "○", Pad.Y to "□", Pad.X to "△"), left = shoulderL, right = shoulderR,
         stick = Stick.Second, second = true)
     GameSystem.Psp -> Faces(listOf(Pad.B to "✕", Pad.A to "○", Pad.Y to "□", Pad.X to "△"), left = shoulderL, right = shoulderR, stick = Stick.Second)

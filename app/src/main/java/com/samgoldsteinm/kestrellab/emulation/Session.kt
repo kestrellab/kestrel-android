@@ -73,8 +73,16 @@ object Session {
     private var away = false // out of sight, with the room still open
 
     /** Straight into the game: where it was left, or the given state, or from the start. */
+    /** An Xbox game started in this process: the emulator holds it until the app starts again. */
+    private var xboxStarted = false
+
     fun play(game: Game, from: SaveState? = null, fresh: Boolean = false, online: Online? = null) {
         if (App.playing != null) return
+        if (game.system == GameSystem.Xbox && xboxStarted) {
+            App.restartFor = game
+            online?.failed?.invoke("Kestrel Lab has to restart before another Xbox game")
+            return
+        }
         this.online = online
         guest = online != null && !online.host
         val guest = guest
@@ -157,6 +165,7 @@ object Session {
                 Library.markPlayed(game.id)
                 since = System.currentTimeMillis()
                 stage = Stage.Playing
+                if (game.system == GameSystem.Xbox) xboxStarted = true
                 Reports.playing(game)
                 Motion.start(game.system)
                 Native.volume(Prefs.volume)

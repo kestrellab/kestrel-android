@@ -10,10 +10,10 @@ import java.nio.channels.FileChannel
 /** Games on discs, and 3DS cards, which are as big: which console one belongs to, and the files beside it. A disc is always read where it is. */
 object Discs {
     private val cards = setOf("3ds", "cci", "cxi", "3dsx", "zcci", "zcxi", "z3dsx")
-    val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol", "zso") + cards
+    val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol", "zso", "xiso") + cards
 
     /** The consoles whose games are read where they are, and that this version plays. */
-    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita, GameSystem.SegaCd, GameSystem.WiiU)
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita, GameSystem.SegaCd, GameSystem.WiiU, GameSystem.Xbox)
 
     sealed interface Kind
     class Plays(val system: GameSystem) : Kind
@@ -48,6 +48,7 @@ object Discs {
         val named = forFolder(folder)
         return when (name.substringAfterLast('.').lowercase()) {
             "gdi", "cdi" -> Plays(GameSystem.Dreamcast)
+            "xiso" -> Plays(GameSystem.Xbox)
             in cards -> Plays(GameSystem.N3ds)
             "pbp" -> {
                 // Sony's own PlayStation downloads and PSP programs share this ending; the data part says which.
@@ -95,6 +96,7 @@ object Discs {
     /** Which console a disc is for as far as its ending and its folder say, for one that would have to be downloaded to look inside. */
     fun byName(extension: String, folder: String): Kind = when (extension) {
         "cdi" -> Plays(GameSystem.Dreamcast)
+        "xiso" -> Plays(GameSystem.Xbox)
         in cards -> Plays(GameSystem.N3ds)
         "wbfs", "wad" -> Plays(GameSystem.Wii)
         "cso", "pbp" -> forFolder(folder) ?: Plays(GameSystem.Psp)
@@ -109,6 +111,8 @@ object Discs {
             "playstation2" in plain || "ps2" in plain -> Plays(GameSystem.Ps2)
             "segacd" in plain || "megacd" in plain -> Plays(GameSystem.SegaCd)
             "wiiu" in plain -> Plays(GameSystem.WiiU)
+            "xbox360" in plain -> Later
+            "xbox" in plain -> Plays(GameSystem.Xbox)
             listOf("3do", "pcengine", "turbografx").any { it in plain } -> Later
             "gamecube" in plain -> Plays(GameSystem.GameCube)
             "wii" in plain -> Plays(GameSystem.Wii)
@@ -161,6 +165,10 @@ object Discs {
             if (text.startsWith("SEGADISCSYSTEM")) return Plays(GameSystem.SegaCd)
         }
         nintendo(head)?.let { return it }
+        // An Xbox disc's own file system says so 64 KB into it: at the start of a trimmed image (.iso or .xiso), or
+        // after the video part of a whole one (each of the three kinds of disc starts its game part elsewhere).
+        for (start in longArrayOf(0, 0x18300000, 0xFD90000, 0x2080000))
+            if (file.size() > start + 0x10014 && file.part(start + 0x10000, 20).text(0, 20) == "MICROSOFT*XBOX*MEDIA") return Plays(GameSystem.Xbox)
         // Sectors as plain data, or whole: the data then starts 24 (or, on a computer's disc, 16) bytes in.
         for ((size, data) in listOf(2048 to 0, 2352 to 24, 2352 to 16)) {
             fun sector(number: Long) = file.part(number * size + data, 2048)

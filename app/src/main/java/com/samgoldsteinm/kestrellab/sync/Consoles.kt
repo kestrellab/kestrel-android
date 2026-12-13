@@ -12,7 +12,7 @@ object Consoles {
         atari2600=Atari 2600|nes=NES|sg1000=SG-1000|masterSystem=Master System|snes=Super NES|pcEngine=PC Engine|genesis=Genesis
         segaCD=Sega CD|gb=Game Boy|lynx=Lynx|jaguar=Jaguar|gameGear=Game Gear|virtualBoy=Virtual Boy|gbc=Game Boy Color
         ngp=Neo Geo Pocket|wonderSwan=WonderSwan|n64=Nintendo 64|saturn=Sega Saturn|ps1=PlayStation|gba=Game Boy Advance
-        ps2=PlayStation 2|gamecube=GameCube|nds=Nintendo DS|psp=PSP|wii=Wii|n3ds=Nintendo 3DS|vita=PlayStation Vita|wiiu=Wii U
+        ps2=PlayStation 2|gamecube=GameCube|nds=Nintendo DS|psp=PSP|wii=Wii|n3ds=Nintendo 3DS|vita=PlayStation Vita|wiiu=Wii U|xbox=Xbox
         dreamcast=Dreamcast|nintendoSwitch=Nintendo Switch|arcade=Arcade|neoGeo=Neo Geo|neoGeoCD=Neo Geo CD
         intellivision=Intellivision|colecoVision=ColecoVision|atari5200=Atari 5200|atari7800=Atari 7800|pcfx=PC-FX
         pokemonMini=Pokémon Mini|msx=MSX|c64=Commodore 64|amiga=Amiga|dos=DOS|pet=Commodore PET|appleII=Apple II

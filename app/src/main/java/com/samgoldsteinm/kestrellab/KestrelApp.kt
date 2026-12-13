@@ -60,6 +60,8 @@ object App {
     var controller by mutableStateOf(false)
     /** The game whose manual is open, over whatever else is on screen. */
     var reading by mutableStateOf<Game?>(null)
+    /** An Xbox game the emulator can't start until the app starts again: it keeps the last one until then. */
+    var restartFor by mutableStateOf<Game?>(null)
     /** A sentence for the player, shown briefly at the bottom. */
     var notice by mutableStateOf<String?>(null)
 

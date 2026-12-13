@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab
 
+import android.content.Intent
 import com.samgoldsteinm.kestrellab.emulation.PhonePads
 import com.samgoldsteinm.kestrellab.ui.raised
 import android.os.Bundle
@@ -249,6 +250,10 @@ private fun Root() {
             if (manual != null) ManualReader(game, manual) { App.reading = null } else LaunchedEffect(game.id) { App.reading = null }
         }
         Notices(Modifier.align(Alignment.BottomCenter))
+        App.restartFor?.let { game ->
+            Ask("Restart Kestrel Lab?", "The Xbox emulator keeps the last game it played until the app starts again. Restart now, then open ${game.title}.",
+                "Restart", { App.restartFor = null }) { restart() }
+        }
     }
 }
 
@@ -279,6 +284,14 @@ private fun QuickMenu() {
         }
     }
     LaunchedEffect(Unit) { runCatching { start.requestFocus() } }
+}
+
+/** The app again, in a new process: the Xbox emulator can only start one game in each. */
+private fun restart() {
+    val context = KestrelApp.context
+    val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+    context.startActivity(Intent.makeRestartActivityTask(launch.component))
+    Runtime.getRuntime().exit(0)
 }
 
 /** What a scan is doing, and short sentences for the player. */

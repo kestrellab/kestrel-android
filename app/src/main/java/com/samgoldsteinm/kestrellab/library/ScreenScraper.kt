@@ -128,6 +128,7 @@ object ScreenScraper {
         GameSystem.GameCube -> 13
         GameSystem.Wii -> 16
         GameSystem.WiiU -> 18
+        GameSystem.Xbox -> 32
         GameSystem.N3ds -> 17
         GameSystem.ChannelF -> 80
         GameSystem.MegaDuck -> 90

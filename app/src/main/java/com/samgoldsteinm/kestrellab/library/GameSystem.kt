@@ -88,6 +88,10 @@ enum class GameSystem(
     GameBoyAdvance("gba", "Game Boy Advance", "GBA", "mgba", setOf("gba"), 1f, arc(7f), "Nintendo_-_Game_Boy_Advance", 2001),
     GameCube("gamecube", "GameCube", "GC", "dolphin", emptySet(), 0.71f, arc(6.75f), "Nintendo_-_GameCube", 2001,
         mapOf("dolphin_cpu_core" to "4", "dolphin_dsp_hle" to "enabled", "dolphin_renderer" to "Hardware", "dolphin_efb_scale" to "1", "dolphin_osd_enabled" to "disabled")),
+    // hakuX: its own kernel, so no BIOS or hard disk image from the player. Read where it is; one game per run of the app,
+    // and it can't keep a place yet.
+    Xbox("xbox", "Xbox", "XBOX", "hakux", setOf("xiso"), 0.71f, arc(16.2f), "Microsoft_-_Xbox", 2001,
+        mapOf("hakux_scale" to "2x", "hakux_aspect" to "Auto", "hakux_players" to "4"), states = false),
     PokemonMini("pokemonMini", "Pokémon Mini", "PM", "pokemini", setOf("min"), 0.78f, arc(7.5f), "Nintendo_-_Pokemon_Mini", 2001),
     Ds("nds", "Nintendo DS", "DS", "melonds", setOf("nds", "dsi", "ids"), 1.1f, arc(10f), "Nintendo_-_Nintendo_DS", 2004,
         mapOf("melonds_console_mode" to "DS", "melonds_touch_mode" to "Touch", "melonds_screen_layout" to "Top/Bottom", "melonds_use_fw_settings" to "disabled")),
@@ -148,7 +152,7 @@ enum class GameSystem(
     val twoScreens: Boolean get() = this == Ds || this == N3ds
 
     /** Has a stick of its own: a controller's stick is then the stick, not another way to press the d-pad. */
-    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp || this == GameCube || this == Wii || this == N3ds || this == Ps2 || this == Vita || this == WiiU
+    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp || this == GameCube || this == Wii || this == N3ds || this == Ps2 || this == Vita || this == WiiU || this == Xbox
 
     /** A home computer: it has a keyboard, drawn on the screen when there is no real one. */
     val computer get() = this == Msx

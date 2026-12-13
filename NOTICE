@@ -60,6 +60,10 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
     source, OpenSSL (Apache-2.0), Boost (BSL-1.0), fmt, pugixml, RapidJSON and glm (MIT), zstd and libzip (BSD-3-Clause),
     libpng (libpng-2.0), glslang (BSD-3-Clause, MIT, Apache-2.0, GPL-3.0 with the Bison exception) and curl (curl licence),
     with every network protocol left out.
+  hakuX (Xbox): https://github.com/rfandango/hakuX, GPL-3.0-or-later, with its own fork of FEX (MIT) and xemu's MCPX APU
+    (LGPL-2.1-or-later, GPL-2.0-or-later and others, each file as its header says); built from source with volk (MIT),
+    glslang (BSD-3-Clause, MIT, Apache-2.0, GPL-3.0 with the Bison exception), SPIRV-Reflect (Apache-2.0), Vulkan Memory
+    Allocator (MIT), nv2a_vsh_cpu (Unlicense) and libslirp (BSD-3-Clause). The whole of its licence file is in the app.
   Vita3K (PlayStation Vita): https://github.com/Vita3K/Vita3K, GPL-2.0-or-later, with FFmpeg (https://ffmpeg.org),
     LGPL-2.1-or-later, and OpenSSL (https://openssl.org), Apache-2.0. Inside Vita3K: dynarmic (0BSD), SDL 3 (Zlib), Boost
     (BSL-1.0), glslang (BSD-3-Clause), SPIRV-Cross (Apache-2.0), fmt, spdlog, yaml-cpp, pugixml, LibAtrac9, libfat16 and

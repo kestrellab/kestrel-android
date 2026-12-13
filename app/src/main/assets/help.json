@@ -142,6 +142,18 @@
       "firmware"
      ],
      "body": "Both are new here and need a strong device with Vulkan. Wii U disc images need your console's keys.txt, and Vita can use your own firmware and font packages: add them in System files."
+    },
+    {
+     "id": "xbox",
+     "title": "Xbox",
+     "keywords": [
+      "xbox",
+      "hakux",
+      "iso",
+      "xiso",
+      "restart"
+     ],
+     "body": "Xbox games are disc images (.iso or .xiso), read where they are. The emulator runs its own replacement for the console's system software, so no BIOS or hard disk file is needed, and games' saves are kept on its own hard disk inside the app. It needs a strong device with Vulkan.\n\nThe emulator can start one game each time Kestrel Lab runs. To play another Xbox game, Kestrel Lab offers to restart. It can't keep save states yet: use the game's own saves."
     }
    ]
   },
