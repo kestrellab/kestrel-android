@@ -54,7 +54,8 @@ internal sealed class TestGame(bool joins) : INetplayGame
 
     public byte[] Serialize()
     {
-        var state = new byte[4 + 4096 * 8];
+        // SessionTest's last byte (a clock there; 0 here), so both are the same size.
+        var state = new byte[4 + 4096 * 8 + 1];
         BinaryPrimitives.WriteInt32BigEndian(state, _frames);
         for (var i = 0; i < 4096; i++) BinaryPrimitives.WriteInt64BigEndian(state.AsSpan(4 + i * 8), _memory[i]);
         return state;

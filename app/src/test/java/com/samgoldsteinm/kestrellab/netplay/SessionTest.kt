@@ -80,8 +80,10 @@ class SessionTest {
             history += memory[at]
         }
 
-        override fun state(): ByteArray? = if (broken) null else ByteBuffer.allocate(4096 * 8 + 4 + if (clock == null) 0 else 1)
-            .apply { putInt(frames); memory.forEach(::putLong); clock?.let(::put) }.array()
+        // A last byte a real core might keep apart from the game (a clock); 0 when there's none. Windows' player keeps it too:
+        // states of the same core are the same size, and Windows won't load one that isn't.
+        override fun state(): ByteArray? = if (broken) null else ByteBuffer.allocate(4096 * 8 + 4 + 1)
+            .apply { putInt(frames); memory.forEach(::putLong); put(clock ?: 0) }.array()
 
         override fun load(state: ByteArray): Boolean {
             val buffer = ByteBuffer.wrap(state)
