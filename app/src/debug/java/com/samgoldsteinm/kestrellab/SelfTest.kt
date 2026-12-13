@@ -1021,6 +1021,8 @@ object SelfTest {
             "${PadClient.phase} ${PadClient.player} ${PadClient.problem}")
         check("it is told the console played there", wait(5) { PadClient.system == GameSystem.Nes }, PadClient.system)
         shot("46-phone-as-controller")
+        // The game waited for the phone that went quiet: it plays on for this one.
+        Session.resume(); delay(500)
         Pads.touch(Pad.RIGHT)
         check("its touch buttons reach the other device's game", wait(5) { (Pads.first[0] and Pad.RIGHT) != 0 }, Pads.first.toList())
         Pads.touch(0)
