@@ -1,0 +1,181 @@
+# Online play between every Kestrel Lab: cores, large consoles and saves
+
+**Draft 1, 2026-12-12. Nothing here is coded.** It adds to docs/netplay.md, which stays as it is for the consoles it
+lists. Nobody codes the wire format or turns a console on until the iPhone, Windows and Android sessions agree on its part.
+"Measured" below means shown by the test in "First"; everything else is a proposal.
+
+## The rule on cores (the owner's)
+
+Each device keeps its fastest core as the default. A shared core is used only for an online session with a device that
+lacks the usual one, and only for that session. The saved choice is never changed. A core is not made worse for online.
+
+## 1. Agreeing on a core
+
+A **build** is one text for everything that has to match:
+
+    <core>@<first 8 of the revision>+<patch set>:<cpu>      pcsx_rearmed_libretro@7b0e8f8f+k1:interp
+
+- `core` as in `welcome` today, in lower case.
+- `patch set`: a name from the table in section 6. It changes when a patch that affects emulation changes, and not for
+  patches that only make the core build or draw.
+- `cpu`: `interp` or `jit`. Two kinds of interpreter that are measured to agree may both be `interp`. `jit` matches `jit`
+  only on the same kind of processor (`jit-arm64`, `jit-x64`), until measured otherwise.
+
+What changes in the lobby's messages (unknown fields are ignored today, so older apps are not disturbed):
+
+1. `welcome` gains `"v": 2` and, in `game`, `"build"`.
+2. A joiner that has that build goes on as today.
+3. A joiner that hasn't answers `no` as today, with two more fields: `"code": "core"` and `"can": [builds]`, every build
+   it has for this console, best first. If the `welcome` said `v` 2, it stays in the room for 60 seconds for a second
+   `welcome`. Without `v` 2 it leaves, as today.
+4. The host takes the first build in **its own** order that the joiner has too.
+   - Nobody else is in the game: the host is asked, "Sam's iPhone needs another emulator for this game. Change to it and
+     start again from your last save?" On yes it starts the game again with that build and sends a new `welcome`.
+   - Others are playing: they are not interrupted. The joiner gets `{"kind":"full","why":"…"}`.
+   - No build in common: the joiner is told "Your device and Sam's have no emulator in common for PlayStation."
+5. The host remembers `can` for the room, so a third player's answer is judged against everyone's.
+
+The host knows which of its builds only it has, so it can open a room straight away on the shared one if the player picks
+"Friends on any device". By default it opens on its usual core.
+
+`options` stay the host's. An option that only changes the picture or sound is left out of them; section 6 lists the ones
+that are forced. A joiner applies the host's, with the forced ones on top.
+
+## 2. The same BIOS
+
+`game.bios` is a list of `{"name", "sha256"}` for the files the host's game really opened. Empty when the core uses its
+own replacement. A joiner looks for a file with that SHA-256, whatever its name, and uses it for the session. If there is
+none it answers `no` with `"code": "bios"`.
+
+- PlayStation: the host then offers the core's own replacement, as it offers another core in section 1.
+- Saturn, Sega CD, Neo Geo: the joiner is told which file, by name, has to be the same as the host's.
+
+A BIOS is never sent, offered or linked to. Only its fingerprint is.
+
+## 3. Buttons
+
+The 12 bytes a player stay. Today bits 0 to 15 of the buttons are used and the rest are cut off before sending. The rest
+get a meaning by console, only in rooms with `v` 2:
+
+| Consoles | Bits 16 to 31 |
+|---|---|
+| ColecoVision, Intellivision, Atari 5200 | 16 to 27: 1 2 3 4 5 6 7 8 9, then * (Clear), 0, # (Enter): the order the Windows keypad patches have. 28 to 31 zero |
+| GameCube | 16 to 23 the left trigger, 24 to 31 the right one, 0 to 255 |
+| All others | zero |
+
+The keypad patches for a5200, gearcoleco and freeintv read the keypad for **port 0 only**. They need player 2's as well,
+the same change in all three apps. That is a new patch set, and it doesn't touch a game without a keypad press.
+Keyboards and mice are still not sent, so MSX is for games played with a joystick.
+
+## 4. Small and large consoles
+
+**Small**: a state that packs to at most 2 MB. As today: the host's state goes to everyone, and friends may come and go.
+
+**Large**: PlayStation, Nintendo 64, GameCube, Saturn, Arcade, Neo Geo CD, and any other that turns out larger. No state
+is ever sent:
+
+1. Friends gather. The host's game waits at the start. The host presses Start, and the room is closed to others from then.
+2. The host sends message **20 start**: generation, length, chunk count (int32 each), clock (int64, seconds since 1970, for
+   the console's own clock), then the chunks as type 13. They are one zlib stream of the save package: for each file, a
+   name length (byte), the name (UTF-8), its size (uint32), its bytes. 16 MB unpacked at most.
+   A name with a slash, a backslash or `..` ends the session.
+3. Every device, the host too, starts the game from cold in a fresh temporary folder with only those files in it, and
+   answers **14 ready** before frame 0. Then **15 go**, as today.
+4. A player who leaves is taken out of the mask and the others go on. Nobody can join until the host starts again.
+
+### Checks
+
+- Small: as today, the SHA-1 of the state every 300 frames. Where a core's states differ while the game doesn't (the four
+  in docs/netplay.md), the table can name "memory" instead.
+- Memory and all large consoles: message **21 memory**, host to joiners: generation, frame (int32 each), 8 bytes. It is the
+  first 8 bytes of the SHA-1 of one piece of the console's main memory (`RETRO_MEMORY_SYSTEM_RAM`, the emulator's own byte
+  order, which is the same on all our devices). The memory is cut into 120 pieces; frame f checks piece f mod 120, and the
+  message is sent once, at the end of every 120 frames, for the SHA-1 of those 120 results.
+- Large and different: the match ends for everyone with "The two games no longer match." The host's save is kept up to the
+  last good check. Nothing is sent again.
+
+### The relay's allowance
+
+The relay gives about 20 GB a month for **all** players together. So: direct paths first, as today; over the relay, a
+state goes again at most once in 10 seconds, then 20, 40, 80 (the waits in docs/netplay.md apply to all three apps); large
+consoles send nothing but buttons and one check every 2 seconds. A guess for two players over the relay: 30 to 60 MB an
+hour, most of it packet headers. To be measured.
+
+## 5. Saves
+
+- `welcome` says where the match starts: `game.save` is `"own"` (the host's usual save), `"copy"` (a copy in the shared
+  core's own format) or `"none"`. The host sees it in words before opening: "Starts from your save" or "Starts without a
+  save, because this emulator can't read yours."
+- **A guest's own save is never opened and never written.** Guests keep nothing afterwards.
+- The host's usual save is written only when the match runs on the host's usual core, or when the table says that the two
+  cores' saves are the same. Otherwise what the match saves is kept apart, as "Online save", for the next match on that
+  core.
+- No automatic state, rewind, run-ahead, fast-forward or cheats for anyone, as today.
+
+## 6. The consoles
+
+"Today" is already played by room code (docs/netplay.md) and stays. Patch set `k1` is each core's patches that are the same
+on all three apps now.
+
+| Console | Shared build | Size | Forced options | Before it can be turned on |
+|---|---|---|---|---|
+| `atari2600` | stella @ f8fa2f1f, interp | small | | the iPhone moves from fb8838d8 to f8fa2f1f, which Android and Windows have. Android's patch is for reading numbers only |
+| `colecoVision` | gearcoleco @ cc4bea36, interp | small | | keypad patch for both players; same BIOS; Windows and iPhone build it for online if they use another |
+| `intellivision` | freeintv @ 23fdc033, interp | small | | the same; two BIOS files |
+| `atari5200` | a5200 @ 40c6f2f1, interp | small | | keypad patch for both players; which BIOS the core uses |
+| `segaCD` | clownmdemu @ 004044c2, interp | small, to be measured | | how a disc of several files is fingerprinted (below); no BIOS is expected, to be confirmed |
+| `neoGeo` | geolith @ b165a0df, interp | small, to be measured | `geolith_system_type` as the host's | same BIOS |
+| `neoGeoCD` | the same | large | the same | the same, and the disc |
+| `msx` | blueMSX @ 75de53a3, interp | small | `bluemsx_msxtype` fixed by the host | Android has no core yet; its machine files must be the same everywhere |
+| `arcade` | mame @ cbcc8281, both patches, interp | large | software lists, mouse, cheats off; rotation internal | Android has no core yet; NVRAM goes in the save package; same parent and BIOS sets |
+| `ps1` | pcsx_rearmed @ 7b0e8f8f, interp | large | `pcsx_rearmed_drc=disabled`; `pcsx_rearmed_bios` as agreed | the interpreter's speed on Android; memory cards in the package |
+| `saturn` | Beetle Saturn @ 673f3e5b, interp | large | | same BIOS; Yabause is never matched with Beetle; speed on Android |
+| `n64` | mupen64plus-next @ 15bada85, interp | large | cached interpreter, RSP hle, GLideN64, `ThreadedRenderer` False, no framebuffer copies that depend on the graphics chip | speed on Android; whether the picture ever feeds back into the game |
+| `gameCube` | dolphin @ 0863ee37, interp | large | `dolphin_cpu_core=5`, one thread, DSP HLE, and the list in the iPhone's Netplay | the determinism patch on Windows; speed of the cached interpreter on the tablet; slot A only |
+
+Two devices that both have a recompiler for the same processor (two Androids) may use `jit-arm64` for PlayStation and
+Nintendo 64, once measured. That is where the owner's rule matters most: they shouldn't play a slower game because an iPhone
+would need it.
+
+**If an interpreter is too slow on a device**, that device doesn't list the build. The message then says so, instead of
+offering a match that stutters for everybody.
+
+**A disc of several files**: `contentKey` is `disc:<SHA-256>:<total size>`, over the `ends:` or `crc:` key of each track's
+file, in the order of the .cue or .gdi, one per line. File names don't count. A .chd has its own key, so it matches only an
+equal .chd; matching it with a .cue would mean reading the whole disc.
+
+## First, before any of it is coded
+
+The same program with the same recorded buttons, run on each platform, and the memory compared.
+
+**Recording** (`.kinp`, little-endian): `KINP`, version 1 (byte), players (byte), frames (int32), then for every frame
+and player the 12 bytes of docs/netplay.md.
+
+**Result** (text): a first line with the build, then a line for every 120 frames: the frame, the SHA-1 of the state or `-`,
+the SHA-1 of the main memory or `-`.
+
+- Programs and recordings are our own (`tools/make_test_roms.py`). A program that only turns the screen blue proves little:
+  each needs one that uses the buttons, the sound and a lot of arithmetic, above all fractions.
+- Android in its CI emulator (ARM code, translated, so it shows sameness, not speed), Windows in its CI, the iPhone on an ARM
+  Mac in CI.
+- Equal results turn a console from "proposed" to "may be coded". Ours passing doesn't prove that every game stays in step.
+
+## Order
+
+1. The test above, with Atari 2600, ColecoVision and Intellivision.
+2. Section 1 (builds), section 3 (keypads) and those three, with Atari 5200.
+3. Sega CD and Neo Geo. Then MSX.
+4. Sections 2, 4 and 5, with PlayStation. Then Saturn, Nintendo 64, GameCube, Neo Geo CD, Arcade.
+
+## To be answered
+
+**Everyone**: is one `build` text enough? Is ending a large match at the first mismatch right? Is 2 MB the right line?
+
+**iPhone**: Can Stella move to f8fa2f1f without breaking save states that players have? Which cores do ColecoVision and
+Intellivision use by default? Which of Dolphin's and GLideN64's options are only for the picture?
+
+**Windows and its emulators**: can these be built beside the usual ones: gearcoleco, freeintv, clownmdemu for discs, geolith,
+Beetle Saturn, mupen64plus-next, and Dolphin with 0010 (determinism)? Does each give its console's main memory through
+`retro_get_memory_data`?
+
+**Android (mine)**: the speed of the PlayStation, Saturn, Nintendo 64 and GameCube interpreters on the owner's tablet.

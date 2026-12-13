@@ -4,6 +4,8 @@ The protocol Kestrel Lab speaks between Android, the iPhone (`Texel/Emulation/Ne
 (`src/Kestrel/Netplay` and `server/lobby`). Where this page and that code differ, the code is right. Android's half of the
 network is the `netplay` package; `host.cpp` and the screens are the other half.
 
+docs/online-cores.md is the draft for the consoles still to come, and for agreeing on a core. None of it is in use.
+
 The iPhone's other online mode, phone to phone, goes through Game Center, so Android can't join it. Room codes are the
 way in.
 
