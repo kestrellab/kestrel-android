@@ -29,6 +29,127 @@ index 3682841..118d256 100644
  else()
  	add_executable(CemuBin
  		main.cpp
+diff --git a/src/Cafe/CafeSystem.cpp b/src/Cafe/CafeSystem.cpp
+index bfc07d0..abd4772 100644
+--- a/src/Cafe/CafeSystem.cpp
++++ b/src/Cafe/CafeSystem.cpp
+@@ -711,40 +711,58 @@ namespace CafeSystem
+ 		}
+ 	}
+ 
++	// Kestrel Lab: which step of the last LoadAndMountForegroundTitle() failed, since UNABLE_TO_MOUNT alone can't say
++	// whether the game, its update or its DLC is the problem (from Texel 1.0.6's muffin-texel-0006). The libretro core
++	// reads it after a failed prepare (KestrelLastMountFailure in CafeSystem.h).
++	static KestrelMountFailure sKestrelMountFailure = KestrelMountFailure::NONE;
++
++	KestrelMountFailure KestrelLastMountFailure()
++	{
++		return sKestrelMountFailure;
++	}
++
++	static PREPARE_STATUS_CODE KestrelMountFailed(KestrelMountFailure step)
++	{
++		sKestrelMountFailure = step;
++		cemuLog_log(LogType::Force, "Mounting failed at step {}", (int)step);
++		return PREPARE_STATUS_CODE::UNABLE_TO_MOUNT;
++	}
++
+ 	PREPARE_STATUS_CODE LoadAndMountForegroundTitle(TitleId titleId)
+ 	{
++		sKestrelMountFailure = KestrelMountFailure::NONE;
+         cemuLog_log(LogType::Force, "Mounting title {:016x}", (uint64)titleId);
+ 		sGameInfo_ForegroundTitle = CafeTitleList::GetGameInfo(titleId);
+ 		if (!sGameInfo_ForegroundTitle.IsValid())
+ 		{
+ 			cemuLog_log(LogType::Force, "Mounting failed: Game meta information is either missing, inaccessible or not valid (missing or invalid .xml files in code and meta folder)");
+-			return PREPARE_STATUS_CODE::UNABLE_TO_MOUNT;
++			return KestrelMountFailed(KestrelMountFailure::NO_GAME_INFO);
+ 		}
+ 		// check base
+ 		TitleInfo& titleBase = sGameInfo_ForegroundTitle.GetBase();
+ 		if (!titleBase.IsValid())
+-			return PREPARE_STATUS_CODE::UNABLE_TO_MOUNT;
++			return KestrelMountFailed(KestrelMountFailure::BASE_INVALID);
+ 		if(!titleBase.ParseXmlInfo())
+-			return PREPARE_STATUS_CODE::UNABLE_TO_MOUNT;
++			return KestrelMountFailed(KestrelMountFailure::BASE_META);
+ 		cemuLog_log(LogType::Force, "Base: {}", titleBase.GetPrintPath());
+ 		// mount base
+ 		if (!titleBase.Mount("/vol/content", "content", FSC_PRIORITY_BASE) || !titleBase.Mount(GetInternalVirtualCodeFolder(), "code", FSC_PRIORITY_BASE))
+ 		{
+ 			cemuLog_log(LogType::Force, "Mounting failed");
+-			return PREPARE_STATUS_CODE::UNABLE_TO_MOUNT;
++			return KestrelMountFailed(KestrelMountFailure::BASE_MOUNT);
+ 		}
+ 		// check update
+ 		TitleInfo& titleUpdate = sGameInfo_ForegroundTitle.GetUpdate();
+ 		if (titleUpdate.IsValid())
+ 		{
+ 			if (!titleUpdate.ParseXmlInfo())
+-				return PREPARE_STATUS_CODE::UNABLE_TO_MOUNT;
++				return KestrelMountFailed(KestrelMountFailure::UPDATE_META);
+ 			cemuLog_log(LogType::Force, "Update: {}", titleUpdate.GetPrintPath());
+ 			// mount update
+ 			if (!titleUpdate.Mount("/vol/content", "content", FSC_PRIORITY_PATCH) || !titleUpdate.Mount(GetInternalVirtualCodeFolder(), "code", FSC_PRIORITY_PATCH))
+ 			{
+ 				cemuLog_log(LogType::Force, "Mounting failed");
+-				return PREPARE_STATUS_CODE::UNABLE_TO_MOUNT;
++				return KestrelMountFailed(KestrelMountFailure::UPDATE_MOUNT);
+ 			}
+ 		}
+ 		else
+@@ -756,14 +774,14 @@ namespace CafeSystem
+ 			// todo - support for multi-title AOC
+ 			TitleInfo& titleAOC = aocList[0];
+ 			if (!titleAOC.ParseXmlInfo())
+-				return PREPARE_STATUS_CODE::UNABLE_TO_MOUNT;
++				return KestrelMountFailed(KestrelMountFailure::AOC_META);
+ 			cemu_assert_debug(titleAOC.IsValid());
+ 			cemuLog_log(LogType::Force, "DLC: {}", titleAOC.GetPrintPath());
+ 			// mount AOC
+ 			if (!titleAOC.Mount(fmt::format("/vol/aoc{:016x}", titleAOC.GetAppTitleId()), "content", FSC_PRIORITY_PATCH))
+ 			{
+ 				cemuLog_log(LogType::Force, "Mounting failed");
+-				return PREPARE_STATUS_CODE::UNABLE_TO_MOUNT;
++				return KestrelMountFailed(KestrelMountFailure::AOC_MOUNT);
+ 			}
+ 		}
+ 		else
+@@ -887,7 +905,7 @@ namespace CafeSystem
+ 				if (!r)
+ 				{
+ 					cemuLog_log(LogType::Force, "Failed to mount {}", _pathToUtf8(contentPath));
+-					return PREPARE_STATUS_CODE::UNABLE_TO_MOUNT;
++					return KestrelMountFailed(KestrelMountFailure::STANDALONE_CONTENT);
+ 				}
+ 			}
+ 		}
+diff --git a/src/Cafe/CafeSystem.h b/src/Cafe/CafeSystem.h
+index 6eb049b..c77f09c 100644
+--- a/src/Cafe/CafeSystem.h
++++ b/src/Cafe/CafeSystem.h
+@@ -27,6 +27,21 @@ namespace CafeSystem
+     void Shutdown();
+ 
+ 	PREPARE_STATUS_CODE PrepareForegroundTitle(TitleId titleId);
++	// Kestrel Lab: the step of the last title mount that failed (see CafeSystem.cpp).
++	enum class KestrelMountFailure : int
++	{
++		NONE = 0,
++		NO_GAME_INFO = 1,       // no valid game information for the title (meta and code .xml files)
++		BASE_INVALID = 2,
++		BASE_META = 3,          // the game's meta/meta.xml, code/app.xml or code/cos.xml is missing or unreadable
++		BASE_MOUNT = 4,         // the game's files couldn't be opened
++		UPDATE_META = 5,
++		UPDATE_MOUNT = 6,
++		AOC_META = 7,
++		AOC_MOUNT = 8,
++		STANDALONE_CONTENT = 9, // a loose .rpx whose content folder couldn't be mounted
++	};
++	KestrelMountFailure KestrelLastMountFailure();
+ 	PREPARE_STATUS_CODE PrepareForegroundTitleFromStandaloneRPX(const fs::path& path);
+ 	void LaunchForegroundTitle();
+ 	bool IsTitleRunning();
 diff --git a/src/libretro/CMakeLists.txt b/src/libretro/CMakeLists.txt
 new file mode 100644
 index 0000000..2395200
@@ -56,10 +177,10 @@ index 0000000..2395200
 +set_target_properties(cemu_libretro PROPERTIES PREFIX "lib" LINK_FLAGS "-Wl,--exclude-libs,ALL")
 diff --git a/src/libretro/libretro.cpp b/src/libretro/libretro.cpp
 new file mode 100644
-index 0000000..a925ad7
+index 0000000..76aedd7
 --- /dev/null
 +++ b/src/libretro/libretro.cpp
-@@ -0,0 +1,846 @@
+@@ -0,0 +1,873 @@
 +// Kestrel Lab: Cemu as a libretro core for the Android app. MPL-2.0, as Cemu.
 +//
 +// Cemu runs as its Android app runs it, with three changes of place:
@@ -605,6 +726,33 @@ index 0000000..a925ad7
 +	return true;
 +}
 +
++// Why a game couldn't be prepared, in words a player can act on (from Texel 1.0.6's launch-error reasons).
++const char* mount_problem(CafeSystem::PREPARE_STATUS_CODE status)
++{
++	using Step = CafeSystem::KestrelMountFailure;
++	if (status == CafeSystem::PREPARE_STATUS_CODE::INVALID_RPX)
++		return "This game's program (.rpx) couldn't be read. The files may be damaged or incomplete";
++	switch (CafeSystem::KestrelLastMountFailure())
++	{
++	case Step::NO_GAME_INFO:
++	case Step::BASE_META:
++		return "This game's information files (meta/meta.xml, code/app.xml or code/cos.xml) are missing or can't be read";
++	case Step::BASE_INVALID:
++	case Step::BASE_MOUNT:
++		return "This game's files couldn't be opened. They may be damaged or incomplete";
++	case Step::UPDATE_META:
++	case Step::UPDATE_MOUNT:
++		return "This game's update couldn't be read. It may be damaged or incomplete: remove it, or add it again";
++	case Step::AOC_META:
++	case Step::AOC_MOUNT:
++		return "This game's DLC couldn't be read. It may be damaged or incomplete: remove it, or add it again";
++	case Step::STANDALONE_CONTENT:
++		return "The content folder beside this program couldn't be opened";
++	default:
++		return "Cemu couldn't prepare this game";
++	}
++}
++
 +bool prepare(const fs::path& path)
 +{
 +	TitleInfo title{path};
@@ -617,9 +765,9 @@ index 0000000..a925ad7
 +			shut_down("This is an update or DLC: open the game itself (its base files)");
 +			return false;
 +		}
-+		if (CafeSystem::PrepareForegroundTitle(base) != CafeSystem::PREPARE_STATUS_CODE::SUCCESS)
++		if (const auto status = CafeSystem::PrepareForegroundTitle(base); status != CafeSystem::PREPARE_STATUS_CODE::SUCCESS)
 +		{
-+			shut_down("Cemu couldn't prepare this game");
++			shut_down(mount_problem(status));
 +			return false;
 +		}
 +		return true;
@@ -627,9 +775,9 @@ index 0000000..a925ad7
 +	const CafeTitleFileType type = DetermineCafeSystemFileType(path);
 +	if (type == CafeTitleFileType::RPX || type == CafeTitleFileType::ELF)
 +	{
-+		if (CafeSystem::PrepareForegroundTitleFromStandaloneRPX(path) != CafeSystem::PREPARE_STATUS_CODE::SUCCESS)
++		if (const auto status = CafeSystem::PrepareForegroundTitleFromStandaloneRPX(path); status != CafeSystem::PREPARE_STATUS_CODE::SUCCESS)
 +		{
-+			shut_down("Cemu couldn't prepare this program");
++			shut_down(mount_problem(status));
 +			return false;
 +		}
 +		return true;
