@@ -817,6 +817,13 @@ def stir_intv() -> bytes:
     return padded(cp1610(words), 16384)
 
 
+def neo_swapped(data: bytes) -> bytes:
+    """The Neo Geo's 68000 code as its files keep it: each 16-bit word with its two bytes swapped."""
+    out = bytearray(data)
+    out[0::2], out[1::2] = data[1::2], data[0::2]
+    return bytes(out)
+
+
 def neo_bios() -> bytes:
     """A stand-in for the Neo Geo's startup program (the AES's, which needs no other file), written here: 68000 code at
     $C00000 that only starts the cartridge's program at $200, with interrupts off."""
@@ -824,7 +831,7 @@ def neo_bios() -> bytes:
     bios = bytearray(0x20000)
     struct.pack_into(">II", bios, 0, 0x0010F300, 0x00C00100)  # stack, entry
     bios[0x100:0x106] = bytes.fromhex("4EF900000200")      # jmp $200.l
-    return bytes(bios)
+    return neo_swapped(bytes(bios))
 
 
 def neo_bios_zip() -> bytes:
@@ -895,7 +902,7 @@ def stir_neo() -> bytes:
     head[:4] = b"NEO\x01"
     struct.pack_into("<6I4I", head, 4, len(p), len(s), len(m), len(v), 0, len(c), 2026, 0, 0, 0x999)
     head[44:44 + 21] = b"KESTREL LAB STIR TEST"
-    return bytes(head) + bytes(p) + s + bytes(m) + v + c
+    return bytes(head) + neo_swapped(bytes(p)) + s + bytes(m) + v + c
 
 
 def stir_mcd() -> bytes:
