@@ -147,6 +147,9 @@ object SelfTest {
         screen = activity
         val what = activity.intent.getStringExtra("selftest") ?: return
         activity.intent.removeExtra("selftest")
+        // The test is stopped from outside between its parts, sometimes mid-game: what that leaves is said, not asked about.
+        com.samgoldsteinm.kestrellab.emulation.Reports.pending?.let { say("a report was waiting from the last run: ${it.lineSequence().first()}") }
+        com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
                 when (what) { "all" -> everything(); "netplay" -> recordings(); else -> upright() }
