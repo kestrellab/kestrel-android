@@ -37,7 +37,7 @@ object OnlinePlay {
         GameSystem.Lynx, GameSystem.VirtualBoy, GameSystem.Atari7800)
 
     /**
-     * This device's build of a console's emulator (docs/online-cores.md, section 1): the core, its revision from cores/*.sh,
+     * This device's build of a console's emulator (docs/online-cores.md, section 1): the core, its revision from the scripts in cores,
      * the patch set every app has the same (`k1`) and the processor mode. Only interpreters here so far.
      */
     fun build(system: GameSystem): String? = BuildConfig.CORE_REVISIONS.split(',').firstOrNull { it.startsWith("${system.core}=") }
