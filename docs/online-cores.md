@@ -132,9 +132,20 @@ hour, most of it packet headers. To be measured.
 The Windows app's usual core for each of these is already the one named, at that revision, so it needs no second copies.
 Its recompilers (PlayStation, Nintendo 64, GameCube) can each be switched to the interpreter by an option.
 
-**To write before `k1` means anything**: for each core, which patches each app applies, and which of them affect emulation.
-They are not the same today. Windows has mupen64plus-next 0001 and 0002, and Android only 0002; Windows has Dolphin 0003 to
-0010, and Android doesn't have 0003 (interpreter) and 0005 (cached interpreter), which this build would run on.
+**Patches that count** (Windows' list by its emulators session, Android's from `cores/patches`; the iPhone's is to come):
+
+| Core | Affects emulation | Windows | Android |
+|---|---|---|---|
+| dolphin | determinism (iPhone's and Android's 0010) | **no: to be ported to MSVC** | yes |
+| dolphin | 0003 interpreter fast paths, 0005 threaded cached interpreter | yes | **no** |
+| dolphin | 0006 motion and disc changes | yes | yes |
+| mame | alg-laserdisc, for American Laser Games machines only | yes | no core yet |
+| gearcoleco, freeintv, a5200 | keypad for both players, to be written | player 1 only | no |
+
+Windows' own dolphin-0010 is something else: networking, off by default. The numbers differ between the apps, so a patch set is
+defined by what is in it and never by numbers. Not counted: dolphin 0004 and 0007 to 0009, both mupen64plus-next patches,
+pcsx_rearmed 0001, clownmdemu 0001 and 0002, mame nvram-flush, Android's stella 0001. Windows has no patches for stella,
+geolith, bluemsx and Beetle Saturn. An .smd file and the same game as .bin don't match by fingerprint.
 
 "Today" is already played by room code (docs/netplay.md) and stays. Patch set `k1` is each core's patches that are the same
 on all three apps now.
@@ -153,7 +164,7 @@ on all three apps now.
 | `ps1` | pcsx_rearmed @ 7b0e8f8f, interp | large | `pcsx_rearmed_drc=disabled`; `pcsx_rearmed_bios` as agreed | the interpreter's speed on Android; memory cards in the package |
 | `saturn` | Beetle Saturn @ 673f3e5b, interp | large | | same BIOS; Yabause is never matched with Beetle; speed on Android |
 | `n64` | mupen64plus-next @ 15bada85, interp | large | cached interpreter, RSP hle, GLideN64, `ThreadedRenderer` False, and those below | speed on Android; whether the picture ever feeds back into the game |
-| `gameCube` | dolphin @ 0863ee37, interp | large | `dolphin_cpu_core=5`, one thread, DSP HLE, and the list in the iPhone's Netplay | Android needs patches 0003 and 0005; speed of the cached interpreter on the tablet; slot A only |
+| `gameCube` | dolphin @ 0863ee37, interp | large | `dolphin_cpu_core=5`, one thread, DSP HLE, and the list in the iPhone's Netplay | the determinism patch on Windows; 0003 and 0005 on Android; speed of the cached interpreter on the tablet; slot A only |
 
 Two devices that both have a recompiler for the same processor (two Androids) may use `jit-arm64` for PlayStation and
 Nintendo 64, once measured. That is where the owner's rule matters most: they shouldn't play a slower game because an iPhone
@@ -177,8 +188,8 @@ would need it.
 
 ### Fractions
 
-A compiler may join a multiplication and an addition into one step on ARM and not on x64, which changes the last digit. So
-the shared builds of Nintendo 64, GameCube and Saturn need `-ffp-contract=off` and no fast-math in every app. Measure
+A compiler may join a multiplication and an addition into one step on ARM and not on x64, which changes the last digit. Our ARM builds
+use clang, which does this unless told not to; Windows builds Dolphin with MSVC, which doesn't. So the shared builds of Nintendo 64, GameCube and Saturn need `-ffp-contract=off` and no fast-math in every app. Measure
 what that costs playing alone first: where it slows a core, the online build is a second copy, and the usual one stays.
 Dolphin's 0003 and 0005 change its interpreter, so every app has both in the shared build.
 
@@ -215,7 +226,7 @@ the SHA-1 of the main memory or `-`.
 
 ## To be answered
 
-**iPhone and Windows**: their columns of the patch list, with compiler flags. **Windows app**: does all this fit its
+**iPhone**: its column of the patch list, with compiler flags. **Windows app**: does all this fit its
 netplay code?
 
 **Android (mine)**: the speed of the PlayStation, Saturn, Nintendo 64 and GameCube interpreters on the owner's tablet.
