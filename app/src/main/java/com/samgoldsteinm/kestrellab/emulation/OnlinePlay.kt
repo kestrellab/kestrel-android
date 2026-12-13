@@ -1,6 +1,9 @@
 package com.samgoldsteinm.kestrellab.emulation
 
 import android.os.Build
+import java.io.File
+import java.security.MessageDigest
+import com.samgoldsteinm.kestrellab.library.SystemFiles
 import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -91,11 +94,54 @@ object OnlinePlay {
         override fun pad(): NetPad = Pads.first.let { NetPad(it[0], it[1].toShort(), it[2].toShort(), it[3].toShort(), it[4].toShort()) }
     }
 
+    /**
+     * The system files each console's emulator reads with these options (docs/online-cores.md, section 2): one list of names
+     * for each file it needs, in the order it tries them; the first one present counts.
+     */
+    private fun biosNames(system: GameSystem, options: Map<String, String>): List<List<String>> = when (system) {
+        GameSystem.ColecoVision -> listOf(listOf("colecovision.rom", "coleco.rom"))
+        GameSystem.Intellivision -> listOf(listOf("exec.bin"), listOf("grom.bin"))
+        GameSystem.NeoGeo -> listOf(listOf(if (options["geolith_system_type"] == "aes") "aes.zip" else "neogeo.zip"))
+        GameSystem.Atari5200 -> if (options["a5200_bios"] == "official") listOf(listOf("5200.rom")) else emptyList()
+        GameSystem.MasterSystem -> if (options["gearsystem_bios_sms"] == "Enabled") listOf(listOf("bios.sms")) else emptyList()
+        GameSystem.GameGear -> if (options["gearsystem_bios_gg"] == "Enabled") listOf(listOf("bios.gg")) else emptyList()
+        else -> emptyList()
+    }
+
+    private fun sha256(file: File): String = file.inputStream().use { input ->
+        val sha = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(1 shl 16)
+        while (true) { val read = input.read(buffer); if (read < 0) break; sha.update(buffer, 0, read) }
+        sha.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** The host's: the files its emulator will read, by name and fingerprint. */
+    private fun bios(system: GameSystem): List<GameDescription.Bios> = biosNames(system, system.options()).mapNotNull { names ->
+        names.firstNotNullOfOrNull { name -> File(SystemFiles.folder, name).takeIf { it.isFile }?.let { GameDescription.Bios(name, sha256(it)) } }
+    }
+
+    /**
+     * The joiner's: null when, with the host's options, its emulator reads the same files as the host's; otherwise what to
+     * tell the player. Only a file under the name the emulator reads first counts: the player's own files are never renamed.
+     */
+    private fun biosProblem(system: GameSystem, wanted: GameDescription): String? {
+        val hosts = wanted.bios.associateBy { it.name }
+        for (names in biosNames(system, wanted.options)) {
+            val theirs = names.firstNotNullOfOrNull { hosts[it] } ?: continue
+            val mine = names.firstNotNullOfOrNull { name -> File(SystemFiles.folder, name).takeIf { it.isFile } }
+            if (mine == null) return "Your friend's ${system.label} uses the system file ${theirs.name}. Add your own copy in Settings, under System files, then join again."
+            if (mine.name != theirs.name || sha256(mine) != theirs.sha256)
+                return "Your ${mine.name} isn't the same as your friend's ${theirs.name}, so your games would drift apart. Both of you need the same system file."
+        }
+        return null
+    }
+
     private fun describe(game: Game): GameDescription {
         // As it is inside its zip, so a friend's unpacked copy is the same game.
         val data = Library.read(game)
         val identity = GameDescription.identify(data.size.toLong()) { data.inputStream() }
-        return GameDescription(game.title, game.system.id, identity.sha256, identity.contentKey, data.size.toLong(), "${game.system.core}_libretro", build = build(game.system))
+        return GameDescription(game.title, game.system.id, identity.sha256, identity.contentKey, data.size.toLong(), "${game.system.core}_libretro", build = build(game.system),
+            bios = bios(game.system))
     }
 
     /** Opens a room and starts the game in it; the code is shown over the game. */
@@ -183,6 +229,7 @@ object OnlinePlay {
         }
         if (session !== room) return
         val mine = build(system)
+        val biosProblem = withContext(Dispatchers.IO) { runCatching { biosProblem(system, wanted) }.getOrElse { "Your system files for ${system.label} can't be read." } }
         when {
             found == null -> room.decline("they don't have the game", "To join, add your own copy of ${wanted.title} to your library. It has to be exactly the same game file.")
             // The game first, then the emulator: a host with several can change to this one.
@@ -190,6 +237,7 @@ object OnlinePlay {
                 room.decline("their device needs a newer Kestrel Lab on yours for this console", "Your friend needs to update Kestrel Lab to play ${system.label} online with you.")
             wanted.build != null && mine != null && !wanted.build.equals(mine, ignoreCase = true) ->
                 room.declineBuild(listOf(mine), "Your friend's device uses another version of the ${system.label} emulator, so you can't play together yet.")
+            biosProblem != null -> room.decline("their system file isn't the same as yours", biosProblem, code = "bios")
             App.playing != null -> room.decline("they're playing another game", "Close the game you're playing, then join again.")
             else -> Session.play(found, fresh = true, online = Session.Online(Seat(room), false, wanted.options, started = { _, _ -> room.accept() },
                 failed = { why -> room.decline("the game didn't start on their device", why) }, left = { leave() }))

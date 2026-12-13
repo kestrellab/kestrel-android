@@ -191,9 +191,9 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     }
 
     /** The joiner can't play the host's game. `why` is for the host to read ("they don't have the game"), `problem` for here. */
-    fun decline(why: String, problem: String? = null) {
+    fun decline(why: String, problem: String? = null, code: String? = null) {
         val to = synchronized(lock) { hostId }
-        end(problem) { if (to != null) lobby.signal(to, buildJsonObject { put("kind", "no"); put("why", why) }) }
+        end(problem) { if (to != null) lobby.signal(to, buildJsonObject { put("kind", "no"); put("why", why); code?.let { put("code", it) } }) }
     }
 
     /**

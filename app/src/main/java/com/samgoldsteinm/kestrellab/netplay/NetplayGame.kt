@@ -3,8 +3,10 @@ package com.samgoldsteinm.kestrellab.netplay
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.zip.CRC32
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
@@ -38,7 +40,14 @@ data class GameDescription(
     val options: Map<String, String> = emptyMap(),
     /** Everything about the core that has to match, `<core>@<revision>+<patch set>:<cpu>` (docs/online-cores.md, section 1). Null from older apps. */
     val build: String? = null,
+    /**
+     * The system files the host's emulator reads, by the name it read and their SHA-256 (docs/online-cores.md, section 2).
+     * Empty when it uses its own stand-in. A file is never sent, only its fingerprint.
+     */
+    val bios: List<Bios> = emptyList(),
 ) {
+    class Bios(val name: String, val sha256: String)
+
     /** The same game file. Its name and title don't matter. */
     fun sameGame(other: GameDescription): Boolean =
         system == other.system && ((sha256 != null && sha256 == other.sha256) || (contentKey != null && contentKey == other.contentKey))
@@ -53,6 +62,9 @@ data class GameDescription(
         put("size", size)
         put("core", core)
         build?.let { put("build", it) }
+        if (bios.isNotEmpty()) put("bios", buildJsonArray {
+            bios.forEach { add(buildJsonObject { put("name", it.name); put("sha256", it.sha256) }) }
+        })
         put("options", buildJsonObject { options.forEach { (key, value) -> put(key, value) } })
     }
 
@@ -68,6 +80,11 @@ data class GameDescription(
             size = json.text("size")?.toLongOrNull() ?: 0,
             core = json.text("core").orEmpty(),
             build = json.text("build")?.takeIf { it.length <= 120 && it.all { c -> c.isLetterOrDigit() || c in "_-@+:." } },
+            bios = (json["bios"] as? JsonArray).orEmpty().take(8).mapNotNull { item ->
+                val name = (item as? JsonObject)?.text("name")?.takeIf { it.length <= 64 && '/' !in it && '\\' !in it && !it.startsWith(".") }
+                val sha = (item as? JsonObject)?.text("sha256")?.lowercase()?.takeIf { it.length == 64 && it.all { c -> c in "0123456789abcdef" } }
+                if (name != null && sha != null) Bios(name, sha) else null
+            },
             options = (json["options"] as? JsonObject).orEmpty().mapNotNull { (key, value) -> (value as? JsonPrimitive)?.contentOrNull?.let { key to it } }.toMap(),
         )
 
