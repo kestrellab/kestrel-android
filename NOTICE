@@ -51,6 +51,12 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
   Dolphin (GameCube, Wii): https://github.com/libretro/dolphin, GPL-2.0-or-later
   Azahar, from Citra (Nintendo 3DS): https://github.com/azahar-emu/azahar, GPL-2.0-or-later
   ARMSX2, from PCSX2 (PlayStation 2): https://github.com/ARMSX2/ARMSX2, GPL-3.0
+  Cemu, its Android port by SSimco (Wii U): https://github.com/SSimco/Cemu, MPL-2.0. Inside it: ih264d from AOSP libavc
+    (Apache-2.0), stb (MIT or public domain), ZArchive (MIT-0), imgui (MIT), Vulkan-Headers (Apache-2.0, MIT),
+    libadrenotools (BSD-2-Clause), xbyak_aarch64 (Apache-2.0), Noto Sans as its shared fonts (SIL OFL 1.1), and, built from
+    source, OpenSSL (Apache-2.0), Boost (BSL-1.0), fmt, pugixml, RapidJSON and glm (MIT), zstd and libzip (BSD-3-Clause),
+    libpng (libpng-2.0), glslang (BSD-3-Clause, MIT, Apache-2.0, GPL-3.0 with the Bison exception) and curl (curl licence),
+    with every network protocol left out.
   Vita3K (PlayStation Vita): https://github.com/Vita3K/Vita3K, GPL-2.0-or-later, with FFmpeg (https://ffmpeg.org),
     LGPL-2.1-or-later, and OpenSSL (https://openssl.org), Apache-2.0. Inside Vita3K: dynarmic (0BSD), SDL 3 (Zlib), Boost
     (BSL-1.0), glslang (BSD-3-Clause), SPIRV-Cross (Apache-2.0), fmt, spdlog, yaml-cpp, pugixml, LibAtrac9, libfat16 and

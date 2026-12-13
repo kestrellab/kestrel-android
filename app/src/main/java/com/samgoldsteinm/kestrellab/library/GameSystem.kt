@@ -98,6 +98,9 @@ enum class GameSystem(
         mapOf("citra_resolution_factor" to "2", "citra_use_cpu_jit" to "enabled", "citra_use_hw_shader" to "enabled", "citra_use_disk_shader_cache" to "enabled",
             "citra_layout_option" to "default", "citra_large_screen_proportion" to "2.00", "citra_analog_function" to "c_stick")),
     // Its games come as .vpk packages, installed into the emulator's own folder the first time; it can't keep a place yet.
+    // Disc images and packages, read where they are; disc images need the player's own keys.txt. It can't keep a place yet.
+    WiiU("wiiu", "Wii U", "WII U", "cemu", setOf("wua", "wux", "wud", "rpx"), 0.71f, arc(12f), "Nintendo_-_Wii_U", 2012,
+        mapOf("cemu_screen_size" to "1920x1080", "cemu_view" to "TV screen"), states = false),
     Vita("vita", "PlayStation Vita", "VITA", "vita3k", setOf("vpk"), 0.71f, arc(11.5f), "Sony_-_PlayStation_Vita", 2011,
         mapOf("vita3k_resolution" to "1x (960x544)", "vita3k_touch" to "Front screen", "vita3k_confirm" to "Cross"), states = false),
 
@@ -142,7 +145,7 @@ enum class GameSystem(
     val twoScreens: Boolean get() = this == Ds || this == N3ds
 
     /** Has a stick of its own: a controller's stick is then the stick, not another way to press the d-pad. */
-    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp || this == GameCube || this == Wii || this == N3ds || this == Ps2 || this == Vita
+    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp || this == GameCube || this == Wii || this == N3ds || this == Ps2 || this == Vita || this == WiiU
 
     /** The controller the console is told it has, in libretro's numbers: for PlayStation, the one with sticks. */
     val controller: Int? get() = if (this == Ps1) (2 shl 8) or 5 else null
@@ -177,7 +180,7 @@ enum class GameSystem(
         }
 
         /** Games of consoles that are coming later: counted when a folder is added, so nothing goes missing silently. */
-        val comingLater = setOf("cia", "xci", "nsp", "wua", "wux", "32x", "fds", "d64", "adf", "tap", "tzx")
+        val comingLater = setOf("cia", "xci", "nsp", "32x", "fds", "d64", "adf", "tap", "tzx")
 
         private fun hsb(h: Float, s: Float, v: Float) = Color.hsv(((h % 1f) + 1f) % 1f * 360f, s, v)
     }

@@ -42,6 +42,7 @@ object SystemFiles {
         SystemFile("bios7.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),
         SystemFile("bios9.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),
         SystemFile("firmware.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),
+        SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
     )
 
     /** A PlayStation 2 BIOS keeps the player's own name for it, as on the iPhone: any will do, from a console of any region. */

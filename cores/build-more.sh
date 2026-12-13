@@ -89,19 +89,28 @@ case "${1:-}" in
   # PS Vita: Vita3K, with its ARM recompiler and its OpenGL ES renderer, through a libretro core of ours
   # (cores/patches/vita3k-0001). Its FFmpeg and OpenSSL are built from source first (build/deps-vita3k).
   vita3k)     url=https://github.com/Vita3K/Vita3K;                 rev=8ce5acaa34cbe48cf8cb37795249fc17cd454f68; build=cmake
-              license=COPYING.txt; target=vita3k
+              license=COPYING.txt; target=vita3k; ndk=30.0.16248370
               args=(-DKESTREL_LIBRETRO=ON -DKESTREL_FFMPEG_DIR="$root/build/deps-vita3k/ffmpeg"
                     -DOPENSSL_ROOT_DIR="$root/build/deps-vita3k/openssl" -DOPENSSL_USE_STATIC_LIBS=TRUE
                     -DUSE_DISCORD_RICH_PRESENCE=OFF -DUSE_LTO=NEVER -DSDL_CAMERA=OFF -DSDL_OPENGLES=OFF -DSDL_SHARED=OFF -DSDL_STATIC=ON
                     -DSDL_TEST_LIBRARY=OFF -DBUILD_TESTING=OFF -DCMAKE_FIND_ROOT_PATH="$root/build/deps-vita3k/openssl")
               vita3k_zlib=1 ;; # Android's own zlib, set below once the NDK is known
+  # Wii U: Cemu's Android port (its Vulkan renderer and ARM recompiler) through a libretro core of ours
+  # (cores/patches/cemu-0001). Its libraries are built from source first (build/deps-cemu); its curl has no network
+  # protocols, so nothing it runs can reach a server.
+  cemu)       url=https://github.com/SSimco/Cemu;                   rev=7c2324eda01a3974ff89aa1e4ee7a594d278662a; build=cmake
+              license=LICENSE.txt; target=cemu_libretro; ndk=29.0.14206865
+              args=(-DKESTREL_LIBRETRO=ON -DENABLE_VCPKG=OFF -DENABLE_SDL=OFF -DENABLE_HIDAPI=OFF -DENABLE_WXWIDGETS=OFF
+                    -DENABLE_OPENGL=OFF -DENABLE_BLUEZ=OFF -DENABLE_DISCORD_RPC=OFF -DENABLE_LIBUSB=OFF -DENABLE_WAYLAND=OFF
+                    -DENABLE_CUBEB=OFF -DENABLE_FERAL_GAMEMODE=OFF
+                    -DCMAKE_PREFIX_PATH="$root/build/deps-cemu" -DCMAKE_FIND_ROOT_PATH="$root/build/deps-cemu"
+                    -DOPENSSL_ROOT_DIR="$root/build/deps-cemu" -DOPENSSL_USE_STATIC_LIBS=TRUE -DBoost_USE_STATIC_LIBS=ON) ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1
-if [[ $core == vita3k ]]; then
-  # Vita3K needs a newer C++ library (std::atomic_ref) than the other cores' NDK has: the NDK its own Android build uses.
-  # Each core carries its own C++ library, so the others are untouched.
-  ndk=30.0.16248370
+if [[ -n ${ndk:-} ]]; then
+  # A core whose code needs another NDK than the others' gets the one its own Android build uses. Each core carries its
+  # own C++ library, so the others are untouched.
   [[ -d "$ANDROID_HOME/ndk/$ndk" ]] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null || true
   export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ndk"
 fi
@@ -123,7 +132,7 @@ for lib in pthread rt; do "$tools/llvm-ar" rcs "$stubs/lib$lib.a"; done
 link="-static-libstdc++ -L$stubs -Wl,-z,max-page-size=16384"
 # Emulators that open discs themselves get cores/files.c, which lets them read the player's folder without a copy.
 files=
-case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin|azahar|armsx2|vita3k)
+case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin|azahar|armsx2|vita3k|cemu)
   "$tools/aarch64-linux-android$api-clang" -O2 -fPIC -c "$root/cores/files.c" -o "$root/build/files.o"
   files="$root/build/files.o"
   for call in fopen fopen64 open open64 __open_2 stat stat64 lstat access; do files="$files -Wl,--wrap=$call"; done ;;
@@ -148,6 +157,9 @@ elif [[ $core == dolphin ]]; then # the iPhone's list: none of the desktop app's
     VulkanMemoryAllocator bzip2/bzip2 cpp-optparse/cpp-optparse curl/curl enet/enet fmt/fmt glslang/glslang imgui/imgui \
     implot/implot libspng/libspng lz4/lz4 mGBA/mgba minizip-ng/minizip-ng pugixml/pugixml spirv_cross/SPIRV-Cross \
     tinygltf/tinygltf watcher/watcher xxhash/xxHash zlib-ng/zlib-ng zstd/zstd)
+elif [[ $core == cemu ]]; then # not vcpkg, cubeb or Apple's Metal headers
+  git -C "$src" submodule update -q --init --recursive --depth 1 -- dependencies/Vulkan-Headers dependencies/ZArchive \
+    dependencies/imgui dependencies/libadrenotools dependencies/xbyak_aarch64
 elif [[ $core != mupen64plus_next ]]; then # its tree already holds what it builds, and one submodule has no address
   git -C "$src" submodule update -q --init --recursive --depth 1 2>/dev/null || git -C "$src" submodule update -q --init --recursive
 fi
@@ -158,6 +170,72 @@ for patch in "$root"/cores/patches/"$core"-*.patch; do
     git -C "$src" apply "$patch"
   fi
 done
+
+if [[ $core == cemu ]]; then
+  # The libraries Cemu finds with find_package, at the versions its vcpkg list names, static, from their source.
+  cp "$root/app/src/main/cpp/libretro.h" "$src/src/libretro/libretro.h"
+  deps="$root/build/deps-cemu"
+  depsrc="$root/build/depsrc-cemu"
+  mkdir -p "$deps" "$depsrc"
+  cemu_dep() { # <folder> <cmake source subfolder> <cmake options...>, from a source tree already in $depsrc/<folder>
+    local name=$1 sub=$2; shift 2
+    cmake -S "$depsrc/$name/$sub" -B "$depsrc/$name/b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+      -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a \
+      -DANDROID_PLATFORM=android-$api -DANDROID_STL=c++_static -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF \
+      -DCMAKE_INSTALL_PREFIX="$deps" -DCMAKE_PREFIX_PATH="$deps" -DCMAKE_FIND_ROOT_PATH="$deps" "$@" > /dev/null
+    cmake --build "$depsrc/$name/b" -j "$jobs" > /dev/null
+    cmake --install "$depsrc/$name/b" > /dev/null
+    echo "Built $name"
+  }
+  clone() { # <url> <tag or commit> <folder>
+    [[ -d "$depsrc/$3" ]] && return
+    git init -q "$depsrc/$3" && git -C "$depsrc/$3" fetch -q --depth 1 "$1" "$2" && git -C "$depsrc/$3" checkout -q FETCH_HEAD
+  }
+  if [[ ! -f "$deps/lib/libcrypto.a" ]]; then
+    clone https://github.com/openssl/openssl openssl-3.5.4 openssl
+    (cd "$depsrc/openssl" && PATH="$tools:$PATH" ANDROID_NDK_ROOT="$ANDROID_NDK_HOME" ./Configure android-arm64 \
+      -D__ANDROID_API__=$api no-shared no-tests no-docs no-apps no-module --prefix="$deps" --libdir=lib > /dev/null \
+      && PATH="$tools:$PATH" make -j"$jobs" build_libs > /dev/null && make install_dev > /dev/null)
+    echo "Built OpenSSL 3.5.4"
+  fi
+  if [[ ! -f "$deps/lib/libboost_container.a" ]]; then
+    # Boost's own source release for CMake (its checksum is the one published with it).
+    curl -sSfL -o "$depsrc/boost.tar.xz" https://github.com/boostorg/boost/releases/download/boost-1.88.0/boost-1.88.0-cmake.tar.xz
+    echo "f48b48390380cfb94a629872346e3a81370dc498896f16019ade727ab72eb1ec  $depsrc/boost.tar.xz" | sha256sum -c --quiet
+    tar -xf "$depsrc/boost.tar.xz" -C "$depsrc" && mv "$depsrc/boost-1.88.0" "$depsrc/boost" && rm "$depsrc/boost.tar.xz"
+    cemu_dep boost . -DBOOST_INCLUDE_LIBRARIES="program_options;filesystem;nowide;context;iostreams;container;algorithm;tokenizer;random;predef;asio;signals2;optional;static_string;stacktrace;ptr_container;property_tree;iterator;functional;bind" \
+      -DBOOST_IOSTREAMS_ENABLE_BZIP2=OFF -DBOOST_IOSTREAMS_ENABLE_LZMA=OFF -DBOOST_IOSTREAMS_ENABLE_ZSTD=OFF \
+      -DBOOST_STACKTRACE_ENABLE_BACKTRACE=OFF -DBOOST_STACKTRACE_ENABLE_ADDR2LINE=OFF -DBOOST_STACKTRACE_ENABLE_WINDBG=OFF \
+      -DBOOST_STACKTRACE_ENABLE_WINDBG_CACHED=OFF -DBOOST_STACKTRACE_ENABLE_FROM_EXCEPTION=OFF -DBOOST_ENABLE_PYTHON=OFF \
+      -DBOOST_ENABLE_MPI=OFF -DBUILD_TESTING=OFF
+  fi
+  [[ -f "$deps/lib/libfmt.a" ]] || { clone https://github.com/fmtlib/fmt 12.1.0 fmt; cemu_dep fmt . -DFMT_TEST=OFF -DFMT_DOC=OFF; }
+  [[ -f "$deps/lib/libpugixml.a" ]] || { clone https://github.com/zeux/pugixml v1.15 pugixml; cemu_dep pugixml .; }
+  [[ -d "$deps/include/rapidjson" ]] || { clone https://github.com/Tencent/rapidjson 24b5e7a8b27f42fa16b96fc70aade9106cf7102f rapidjson
+    cemu_dep rapidjson . -DRAPIDJSON_BUILD_DOC=OFF -DRAPIDJSON_BUILD_EXAMPLES=OFF -DRAPIDJSON_BUILD_TESTS=OFF; }
+  [[ -d "$deps/include/glm" ]] || { clone https://github.com/g-truc/glm 1.0.1 glm
+    cemu_dep glm . -DGLM_BUILD_TESTS=OFF -DGLM_BUILD_LIBRARY=OFF -DGLM_BUILD_INSTALL=ON; }
+  [[ -f "$deps/lib/libzstd.a" ]] || { clone https://github.com/facebook/zstd v1.5.7 zstd
+    cemu_dep zstd build/cmake -DZSTD_BUILD_SHARED=OFF -DZSTD_BUILD_STATIC=ON -DZSTD_BUILD_PROGRAMS=OFF -DZSTD_BUILD_TESTS=OFF; }
+  [[ -f "$deps/lib/libpng.a" ]] || { clone https://github.com/pnggroup/libpng v1.6.51 libpng
+    cemu_dep libpng . -DPNG_SHARED=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DPNG_FRAMEWORK=OFF; }
+  [[ -f "$deps/lib/libzip.a" ]] || { clone https://github.com/nih-at/libzip v1.11.4 libzip
+    cemu_dep libzip . -DBUILD_TOOLS=OFF -DBUILD_REGRESS=OFF -DBUILD_OSSFUZZ=OFF -DBUILD_EXAMPLES=OFF -DBUILD_DOC=OFF \
+      -DENABLE_BZIP2=OFF -DENABLE_LZMA=OFF -DENABLE_ZSTD=OFF -DENABLE_OPENSSL=OFF -DENABLE_GNUTLS=OFF -DENABLE_MBEDTLS=OFF \
+      -DENABLE_COMMONCRYPTO=OFF -DENABLE_WINDOWS_CRYPTO=OFF; }
+  [[ -f "$deps/lib/libglslang.a" ]] || { clone https://github.com/KhronosGroup/glslang 15.1.0 glslang
+    cemu_dep glslang . -DENABLE_OPT=OFF -DGLSLANG_TESTS=OFF -DGLSLANG_ENABLE_INSTALL=ON -DENABLE_GLSLANG_BINARIES=OFF \
+      -DENABLE_SPVREMAPPER=OFF; }
+  # curl for the console's own HTTP library and Cemu's online parts, with every network protocol left out: requests fail
+  # before anything is sent, so no game, update or account can reach Nintendo's servers or any other.
+  [[ -f "$deps/lib/libcurl.a" ]] || { clone https://github.com/curl/curl curl-8_14_1 curl
+    cemu_dep curl . -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF \
+      -DENABLE_CURL_MANUAL=OFF -DCURL_ENABLE_SSL=OFF -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF -DUSE_LIBIDN2=OFF \
+      -DUSE_NGHTTP2=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DCURL_DISABLE_HTTP=ON -DCURL_DISABLE_FTP=ON -DCURL_DISABLE_FILE=ON \
+      -DCURL_DISABLE_DICT=ON -DCURL_DISABLE_GOPHER=ON -DCURL_DISABLE_IMAP=ON -DCURL_DISABLE_LDAP=ON -DCURL_DISABLE_LDAPS=ON \
+      -DCURL_DISABLE_MQTT=ON -DCURL_DISABLE_POP3=ON -DCURL_DISABLE_RTSP=ON -DCURL_DISABLE_SMB=ON -DCURL_DISABLE_SMTP=ON \
+      -DCURL_DISABLE_TELNET=ON -DCURL_DISABLE_TFTP=ON -DCURL_DISABLE_WEBSOCKETS=ON -DCURL_DISABLE_IPFS=ON; }
+fi
 
 if [[ $core == armsx2 ]]; then
   # The libraries ARMSX2 finds with find_package, at the tags its own Android script pins, static, from their source.
@@ -305,6 +383,18 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
   echo "Made vita3k_assets.zip"
   cp "$depsrc/ffmpeg/COPYING.LGPLv2.1" "$out/vita3k_ffmpeg.LICENSE.txt"
   cp "$depsrc/openssl/LICENSE.txt" "$out/vita3k_openssl.LICENSE.txt"
+fi
+if [[ $core == cemu ]]; then
+  # What it reads while running, all from its source: the host puts this in <system folder>/Cemu. Its game profiles and
+  # its shared fonts (Noto Sans, SIL Open Font License, renamed as the console's). Not its translations.
+  (cd "$src/bin" && python3 -c 'import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
+    for top in sys.argv[2:]:
+        files = sorted(os.path.join(d, f) for d, _, fs in os.walk(top) for f in fs)
+        assert files, top + " is missing"
+        for name in files: out.writestr(zipfile.ZipInfo(name), open(name, "rb").read(), zipfile.ZIP_DEFLATED)
+' "$out/cemu_assets.zip" gameProfiles resources/sharedFonts)
+  echo "Made cemu_assets.zip"
 fi
 if [[ $core == dolphin ]]; then
   # The same files the iPhone app carries, all from its source: the host puts this in <system folder>/dolphin-emu.

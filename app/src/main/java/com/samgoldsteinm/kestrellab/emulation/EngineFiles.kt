@@ -20,6 +20,8 @@ object EngineFiles {
             // All it needs is built in: an empty place for the settings and shaders it writes, away from the player's files.
             // Its shaders and icons; beside them the firmware, fonts and games the player installs, which an update keeps.
             GameSystem.Vita -> "Vita3K" to "Vita3K"
+            // Its game profiles and fonts; beside them the keys, system files and saves, which an update keeps.
+            GameSystem.WiiU -> "Cemu" to "Cemu"
             GameSystem.Ps2 -> return File(KestrelApp.context.filesDir, "Engines").apply { mkdirs() }
             else -> return null
         }
@@ -29,7 +31,11 @@ object EngineFiles {
         if (ready.isFile && ready.readText() == version) return root
         ready.delete()
         val inside = File(root, place).apply {
-            if (system == GameSystem.Vita) listOf("shaders-builtin", "icons").forEach { File(this, it).deleteRecursively() } else deleteRecursively()
+            when (system) {
+                GameSystem.Vita -> listOf("shaders-builtin", "icons").forEach { File(this, it).deleteRecursively() }
+                GameSystem.WiiU -> listOf("gameProfiles", "resources").forEach { File(this, it).deleteRecursively() }
+                else -> deleteRecursively()
+            }
             mkdirs()
         }
         ZipInputStream(KestrelApp.context.assets.open("engines/$name.zip").buffered()).use { zip ->

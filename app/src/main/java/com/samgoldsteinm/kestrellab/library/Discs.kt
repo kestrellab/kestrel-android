@@ -13,7 +13,7 @@ object Discs {
     val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol", "zso") + cards
 
     /** The consoles whose games are read where they are, and that this version plays. */
-    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita, GameSystem.SegaCd)
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita, GameSystem.SegaCd, GameSystem.WiiU)
 
     sealed interface Kind
     class Plays(val system: GameSystem) : Kind
@@ -108,7 +108,8 @@ object Discs {
         return when {
             "playstation2" in plain || "ps2" in plain -> Plays(GameSystem.Ps2)
             "segacd" in plain || "megacd" in plain -> Plays(GameSystem.SegaCd)
-            listOf("wiiu", "3do", "pcengine", "turbografx").any { it in plain } -> Later
+            "wiiu" in plain -> Plays(GameSystem.WiiU)
+            listOf("3do", "pcengine", "turbografx").any { it in plain } -> Later
             "gamecube" in plain -> Plays(GameSystem.GameCube)
             "wii" in plain -> Plays(GameSystem.Wii)
             "psp" in plain || "portable" in plain -> Plays(GameSystem.Psp)

@@ -1,0 +1,922 @@
+Kestrel Lab: Cemu as a libretro core for the Android app. src/libretro (new) is the core, built in place of the Android
+app's own library when KESTREL_LIBRETRO is set. MPL-2.0, as Cemu.
+
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 3682841..118d256 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -47,6 +47,10 @@ endif()
+ 
+ set(CMAKE_INCLUDE_CURRENT_DIR ON)
+ 
++if(KESTREL_LIBRETRO)
++	add_compile_definitions(KESTREL_LIBRETRO)
++endif()
++
+ # on msvc we can reuse the PCH from CemuCommon, on other platforms it's not straight forward to reuse the PCH so we opt out of it
+ function(cemu_use_precompiled_header target_name)
+ 	if(MSVC)
+@@ -75,7 +79,11 @@ if(ANDROID)
+ 
+ 	cemu_use_precompiled_header(CemuBin)
+ 
+-	add_subdirectory(android/app/src/main/cpp)
++	if(KESTREL_LIBRETRO)
++		add_subdirectory(libretro)
++	else()
++		add_subdirectory(android/app/src/main/cpp)
++	endif()
+ else()
+ 	add_executable(CemuBin
+ 		main.cpp
+diff --git a/src/libretro/CMakeLists.txt b/src/libretro/CMakeLists.txt
+new file mode 100644
+index 0000000..2395200
+--- /dev/null
++++ b/src/libretro/CMakeLists.txt
+@@ -0,0 +1,19 @@
++# Kestrel Lab: Cemu as a libretro core for the Android app. MPL-2.0, as Cemu.
++add_library(cemu_libretro SHARED libretro.cpp)
++cemu_use_precompiled_header(cemu_libretro)
++target_include_directories(cemu_libretro PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
++target_link_libraries(cemu_libretro PRIVATE
++	CemuCommon
++	CemuAudio
++	CemuComponents
++	CemuCafe
++	CemuBin
++	CemuGui
++	ZArchive::zarchive
++	stb
++	android
++	EGL
++	GLESv3
++	log
++)
++set_target_properties(cemu_libretro PROPERTIES PREFIX "lib" LINK_FLAGS "-Wl,--exclude-libs,ALL")
+diff --git a/src/libretro/libretro.cpp b/src/libretro/libretro.cpp
+new file mode 100644
+index 0000000..a925ad7
+--- /dev/null
++++ b/src/libretro/libretro.cpp
+@@ -0,0 +1,846 @@
++// Kestrel Lab: Cemu as a libretro core for the Android app. MPL-2.0, as Cemu.
++//
++// Cemu runs as its Android app runs it, with three changes of place:
++// - Its Vulkan renderer presents to a window of ours: an AImageReader's. Each picture it presents is a hardware buffer,
++//   which is drawn into the frontend's OpenGL ES framebuffer in retro_run, so the frontend needs no Vulkan.
++// - Its TV sound goes to the frontend's audio callback (the GamePad's is off, as in Cemu's default settings).
++// - Buttons, sticks and touch go to the emulated GamePad, the way the Android app's on-screen controls do.
++// It is offline: its account is set to no network service, and its curl is built without any network protocol.
++
++#include "libretro.h"
++
++#include "Cafe/CafeSystem.h"
++#include "Cafe/HW/Latte/Core/LatteOverlay.h"
++#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
++#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
++#include "Cafe/OS/libs/snd_core/ax.h"
++#include "Cafe/TitleList/TitleId.h"
++#include "Cafe/TitleList/TitleList.h"
++#include "Cemu/ncrypto/ncrypto.h"
++#include "audio/IAudioAPI.h"
++#include "config/ActiveSettings.h"
++#include "config/CemuConfig.h"
++#include "config/NetworkSettings.h"
++#include "gui/interface/WindowSystem.h"
++#include "input/InputManager.h"
++#include "input/emulated/VPADController.h"
++
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
++#include <GLES3/gl3.h>
++#include <GLES2/gl2ext.h>
++#include <android/hardware_buffer.h>
++#include <android/log.h>
++#include <android/native_window.h>
++#include <dlfcn.h>
++#include <unistd.h>
++
++#include <boost/algorithm/string.hpp>
++#include <fmt/ostream.h>
++
++#include <atomic>
++#include <fstream>
++#include <set>
++#include <condition_variable>
++#include <deque>
++#include <mutex>
++#include <thread>
++#include <unordered_map>
++
++void CemuCommonInit();
++
++namespace
++{
++retro_environment_t environ_cb;
++retro_video_refresh_t video_cb;
++retro_audio_sample_batch_t audio_batch_cb;
++retro_input_poll_t poll_cb;
++retro_input_state_t input_cb;
++retro_log_printf_t log_cb;
++retro_hw_render_callback hw{};
++
++void say(retro_log_level level, const char* format, ...)
++{
++	char text[1024];
++	va_list list;
++	va_start(list, format);
++	vsnprintf(text, sizeof(text), format, list);
++	va_end(list);
++	if (log_cb)
++		log_cb(level, "[Cemu] %s\n", text);
++	else
++		__android_log_print(ANDROID_LOG_INFO, "Cemu", "%s", text);
++}
++
++void message(const char* text)
++{
++	retro_message note{text, 600};
++	environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &note);
++}
++
++// ---- The window Cemu presents to: an AImageReader's, from libmediandk (opened at run time) --------------------------
++
++struct AImageReader;
++struct AImage;
++constexpr int32_t kFormatRgba8888 = 1; // AIMAGE_FORMAT_RGBA_8888
++
++struct MediaNdk
++{
++	int (*newWithUsage)(int32_t, int32_t, int32_t, uint64_t, int32_t, AImageReader**);
++	int (*getWindow)(AImageReader*, ANativeWindow**);
++	int (*acquireLatestImageAsync)(AImageReader*, AImage**, int*);
++	void (*deleteReader)(AImageReader*);
++	int (*getHardwareBuffer)(const AImage*, AHardwareBuffer**);
++	void (*deleteAsync)(AImage*, int);
++	bool load()
++	{
++		void* lib = dlopen("libmediandk.so", RTLD_NOW);
++		if (!lib)
++			return false;
++		newWithUsage = (decltype(newWithUsage))dlsym(lib, "AImageReader_newWithUsage");
++		getWindow = (decltype(getWindow))dlsym(lib, "AImageReader_getWindow");
++		acquireLatestImageAsync = (decltype(acquireLatestImageAsync))dlsym(lib, "AImageReader_acquireLatestImageAsync");
++		deleteReader = (decltype(deleteReader))dlsym(lib, "AImageReader_delete");
++		getHardwareBuffer = (decltype(getHardwareBuffer))dlsym(lib, "AImage_getHardwareBuffer");
++		deleteAsync = (decltype(deleteAsync))dlsym(lib, "AImage_deleteAsync");
++		return newWithUsage && getWindow && acquireLatestImageAsync && deleteReader && getHardwareBuffer && deleteAsync;
++	}
++} media;
++
++struct Reader
++{
++	AImageReader* reader = nullptr;
++	ANativeWindow* window = nullptr;
++	bool open(int width, int height)
++	{
++		constexpr uint64_t usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT;
++		if (media.newWithUsage(width, height, kFormatRgba8888, usage, 4, &reader) != 0 || !reader)
++			return false;
++		if (media.getWindow(reader, &window) != 0 || !window)
++			return false;
++		ANativeWindow_acquire(window);
++		return true;
++	}
++	void close()
++	{
++		if (window)
++			ANativeWindow_release(window);
++		if (reader)
++			media.deleteReader(reader);
++		window = nullptr;
++		reader = nullptr;
++	}
++};
++
++// ---- Drawing a presented picture into the frontend's framebuffer -----------------------------------------------------
++
++PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC getNativeClientBuffer;
++PFNEGLCREATEIMAGEKHRPROC createImage;
++PFNEGLDESTROYIMAGEKHRPROC destroyImage;
++PFNEGLCREATESYNCKHRPROC createSync;
++PFNEGLDESTROYSYNCKHRPROC destroySync;
++PFNEGLWAITSYNCKHRPROC waitSync;
++PFNEGLDUPNATIVEFENCEFDANDROIDPROC dupFence;
++PFNGLEGLIMAGETARGETTEXTURE2DOESPROC imageTargetTexture;
++
++struct Picture
++{
++	GLuint program = 0, texture = 0, vao = 0;
++	std::unordered_map<AHardwareBuffer*, EGLImageKHR> images; // the reader cycles through a few buffers
++	bool ready = false;
++
++	bool make()
++	{
++		getNativeClientBuffer = (PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC)eglGetProcAddress("eglGetNativeClientBufferANDROID");
++		createImage = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
++		destroyImage = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
++		createSync = (PFNEGLCREATESYNCKHRPROC)eglGetProcAddress("eglCreateSyncKHR");
++		destroySync = (PFNEGLDESTROYSYNCKHRPROC)eglGetProcAddress("eglDestroySyncKHR");
++		waitSync = (PFNEGLWAITSYNCKHRPROC)eglGetProcAddress("eglWaitSyncKHR");
++		dupFence = (PFNEGLDUPNATIVEFENCEFDANDROIDPROC)eglGetProcAddress("eglDupNativeFenceFDANDROID");
++		imageTargetTexture = (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
++		if (!getNativeClientBuffer || !createImage || !destroyImage || !imageTargetTexture)
++			return false;
++
++		const char* vertex = "#version 300 es\n"
++							 "out vec2 uv;\n"
++							 "void main() {\n"
++							 "  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
++							 "  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
++							 "  uv = vec2(p.x, 1.0 - p.y);\n" // the buffer's first row is the picture's top
++							 "}\n";
++		const char* fragment = "#version 300 es\n"
++							   "#extension GL_OES_EGL_image_external_essl3 : require\n"
++							   "precision mediump float;\n"
++							   "uniform samplerExternalOES picture;\n"
++							   "in vec2 uv;\n"
++							   "out vec4 colour;\n"
++							   "void main() { colour = vec4(texture(picture, uv).rgb, 1.0); }\n";
++		auto compile = [](GLenum kind, const char* text) {
++			GLuint shader = glCreateShader(kind);
++			glShaderSource(shader, 1, &text, nullptr);
++			glCompileShader(shader);
++			GLint ok = 0;
++			glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
++			if (!ok)
++			{
++				char log[512];
++				glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
++				say(RETRO_LOG_ERROR, "shader: %s", log);
++			}
++			return shader;
++		};
++		program = glCreateProgram();
++		GLuint v = compile(GL_VERTEX_SHADER, vertex), f = compile(GL_FRAGMENT_SHADER, fragment);
++		glAttachShader(program, v);
++		glAttachShader(program, f);
++		glLinkProgram(program);
++		glDeleteShader(v);
++		glDeleteShader(f);
++		GLint linked = 0;
++		glGetProgramiv(program, GL_LINK_STATUS, &linked);
++		if (!linked)
++			return false;
++		glGenTextures(1, &texture);
++		glGenVertexArrays(1, &vao);
++		ready = true;
++		return true;
++	}
++
++	void forget()
++	{
++		EGLDisplay display = eglGetCurrentDisplay();
++		for (auto& [buffer, image] : images)
++			destroyImage(display, image);
++		images.clear();
++	}
++
++	void destroy()
++	{
++		if (!ready)
++			return;
++		forget();
++		glDeleteTextures(1, &texture);
++		glDeleteVertexArrays(1, &vao);
++		glDeleteProgram(program);
++		ready = false;
++	}
++
++	// Draws the reader's newest picture, if there is one; false when there is nothing new.
++	bool draw(Reader& reader, int width, int height)
++	{
++		if (!ready || !reader.reader)
++			return false;
++		AImage* image = nullptr;
++		int acquired = -1;
++		if (media.acquireLatestImageAsync(reader.reader, &image, &acquired) != 0 || !image)
++			return false;
++		AHardwareBuffer* buffer = nullptr;
++		media.getHardwareBuffer(image, &buffer);
++		EGLDisplay display = eglGetCurrentDisplay();
++		if (acquired >= 0)
++		{
++			// The GPU waits for Cemu's rendering to finish; the fence's descriptor now belongs to EGL.
++			EGLint attributes[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, acquired, EGL_NONE};
++			EGLSyncKHR ready = createSync ? createSync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes) : EGL_NO_SYNC_KHR;
++			if (ready != EGL_NO_SYNC_KHR)
++			{
++				waitSync(display, ready, 0);
++				destroySync(display, ready);
++			}
++			else
++			{
++				close(acquired);
++			}
++		}
++		EGLImageKHR picture = EGL_NO_IMAGE_KHR;
++		if (auto known = images.find(buffer); known != images.end())
++			picture = known->second;
++		else if (buffer)
++		{
++			EGLint attributes[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
++			picture = createImage(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, getNativeClientBuffer(buffer), attributes);
++			if (picture != EGL_NO_IMAGE_KHR)
++				images[buffer] = picture;
++		}
++		bool drawn = false;
++		if (picture != EGL_NO_IMAGE_KHR)
++		{
++			glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)hw.get_current_framebuffer());
++			glViewport(0, 0, width, height);
++			glDisable(GL_BLEND);
++			glDisable(GL_DEPTH_TEST);
++			glDisable(GL_SCISSOR_TEST);
++			glDisable(GL_CULL_FACE);
++			glUseProgram(program);
++			glActiveTexture(GL_TEXTURE0);
++			glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
++			imageTargetTexture(GL_TEXTURE_EXTERNAL_OES, picture);
++			glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++			glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++			glUniform1i(glGetUniformLocation(program, "picture"), 0);
++			glBindVertexArray(vao);
++			glDrawArrays(GL_TRIANGLES, 0, 3);
++			glBindVertexArray(0);
++			glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
++			glUseProgram(0);
++			drawn = true;
++		}
++		// The buffer goes back to Cemu once this frame's reading of it is done.
++		int released = -1;
++		if (createSync && dupFence)
++		{
++			EGLSyncKHR done = createSync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, nullptr);
++			if (done != EGL_NO_SYNC_KHR)
++			{
++				glFlush();
++				released = dupFence(display, done);
++				destroySync(display, done);
++			}
++		}
++		if (released < 0)
++			glFinish();
++		media.deleteAsync(image, released);
++		return drawn;
++	}
++} picture;
++
++// ---- Sound -----------------------------------------------------------------------------------------------------------
++
++class Sound : public IAudioAPI
++{
++  public:
++	Sound(uint32 rate, uint32 channels, uint32 samplesPerBlock)
++		: IAudioAPI(rate, channels, samplesPerBlock, 16), m_block(samplesPerBlock * channels) {}
++	AudioAPI GetType() const override { return Cubeb; } // in name only: Cemu's list has no entry for a frontend
++
++	bool NeedAdditionalBlocks() const override
++	{
++		std::lock_guard lock(m_mutex);
++		return m_queue.size() < m_block * 6; // about 72 ms
++	}
++	bool FeedBlock(sint16* data) override
++	{
++		std::lock_guard lock(m_mutex);
++		const sint32 volume = GetVolume();
++		for (size_t i = 0; i < m_block; i++)
++			m_queue.push_back((sint16)std::clamp<sint32>(data[i] * volume / 100, -32768, 32767));
++		while (m_queue.size() > 48000 * 2) // a second at most
++			m_queue.pop_front();
++		return true;
++	}
++	bool Play() override { return true; }
++	bool Stop() override { return true; }
++
++	// Stereo frames for the frontend: what is queued, then silence.
++	void take(sint16* out, size_t frames)
++	{
++		std::lock_guard lock(m_mutex);
++		const size_t channels = GetChannels();
++		for (size_t frame = 0; frame < frames; frame++)
++		{
++			sint16 left = 0, right = 0;
++			if (m_queue.size() >= channels)
++			{
++				left = m_queue[0];
++				right = channels > 1 ? m_queue[1] : left;
++				for (size_t i = 0; i < channels; i++)
++					m_queue.pop_front();
++			}
++			out[frame * 2] = left;
++			out[frame * 2 + 1] = right;
++		}
++	}
++
++  private:
++	size_t m_block;
++	mutable std::mutex m_mutex;
++	std::deque<sint16> m_queue;
++};
++Sound* sound = nullptr; // owned by Cemu's g_tvAudio
++
++void make_sound()
++{
++	constexpr int framesPerGroup = 4; // as Cemu's own audio settings
++	std::unique_lock lock(g_audioMutex);
++	auto device = std::make_unique<Sound>(48000, 2, snd_core::AX_SAMPLES_PER_3MS_48KHZ * framesPerGroup);
++	device->SetVolume(100);
++	sound = device.get();
++	g_tvAudio = std::move(device);
++	g_padAudio.reset();
++}
++
++// ---- The game ----------------------------------------------------------------------------------------------------------
++
++fs::path system_dir, saves_dir;
++Reader screen, probe;
++int width = 1920, height = 1080;
++bool cemu_ready = false, renderer_ready = false, launched = false, ended = false;
++std::atomic<int64_t> last_run{0};
++std::atomic<bool> paused{false};
++std::thread watchdog;
++std::atomic<bool> watching{false};
++bool show_pad = false;
++
++int64_t now_ms()
++{
++	return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++
++void shut_down(const char* why)
++{
++	if (why)
++	{
++		say(RETRO_LOG_ERROR, "%s", why);
++		message(why);
++	}
++	ended = true;
++	environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
++}
++
++const char* option(const char* key)
++{
++	retro_variable variable{key, nullptr};
++	return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &variable) ? variable.value : nullptr;
++}
++
++void read_options()
++{
++	// The picture's size is fixed once Cemu's renderer has its window.
++	if (const char* size = renderer_ready ? nullptr : option("cemu_screen_size"))
++	{
++		if (!strcmp(size, "1280x720"))
++			width = 1280, height = 720;
++		else if (!strcmp(size, "2560x1440"))
++			width = 2560, height = 1440;
++		else
++			width = 1920, height = 1080;
++	}
++	if (const char* view = option("cemu_view"))
++	{
++		show_pad = !strcmp(view, "GamePad screen");
++		// Cemu's own key for showing the GamePad's screen in place of the TV's
++		WindowSystem::GetWindowInfo().set_keystate(static_cast<uint32>(WindowSystem::PlatformKeyCodes::TAB), show_pad);
++	}
++}
++
++// Cemu's folders, as its Android app makes them: user data (keys.txt, mlc01 with the system's files and the games'
++// saves), settings, cache. The saves themselves live in the frontend's saves folder.
++void make_folders()
++{
++	const fs::path base = system_dir / "Cemu";
++	std::error_code error;
++	fs::create_directories(base / "config", error);
++	fs::create_directories(base / "cache", error);
++	fs::create_directories(base / "internal", error);
++	std::set<fs::path> unwritable;
++	ActiveSettings::SetPaths(false, base / "cemu", base, base / "config", base / "cache", base, unwritable);
++	ActiveSettings::SetInternalDir(base / "internal");
++	Dl_info self{};
++	if (dladdr((void*)&make_folders, &self) && self.dli_fname)
++		ActiveSettings::SetNativeLibPath(fs::path(self.dli_fname).parent_path());
++
++	const fs::path mlc = base / "mlc01";
++	fs::create_directories(mlc / "sys", error);
++	for (const char* folder : {"usr/title/00050000", "usr/title/0005000c", "usr/title/0005000e",
++							   "usr/save/00050010/1004a000/user/common/db", "usr/save/00050010/1004a100/user/common/db",
++							   "usr/save/00050010/1004a200/user/common/db"})
++		fs::create_directories(mlc / folder, error);
++	// The games' saves: mlc01/usr/save/00050000 (games) is the frontend's <saves>/Cemu/save.
++	const fs::path saves = saves_dir / "Cemu" / "save";
++	fs::create_directories(saves, error);
++	const fs::path link = mlc / "usr/save/00050000";
++	if (!fs::is_symlink(link, error))
++	{
++		if (fs::is_directory(link, error) && !fs::is_empty(link, error))
++			say(RETRO_LOG_WARN, "%s holds saves already; they stay there", link.c_str());
++		else
++		{
++			fs::remove(link, error);
++			fs::create_directory_symlink(saves, link, error);
++		}
++	}
++
++	const fs::path language = mlc / "sys/title/0005001b/1005c000/content";
++	fs::create_directories(language, error);
++	if (!fs::exists(language / "language.txt"))
++		if (std::ofstream file{language / "language.txt"})
++			for (const char* code : {"ja", "en", "fr", "de", "it", "es", "ko", "nl", "pt", "ru", "zh"})
++				fmt::println(file, R"("{}",)", code);
++	if (!fs::exists(language / "country.txt"))
++		if (std::ofstream file{language / "country.txt"})
++			for (sint32 i = 0; i < 201; i++)
++			{
++				const char* code = NCrypto::GetCountryAsString(i);
++				if (boost::iequals(code, "NN"))
++					fmt::println(file, "NULL,");
++				else
++					fmt::println(file, R"("{}",)", code);
++			}
++	fs::create_directories(ActiveSettings::GetConfigPath("controllerProfiles"), error);
++}
++
++bool start_cemu()
++{
++	if (cemu_ready)
++		return true;
++	make_folders();
++	GetConfigHandle().SetFilename(ActiveSettings::GetConfigPath("settings.xml").generic_wstring());
++	NetworkConfig::LoadOnce();
++	ActiveSettings::Init();
++	LatteOverlay_init();
++	CemuCommonInit();
++	// Offline, whatever the settings file says: no network service for the account, no update checks.
++	auto& config = GetConfig();
++	config.account.legacy_online_enabled = false;
++	config.SetAccountSelectedService(ActiveSettings::GetPersistentId(), NetworkService::Offline);
++	config.tv_device = L"default";
++	config.pad_device.clear();
++	config.graphic_api = kVulkan;
++	cemu_ready = true;
++	return true;
++}
++
++bool start_renderer()
++{
++	if (renderer_ready)
++		return true;
++	if (!media.load())
++	{
++		shut_down("This device can't share pictures between Vulkan and OpenGL ES (no AImageReader)");
++		return false;
++	}
++	if (!probe.open(64, 64) || !screen.open(width, height))
++	{
++		shut_down("Couldn't make a picture buffer for the Wii U's screen");
++		return false;
++	}
++	auto& window = WindowSystem::GetWindowInfo();
++	window.width = window.phys_width = width;
++	window.height = window.phys_height = height;
++	window.dpi_scale = window.pad_dpi_scale = 1.0;
++	window.window_main.surface = probe.window;
++	window.canvas_main.surface = screen.window;
++	try
++	{
++		if (!InitializeGlobalVulkan())
++		{
++			shut_down("This device has no usable Vulkan driver, which Cemu needs");
++			return false;
++		}
++		g_renderer = std::make_unique<VulkanRenderer>();
++		VulkanRenderer::GetInstance()->InitializeSurface({width, height}, true);
++	}
++	catch (const std::exception& error)
++	{
++		g_renderer.reset();
++		static std::string why;
++		why = std::string("Vulkan couldn't start: ") + error.what();
++		shut_down(why.c_str());
++		return false;
++	}
++	renderer_ready = true;
++	return true;
++}
++
++bool prepare(const fs::path& path)
++{
++	TitleInfo title{path};
++	if (title.IsValid())
++	{
++		CafeTitleList::AddTitleFromPath(path);
++		TitleId base;
++		if (!CafeTitleList::FindBaseTitleId(title.GetAppTitleId(), base))
++		{
++			shut_down("This is an update or DLC: open the game itself (its base files)");
++			return false;
++		}
++		if (CafeSystem::PrepareForegroundTitle(base) != CafeSystem::PREPARE_STATUS_CODE::SUCCESS)
++		{
++			shut_down("Cemu couldn't prepare this game");
++			return false;
++		}
++		return true;
++	}
++	const CafeTitleFileType type = DetermineCafeSystemFileType(path);
++	if (type == CafeTitleFileType::RPX || type == CafeTitleFileType::ELF)
++	{
++		if (CafeSystem::PrepareForegroundTitleFromStandaloneRPX(path) != CafeSystem::PREPARE_STATUS_CODE::SUCCESS)
++		{
++			shut_down("Cemu couldn't prepare this program");
++			return false;
++		}
++		return true;
++	}
++	if (title.GetInvalidReason() == TitleInfo::InvalidReason::NO_DISC_KEY)
++		shut_down("This disc image needs its key in keys.txt (Wii U system files)");
++	else if (title.GetInvalidReason() == TitleInfo::InvalidReason::NO_TITLE_TIK)
++		shut_down("This game folder has no title.tik");
++	else
++		shut_down("This isn't a Wii U game Cemu can open");
++	return false;
++}
++
++void set_controls()
++{
++	auto& input = InputManager::instance();
++	auto pad = input.get_controller(0);
++	if (!pad || pad->type() != EmulatedController::Type::VPAD)
++		pad = input.set_controller(0, EmulatedController::Type::VPAD);
++	WindowSystem::GetWindowInfo().set_keystatesup();
++}
++
++void buttons()
++{
++	auto pad = InputManager::instance().get_controller(0);
++	if (!pad)
++		return;
++	auto down = [](unsigned id) { return input_cb(0, RETRO_DEVICE_JOYPAD, 0, id) != 0; };
++	// Labels, not places: the Wii U's A, B, X, Y are where a libretro pad's are.
++	const std::pair<unsigned, uint64> map[] = {
++		{RETRO_DEVICE_ID_JOYPAD_A, VPADController::kButtonId_A},		 {RETRO_DEVICE_ID_JOYPAD_B, VPADController::kButtonId_B},
++		{RETRO_DEVICE_ID_JOYPAD_X, VPADController::kButtonId_X},		 {RETRO_DEVICE_ID_JOYPAD_Y, VPADController::kButtonId_Y},
++		{RETRO_DEVICE_ID_JOYPAD_L, VPADController::kButtonId_L},		 {RETRO_DEVICE_ID_JOYPAD_R, VPADController::kButtonId_R},
++		{RETRO_DEVICE_ID_JOYPAD_L2, VPADController::kButtonId_ZL},		 {RETRO_DEVICE_ID_JOYPAD_R2, VPADController::kButtonId_ZR},
++		{RETRO_DEVICE_ID_JOYPAD_START, VPADController::kButtonId_Plus},	 {RETRO_DEVICE_ID_JOYPAD_SELECT, VPADController::kButtonId_Minus},
++		{RETRO_DEVICE_ID_JOYPAD_UP, VPADController::kButtonId_Up},		 {RETRO_DEVICE_ID_JOYPAD_DOWN, VPADController::kButtonId_Down},
++		{RETRO_DEVICE_ID_JOYPAD_LEFT, VPADController::kButtonId_Left},	 {RETRO_DEVICE_ID_JOYPAD_RIGHT, VPADController::kButtonId_Right},
++		{RETRO_DEVICE_ID_JOYPAD_L3, VPADController::kButtonId_StickL},	 {RETRO_DEVICE_ID_JOYPAD_R3, VPADController::kButtonId_StickR},
++	};
++	for (auto [from, to] : map)
++		pad->set_button_value(to, down(from));
++	auto stick = [&](unsigned index, uint64 left, uint64 right, uint64 up, uint64 down) {
++		const float x = input_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_X) / 32767.0f;
++		const float y = input_cb(0, RETRO_DEVICE_ANALOG, index, RETRO_DEVICE_ID_ANALOG_Y) / 32767.0f; // down is positive
++		pad->set_axis_value(left, x < 0 ? -x : 0.0f);
++		pad->set_axis_value(right, x > 0 ? x : 0.0f);
++		pad->set_axis_value(up, y < 0 ? -y : 0.0f);
++		pad->set_axis_value(down, y > 0 ? y : 0.0f);
++	};
++	stick(RETRO_DEVICE_INDEX_ANALOG_LEFT, VPADController::kButtonId_StickL_Left, VPADController::kButtonId_StickL_Right,
++		  VPADController::kButtonId_StickL_Up, VPADController::kButtonId_StickL_Down);
++	stick(RETRO_DEVICE_INDEX_ANALOG_RIGHT, VPADController::kButtonId_StickR_Left, VPADController::kButtonId_StickR_Right,
++		  VPADController::kButtonId_StickR_Up, VPADController::kButtonId_StickR_Down);
++}
++
++// The first finger on the picture is the GamePad's touch screen, wherever the picture shown is.
++void touch()
++{
++	const bool pressed = input_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED) != 0;
++	auto& mouse = InputManager::instance().m_main_mouse;
++	std::scoped_lock lock(mouse.m_mutex);
++	if (pressed)
++	{
++		const int x = input_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X); // -0x7fff..0x7fff
++		const int y = input_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
++		mouse.position = {(x + 0x7fff) * width / 0xfffe, (y + 0x7fff) * height / 0xfffe};
++	}
++	if (mouse.left_down != pressed)
++		mouse.left_down_toggle = pressed;
++	mouse.left_down = pressed;
++}
++
++void watch()
++{
++	// When the frontend stops running frames (its menu, the app in the background), the game pauses.
++	while (watching)
++	{
++		std::this_thread::sleep_for(std::chrono::milliseconds(50));
++		if (launched && !ended && !paused && now_ms() - last_run > 200)
++		{
++			paused = true;
++			CafeSystem::PauseTitle();
++		}
++	}
++}
++
++void stop_game()
++{
++	if (launched)
++	{
++		if (paused)
++			CafeSystem::ResumeTitle();
++		CafeSystem::ShutdownTitle();
++		launched = false;
++		paused = false;
++	}
++}
++
++void context_reset()
++{
++	if (!picture.make())
++		shut_down("This device's OpenGL ES can't show hardware buffers");
++}
++
++void context_destroy()
++{
++	picture.destroy();
++}
++} // namespace
++
++extern "C" {
++RETRO_API void retro_set_environment(retro_environment_t callback)
++{
++	environ_cb = callback;
++	static const retro_variable options[] = {
++		{"cemu_screen_size", "Picture size (when the app starts Cemu); 1920x1080|1280x720|2560x1440"},
++		{"cemu_view", "Screen shown; TV screen|GamePad screen"},
++		{nullptr, nullptr},
++	};
++	environ_cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void*)options);
++	retro_log_callback logging{};
++	if (environ_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging))
++		log_cb = logging.log;
++}
++RETRO_API void retro_set_video_refresh(retro_video_refresh_t callback) { video_cb = callback; }
++RETRO_API void retro_set_audio_sample(retro_audio_sample_t) {}
++RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t callback) { audio_batch_cb = callback; }
++RETRO_API void retro_set_input_poll(retro_input_poll_t callback) { poll_cb = callback; }
++RETRO_API void retro_set_input_state(retro_input_state_t callback) { input_cb = callback; }
++
++RETRO_API void retro_init(void)
++{
++	watching = true;
++	watchdog = std::thread(watch);
++}
++RETRO_API void retro_deinit(void)
++{
++	watching = false;
++	if (watchdog.joinable())
++		watchdog.join();
++}
++RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
++
++RETRO_API void retro_get_system_info(struct retro_system_info* info)
++{
++	*info = {};
++	info->library_name = "Cemu";
++	info->library_version = "7c2324ed";
++	info->valid_extensions = "wud|wux|wua|rpx|elf|xml";
++	info->need_fullpath = true;
++	info->block_extract = true;
++}
++
++RETRO_API void retro_get_system_av_info(struct retro_system_av_info* info)
++{
++	*info = {};
++	info->geometry.base_width = info->geometry.max_width = width;
++	info->geometry.base_height = info->geometry.max_height = height;
++	info->geometry.aspect_ratio = 16.0f / 9.0f;
++	info->timing.fps = 60.0;
++	info->timing.sample_rate = 48000.0;
++}
++
++RETRO_API void retro_set_controller_port_device(unsigned, unsigned) {}
++RETRO_API void retro_reset(void) {}
++
++RETRO_API bool retro_load_game(const struct retro_game_info* game)
++{
++	if (!game || !game->path)
++		return false;
++	const char* system = nullptr;
++	const char* saves = nullptr;
++	environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system);
++	environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saves);
++	if (!system)
++		return false;
++	system_dir = system;
++	saves_dir = saves ? saves : system;
++
++	retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
++	environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format);
++	hw = {};
++	hw.context_type = RETRO_HW_CONTEXT_OPENGLES3;
++	hw.context_reset = context_reset;
++	hw.context_destroy = context_destroy;
++	hw.bottom_left_origin = true;
++	hw.depth = false;
++	hw.stencil = false;
++	if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw))
++		return false;
++
++	read_options();
++	ended = false;
++	try
++	{
++		start_cemu();
++		set_controls();
++		if (!start_renderer())
++			return false;
++		make_sound();
++		// A game folder may be opened by any file in it: meta/meta.xml, or a file in code/.
++		fs::path path = game->path;
++		if (boost::iequals(path.extension().string(), ".xml") && path.parent_path().filename() == "meta")
++			path = path.parent_path().parent_path();
++		if (!prepare(path))
++			return false;
++		CafeSystem::LaunchForegroundTitle();
++		launched = true;
++		last_run = now_ms();
++	}
++	catch (const std::exception& error)
++	{
++		static std::string why;
++		why = std::string("Cemu stopped: ") + error.what();
++		shut_down(why.c_str());
++		return false;
++	}
++	return true;
++}
++
++RETRO_API bool retro_load_game_special(unsigned, const struct retro_game_info*, size_t) { return false; }
++
++RETRO_API void retro_run(void)
++{
++	last_run = now_ms();
++	if (paused)
++	{
++		paused = false;
++		CafeSystem::ResumeTitle();
++	}
++	bool updated = false;
++	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
++	{
++		read_options();
++	}
++	poll_cb();
++	buttons();
++	touch();
++
++	static sint16 samples[800 * 2];
++	if (sound)
++		sound->take(samples, 800);
++	else
++		memset(samples, 0, sizeof(samples));
++	audio_batch_cb(samples, 800);
++
++	if (picture.draw(screen, width, height))
++		video_cb(RETRO_HW_FRAME_BUFFER_VALID, width, height, 0);
++	else
++		video_cb(nullptr, width, height, 0);
++
++	if (launched && !ended && !CafeSystem::IsTitleRunning())
++		shut_down(nullptr);
++}
++
++RETRO_API size_t retro_serialize_size(void) { return 0; }
++RETRO_API bool retro_serialize(void*, size_t) { return false; }
++RETRO_API bool retro_unserialize(const void*, size_t) { return false; }
++RETRO_API void retro_cheat_reset(void) {}
++RETRO_API void retro_cheat_set(unsigned, bool, const char*) {}
++
++RETRO_API void retro_unload_game(void)
++{
++	stop_game();
++	{
++		std::unique_lock lock(g_audioMutex);
++		g_tvAudio.reset();
++		sound = nullptr;
++	}
++	// Cemu's renderer and its Vulkan stay, as its Android app keeps them: the next game uses them again.
++}
++
++RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
++RETRO_API void* retro_get_memory_data(unsigned) { return nullptr; }
++RETRO_API size_t retro_get_memory_size(unsigned) { return 0; }
++}
+diff --git a/src/main.cpp b/src/main.cpp
+index 172259d..4e561d7 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -123,7 +123,9 @@ void CemuCommonInit()
+ 	PPCTimer_init();
+ 
+ 	WindowsInitCwd();
++#ifndef KESTREL_LIBRETRO // inside an app: its own crash handling stays
+     ExceptionHandler_Init();
++#endif
+ 	// read config
+ 	GetConfigHandle().Load();
+ 	if (NetworkConfig::XMLExists())
