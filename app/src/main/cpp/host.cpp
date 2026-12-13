@@ -1499,7 +1499,8 @@ private:
             case RETRO_DEVICE_JOYPAD: {
                 const uint32_t buttons = pad.buttons.load(std::memory_order_relaxed);
                 if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return int16_t(buttons & 0xFFFF);
-                return id < 16 ? int16_t((buttons >> id) & 1) : int16_t(0);
+                // 16 to 27: the keypad of the consoles that have one (docs/online-cores.md, section 3).
+                return id < 32 ? int16_t((buttons >> id) & 1) : int16_t(0);
             }
             case RETRO_DEVICE_ANALOG:
                 return index < 2 && id < 2 ? pad.axes[index * 2 + id].load(std::memory_order_relaxed) : int16_t(0);
