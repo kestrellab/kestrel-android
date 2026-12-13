@@ -195,7 +195,12 @@ object SelfTest {
                 // blueMSX reads its machines and C-BIOS from the files that come with the app.
                 val from = if (console.id == GameSystem.Msx.id) File(com.samgoldsteinm.kestrellab.emulation.EngineFiles.folder(GameSystem.Msx)!!, "bluemsx") else system
                 Native.start("lib${console.core}_libretro.so", program, file.path, from.path, saves.path, "", content.path,
-                    arrayOf("kestrel_seed", "1") + if (console.id == GameSystem.NeoGeo.id) arrayOf("geolith_system_type", "aes") else emptyArray(), false)
+                    arrayOf("kestrel_seed", "1") + when (console.id) {
+                        GameSystem.NeoGeo.id -> arrayOf("geolith_system_type", "aes")
+                        // Two starts apart: the MSX's clock chip from a fixed day, not this device's (as the PC's test).
+                        GameSystem.Msx.id -> arrayOf("bluemsx_msxtype", "Auto", "bluemsx_rtc_source", "fixed epoch")
+                        else -> emptyArray()
+                    }, false)
             }
             check("${console.label} starts for the online test", problem == null, problem)
             if (problem != null) continue
