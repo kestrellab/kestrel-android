@@ -417,7 +417,10 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
   cp "$depsrc/openssl/LICENSE.txt" "$out/vita3k_openssl.LICENSE.txt"
 fi
 if [[ $core == hakux ]]; then
-  cp "$src/external/fex/LICENSE" "$out/hakux_fex.LICENSE.txt" # FEX (MIT), its CPU
+  # Its LICENSE is a summary: the GPL's text (COPYING) and the licences of its parts and libraries (FEX, its CPU, among
+  # them) follow it in the one file.
+  { cat "$src/LICENSE"; for f in "$src/COPYING" "$src"/licenses/*; do printf '\n\n==== %s ====\n\n' "${f#$src/}"; cat "$f"; done; } \
+    > "$out/hakux_libretro.LICENSE.txt"
 fi
 if [[ $core == bluemsx ]]; then
   # Its support files, as the iPhone and the PC ship them (the PC's cores/bluemsx-assets.sh): the media databases, C-BIOS
