@@ -222,8 +222,13 @@ The same program with the same recorded buttons, run on each platform, and the m
 **Recording** (`.kinp`, little-endian): `KINP`, version 1 (byte), players (byte), frames (int32), then for every frame
 and player the 12 bytes of docs/netplay.md.
 
-**Result** (text): a first line with the build, then a line for every 120 frames: the frame, the SHA-1 of the state or `-`,
-the SHA-1 of the main memory or `-`.
+**Running it**: the core with an empty temporary system and save folder; ports at or above the player count read nothing;
+frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is saved and loaded straight back.
+
+**Result** (text, lower-case hex): a first line `<core>@<the core's library_version>:<platform>` (`windows-x64`,
+`android-arm64`, `ios-arm64`), only for people to read. Then, after every 120 frames have run (120, 240, …),
+`<frames run> <SHA-1 of the state> <SHA-1 of RETRO_MEMORY_SYSTEM_RAM>`, with `-` for what the core hasn't got. On a failure,
+`error: …` and exit code 1. Windows: `KestrelLab.exe --netplay-test <core> <game> <recording> <result>`.
 
 - Programs and recordings are our own (`tools/make_test_roms.py`). A program that only turns the screen blue proves little:
   each needs one that uses the buttons, the sound and a lot of arithmetic, above all a multiplication and
