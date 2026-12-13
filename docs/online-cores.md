@@ -154,7 +154,7 @@ by its own session):
 | dolphin | 0003 interpreter fast paths, 0005 threaded cached interpreter | yes | yes | **no** |
 | dolphin | 0006 motion and disc changes | yes | yes | yes |
 | mame | alg-laserdisc, for American Laser Games machines only; nvram-flush counted too, to be safe | yes | yes | no core yet |
-| gearcoleco, freeintv, a5200 | keypad for both players, to be written | player 1 only | player 1 only | no |
+| gearcoleco, freeintv, a5200 | keypad for both players (Android's gearcoleco-0002, freeintv-0001, a5200-0001: joypad ids 16 to 27 on ports 0 and 1) | gearcoleco yes; the others with their programs | yes | yes |
 
 Windows' own dolphin-0010 is something else: networking, off by default. The numbers differ between the apps, so a patch set is
 defined by what is in it and never by numbers. Not counted: dolphin 0004 and 0007 to 0009, both mupen64plus-next patches
@@ -239,8 +239,10 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
   an addition of fractions together. Halfway, the state is saved and loaded.
 - Android in its CI emulator (ARM code, translated, so it shows sameness, not speed), Windows in its CI, the iPhone on an ARM
   Mac in CI.
-- `python3 tools/make_test_roms.py --netplay <folder>` writes them. So far: Atari 2600 and ColecoVision (with a stand-in BIOS of
-  ours that only starts the cartridge), and a recording of two players over 3,600 frames. Intellivision is to come.
+- `python3 tools/make_test_roms.py --netplay <folder>` writes them. So far: Atari 2600, ColecoVision (with a stand-in BIOS of
+  ours that only starts the cartridge), Intellivision (stand-in exec and GROM) and Atari 5200 (the core's built-in OS), and a
+  recording of two players over 3,600 frames that also holds keypad keys. Atari 2600 and ColecoVision give the same memory and
+  state on all three apps (netplay3, 2026-12-13).
 - The programs clear all memory and set every flag they use, because some cores start random. Those cores also keep their
   random generator in their states, so for them only the memory lines are compared (Stella and Gearcoleco: "memory"), unless
   they have the seed patch. A program reads only the bits a console really drives.
