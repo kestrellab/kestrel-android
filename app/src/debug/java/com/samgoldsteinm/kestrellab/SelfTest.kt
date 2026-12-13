@@ -178,7 +178,7 @@ object SelfTest {
         val tracks = listOf("stir2 (Track 1).bin", "stir2 (Track 2).bin").map { asset("segaCD/$it") }.map { data -> data.size.toLong() to { data.inputStream() as java.io.InputStream } }
         check("a disc of several files has the key the other apps give it", GameDescription.discKey(tracks) ==
             "disc:8f96862db5c189bde32396668534a854f544ae8c4c51a6f15578243ca6c2c8f8:209168", GameDescription.discKey(tracks))
-        val consoles = listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo)
+        val consoles = listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo, GameSystem.Msx)
             .map { Console(it.id, it.core, it.label) } + Console("segaCD", GameSystem.Genesis.core, "Sega CD")
         for (console in consoles) {
             // The console's folder: its program, stir.*, and our stand-ins for the files a player would give it.
@@ -189,7 +189,9 @@ object SelfTest {
             val program = asset(name)
             val file = File(root, name.substringAfter('/')).apply { writeBytes(program) }
             val problem = withContext(Dispatchers.IO) {
-                Native.start("lib${console.core}_libretro.so", program, file.path, system.path, saves.path, "", content.path,
+                // blueMSX reads its machines and C-BIOS from the files that come with the app.
+                val from = if (console.id == GameSystem.Msx.id) com.samgoldsteinm.kestrellab.emulation.EngineFiles.folder(GameSystem.Msx)!! else system
+                Native.start("lib${console.core}_libretro.so", program, file.path, from.path, saves.path, "", content.path,
                     arrayOf("kestrel_seed", "1") + if (console.id == GameSystem.NeoGeo.id) arrayOf("geolith_system_type", "aes") else emptyArray(), false)
             }
             check("${console.label} starts for the online test", problem == null, problem)

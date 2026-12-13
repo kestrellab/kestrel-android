@@ -691,7 +691,7 @@ MORE = {
     "selftest.tic": tic, "selftest.wasm": wasm4, "selftest.uw8": lambda: wasm(b"upd", b"", 4), "selftest.gtr": gametank,
     "selftest.nx": lambda: b"#1:MAIN PROGRAM\nCLS\nDO\nWAIT VBL\nLOOP\n", "selftest.hex": lambda: b":02000000FFCF30\n:00000001FF\n",
     "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc, "PSP/selftest.iso": psp_disc, "selftest.dol": gamecube, "Wii/selftest.dol": lambda: gamecube(True), "selftest.3dsx": n3ds,
-    "Sega CD/selftest.iso": lambda: stir_mcd(),
+    "Sega CD/selftest.iso": lambda: stir_mcd(), "MSX/selftest.rom": lambda: stir_msx(),
     # Only found, not played: the CI's emulator can't run these two consoles' emulators (an empty package, an empty archive).
     "selftest.vpk": lambda: b"PK\x05\x06" + bytes(18), "selftest.wua": lambda: bytes(4096), "PS2/selftest.iso": ps2_disc, "PS2/our-own-ps2.bin": ps2_bios,
     "Discs/selftest.cue": lambda: cue("track01.bin", "MODE1/2048"), "Discs/track01.bin": saturn_disc, "mpr-17933.bin": saturn_bios,
@@ -907,6 +907,33 @@ def stir_neo() -> bytes:
     return bytes(head) + neo_swapped(bytes(p)) + s + bytes(m) + v + c
 
 
+def stir_msx() -> bytes:
+    """An MSX cartridge for C-BIOS: reads joystick 1 through the sound chip and keyboard row 8 through the PPI, stirs them into
+    a byte kept in the RAM at $C000, and plays it as the sound chip's first tone."""
+    code = bytes.fromhex(
+        "F3" "3180F3"                      # di; ld sp,$F380
+        "2100C0" "1101C0" "01FF1F" "3600" "EDB0"   # clear $C000-$DFFF
+        "0E00" "0600"                      # ld c,0; ld b,0
+        # loop:
+        "3E0F" "D3A0" "DBA2" "E6BF" "D3A1" # register 15: joystick port 1
+        "3E0E" "D3A0" "DBA2"               # register 14: its lines
+        "A9" "4F"                          # xor c; ld c,a
+        "DBAA" "E6F0" "F608" "D3AA" "DBA9" # keyboard row 8
+        "81" "07" "07" "07" "C6" "35" "4F" # add a,c; rlca x3; add a,$35; ld c,a
+        "26C0" "68" "71" "04"              # ld h,$C0; ld l,b; ld (hl),c; inc b
+        "3E00" "D3A0" "79" "D3A1"          # tone A's pitch
+        "3E07" "D3A0" "3EBE" "D3A1"        # mixer: tone A on, port B out, port A in
+        "3E08" "D3A0" "3E0F" "D3A1"        # tone A's volume
+    )
+    loop = 0x10 + 1 + 3 + 3 + 3 + 3 + 2 + 2 + 2 + 2
+    end = 0x10 + len(code) + 2
+    code += bytes([0x18, (loop - end) & 0xFF])  # jr loop
+    rom = bytearray(0x4000)
+    rom[0:4] = b"AB\x10\x40"                    # the cartridge's mark and where it starts ($4010)
+    rom[0x10:0x10 + len(code)] = code
+    return bytes(rom)
+
+
 def stir_mcd() -> bytes:
     """Sega CD, for the online test, as a disc image (.iso): the header the emulator's own startup program reads, then two
     programs of ours. The main processor's reads both joypads and the sub processor's last answer, passes each mix to the
@@ -965,6 +992,7 @@ NETPLAY = {"atari2600/stir.a26": stir_a26, "colecoVision/stir.col": stir_coleco,
            "atari5200/stir.a52": stir_a52, "intellivision/stir.int": stir_intv, "intellivision/exec.bin": intv_exec,
            "intellivision/grom.bin": lambda: bytes(2048), "neoGeo/stir.neo": stir_neo, "neoGeo/aes.zip": neo_bios_zip,
            "segaCD/stir.iso": stir_mcd,
+           "msx/stir.rom": stir_msx,
            # The same program as a disc of several files, for the disc key (docs/online-cores.md): a sheet, the data track
            # and a second of an audio track.
            "segaCD/stir2.cue": lambda: b'FILE "stir2 (Track 1).bin" BINARY\r\n  TRACK 01 MODE1/2048\r\n    INDEX 01 00:00:00\r\n'
