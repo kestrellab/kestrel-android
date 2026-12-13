@@ -9,6 +9,7 @@
     <AssemblyName>player</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$(Windows)/src/Kestrel/Netplay/*.cs" />
+    <!-- NetplayTest.cs runs the Windows app's emulator: not for here. -->
+    <Compile Include="$(Windows)/src/Kestrel/Netplay/*.cs" Exclude="$(Windows)/src/Kestrel/Netplay/NetplayTest.cs" />
   </ItemGroup>
 </Project>
