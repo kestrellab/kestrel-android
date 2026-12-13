@@ -237,7 +237,8 @@ offering a match that stutters for everybody.
 
 **A disc of several files**: `contentKey` is `disc:<SHA-256>:<total size>`, over the `ends:` or `crc:` key of each track's
 file, in the order of the .cue or .gdi, one per line. File names don't count. Exactly: the lower-case hex SHA-256 of the UTF-8 text made of each
-track's key followed by a line feed (`\n`, also after the last), with the sizes added up. A .chd has its own key, so it matches only an
+track's key followed by a line feed (`\n`, also after the last), with the sizes added up. A file named twice counts once. In a .gdi the name is the
+fifth field, bare or in double quotes. A .chd has its own key, so it matches only an
 equal .chd; matching it with a .cue would mean reading the whole disc.
 
 ## First, before any of it is coded

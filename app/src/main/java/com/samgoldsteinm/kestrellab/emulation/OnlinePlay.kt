@@ -149,7 +149,7 @@ object OnlinePlay {
     private fun discKey(game: Game): Pair<String, Long>? {
         val sheet = Uri.parse(game.uri)
         val text = KestrelApp.context.contentResolver.openInputStream(sheet)?.use { String(it.readNBytes(65536), Charsets.UTF_8) } ?: return null
-        val files = Regex("""FILE\s+(?:"([^"]+)"|(\S+))""", RegexOption.IGNORE_CASE).findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.toList()
+        val files = Regex("""FILE\s+(?:"([^"]+)"|(\S+))""", RegexOption.IGNORE_CASE).findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.distinct().toList()
         if (files.isEmpty()) return null
         var total = 0L
         val keys = StringBuilder()
