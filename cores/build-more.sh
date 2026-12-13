@@ -417,7 +417,9 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
   licence ih264d "$src/dependencies/ih264d/NOTICE"
   licence zarchive "$src/dependencies/ZArchive/LICENSE"
   licence imgui "$src/dependencies/imgui/LICENSE.txt"
-  licence vulkan_headers "$src/dependencies/Vulkan-Headers/LICENSE.md" "$src/dependencies/Vulkan-Headers/LICENSE.txt"
+  # Vulkan-Headers: its statement, then the two licences it names (its LICENSES folder).
+  cat "$src/dependencies/Vulkan-Headers/LICENSE.md" "$src/dependencies/Vulkan-Headers/LICENSES/Apache-2.0.txt" \
+    "$src/dependencies/Vulkan-Headers/LICENSES/MIT.txt" > "$out/cemu_vulkan_headers.LICENSE.txt"
   licence libadrenotools "$src/dependencies/libadrenotools/LICENSE"
   licence xbyak_aarch64 "$src/dependencies/xbyak_aarch64/LICENSE"
   # stb_image keeps its licence at the end of the header itself.
