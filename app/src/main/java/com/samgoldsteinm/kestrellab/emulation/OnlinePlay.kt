@@ -84,7 +84,9 @@ object OnlinePlay {
             }
         }
         override fun state() = Native.state()
-        override fun load(state: ByteArray) = Native.takeState(state)
+        // ClownMDEmu writes its structures as they lie in memory, laid out differently on each kind of device: a state of
+        // another size is from one of those, and is refused rather than read wrongly. Other emulators' sizes may vary.
+        override fun load(state: ByteArray) = (!Native.coreName().startsWith("ClownMDEmu") || state.size == Native.state()?.size) && Native.takeState(state)
         override fun runQuietly() = Native.runQuietly()
         override fun pad(): NetPad = Pads.first.let { NetPad(it[0], it[1].toShort(), it[2].toShort(), it[3].toShort(), it[4].toShort()) }
     }
