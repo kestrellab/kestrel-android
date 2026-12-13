@@ -61,6 +61,21 @@ none it answers `no` with `"code": "bios"`.
 
 A BIOS is never sent, offered or linked to. Only its fingerprint is.
 
+How Android does it (2026-12-13), for the others to match: `"bios": [{"name": "aes.zip", "sha256": "…"}]` in the game,
+left out when empty; the whole file is hashed, a zip too. Which names, from the options the joiner will run with (the
+host's):
+
+| Console | Names, in the order the core tries them | Only when |
+|---|---|---|
+| `colecoVision` | `colecovision.rom`, `coleco.rom` | |
+| `intellivision` | `exec.bin`; `grom.bin` (two files) | |
+| `neoGeo` | `aes.zip`, or `neogeo.zip` | `geolith_system_type` is `aes`, or not |
+| `atari5200` | `5200.rom` | `a5200_bios` is `official` |
+| `masterSystem`, `gameGear` | `bios.sms`, `bios.gg` | `gearsystem_bios_sms` / `_gg` is `Enabled` |
+
+A joiner whose file under the first name present differs, or who has none, answers `no` with `"code": "bios"` and is told
+which file. It doesn't look for the same file under another name yet: a player's files are never renamed.
+
 ## 3. Buttons
 
 The 12 bytes a player stay. Today bits 0 to 15 of the buttons are used and the rest are cut off before sending. The rest
@@ -221,7 +236,8 @@ Dolphin's 0003 and 0005 change its interpreter, so every app has both in the sha
 offering a match that stutters for everybody.
 
 **A disc of several files**: `contentKey` is `disc:<SHA-256>:<total size>`, over the `ends:` or `crc:` key of each track's
-file, in the order of the .cue or .gdi, one per line. File names don't count. A .chd has its own key, so it matches only an
+file, in the order of the .cue or .gdi, one per line. File names don't count. Exactly: the lower-case hex SHA-256 of the UTF-8 text made of each
+track's key followed by a line feed (`\n`, also after the last), with the sizes added up. A .chd has its own key, so it matches only an
 equal .chd; matching it with a .cue would mean reading the whole disc.
 
 ## First, before any of it is coded
