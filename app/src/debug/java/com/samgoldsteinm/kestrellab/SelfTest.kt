@@ -191,6 +191,10 @@ object SelfTest {
             say("NET ${console.id} $core:android-arm64")
             fun sha(data: ByteArray) = if (data.isEmpty()) "-" else java.security.MessageDigest.getInstance("SHA-1").digest(data).joinToString("") { "%02x".format(it) }
             for (i in 0 until found.size / 2) say("NET ${console.id} ${(i + 1) * 120} ${sha(found[i * 2])} ${sha(found[i * 2 + 1])}")
+            // The first check's state and memory as files, for comparing byte by byte with another app's (tools/selftest.sh takes them).
+            KestrelApp.context.getExternalFilesDir("netdump")?.let { dump ->
+                if (found.size >= 2) { File(dump, "${console.id}-00120.state").writeBytes(found[0]); File(dump, "${console.id}-00120.ram").writeBytes(found[1]) }
+            }
         }
     }
 
