@@ -1,3 +1,4 @@
+- Sega CD, with no system file needed: discs as .cue and .bin, .iso or .chd, read where they are.
 - PlayStation Vita (first try, not yet tested on a device): .vpk games, installed the first time they start. Your own firmware and font package (.PUP files) can be added in Settings, under System files.
 - Online play for Atari 2600, ColecoVision, Intellivision and Atari 5200, with friends whose Kestrel Lab has the same emulator version. The number pads are on screen.
 - PlayStation 2, with the BIOS from your own console (Settings, under System files). It needs a strong device. Each game's page has its resolution, and widescreen and sharper picture for games with a patch for them.

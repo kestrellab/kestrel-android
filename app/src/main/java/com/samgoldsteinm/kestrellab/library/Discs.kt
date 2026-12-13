@@ -13,7 +13,7 @@ object Discs {
     val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol", "zso") + cards
 
     /** The consoles whose games are read where they are, and that this version plays. */
-    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita)
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita, GameSystem.SegaCd)
 
     sealed interface Kind
     class Plays(val system: GameSystem) : Kind
@@ -107,7 +107,8 @@ object Discs {
         val plain = folder.lowercase().filter { it.isLetterOrDigit() }
         return when {
             "playstation2" in plain || "ps2" in plain -> Plays(GameSystem.Ps2)
-            listOf("segacd", "megacd", "wiiu", "3do", "pcengine", "turbografx").any { it in plain } -> Later
+            "segacd" in plain || "megacd" in plain -> Plays(GameSystem.SegaCd)
+            listOf("wiiu", "3do", "pcengine", "turbografx").any { it in plain } -> Later
             "gamecube" in plain -> Plays(GameSystem.GameCube)
             "wii" in plain -> Plays(GameSystem.Wii)
             "psp" in plain || "portable" in plain -> Plays(GameSystem.Psp)
@@ -156,7 +157,7 @@ object Discs {
             val text = head.text(start, 0x10)
             if (text.startsWith("SEGA SEGASATURN")) return Plays(GameSystem.Saturn)
             if (text.startsWith("SEGA SEGAKATANA")) return Plays(GameSystem.Dreamcast)
-            if (text.startsWith("SEGADISCSYSTEM")) return Later
+            if (text.startsWith("SEGADISCSYSTEM")) return Plays(GameSystem.SegaCd)
         }
         nintendo(head)?.let { return it }
         // Sectors as plain data, or whole: the data then starts 24 (or, on a computer's disc, 16) bytes in.

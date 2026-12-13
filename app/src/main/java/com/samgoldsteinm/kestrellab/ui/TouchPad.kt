@@ -130,7 +130,7 @@ private fun faces(system: GameSystem, wii: WiiController? = null): Faces = when 
         extra = listOf(Pad.L to "◀", Pad.X to "▲", Pad.A to "▼", Pad.R to "▶"), stick = Stick.First)
     GameSystem.Dreamcast -> Faces(diamond, select = null, left = Pad.L2 to "L", right = Pad.R2 to "R", stick = Stick.First)
     GameSystem.GameBoyAdvance -> Faces(twoKeys, left = shoulderL, right = shoulderR)
-    GameSystem.Genesis -> Faces(listOf(Pad.Y to "A", Pad.B to "B", Pad.A to "C", Pad.L to "X", Pad.X to "Y", Pad.R to "Z"), select = "MODE")
+    GameSystem.Genesis, GameSystem.SegaCd -> Faces(listOf(Pad.Y to "A", Pad.B to "B", Pad.A to "C", Pad.L to "X", Pad.X to "Y", Pad.R to "Z"), select = "MODE")
     GameSystem.Sg1000 -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null, start = "PAUSE")
     GameSystem.MasterSystem -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = "RESET", start = "PAUSE")
     GameSystem.GameGear -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null)

@@ -691,7 +691,7 @@ MORE = {
     "selftest.tic": tic, "selftest.wasm": wasm4, "selftest.uw8": lambda: wasm(b"upd", b"", 4), "selftest.gtr": gametank,
     "selftest.nx": lambda: b"#1:MAIN PROGRAM\nCLS\nDO\nWAIT VBL\nLOOP\n", "selftest.hex": lambda: b":02000000FFCF30\n:00000001FF\n",
     "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc, "PSP/selftest.iso": psp_disc, "selftest.dol": gamecube, "Wii/selftest.dol": lambda: gamecube(True), "selftest.3dsx": n3ds,
-    "PS2/selftest.iso": ps2_disc, "PS2/our-own-ps2.bin": ps2_bios,
+    "Sega CD/selftest.iso": lambda: stir_mcd(), "PS2/selftest.iso": ps2_disc, "PS2/our-own-ps2.bin": ps2_bios,
     "Discs/selftest.cue": lambda: cue("track01.bin", "MODE1/2048"), "Discs/track01.bin": saturn_disc, "mpr-17933.bin": saturn_bios,
     "GD/selftest.gdi": lambda: b"3\n1 0 4 2048 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.bin 0\n",
     "GD/track01.bin": lambda: bytes(2048 * 300), "GD/track02.raw": lambda: bytes(2352 * 300), "GD/track03.bin": dreamcast_disc,

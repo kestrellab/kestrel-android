@@ -8,7 +8,7 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
   Mesen (NES), by Sour: https://github.com/libretro/Mesen, GPL-3.0
   Mesen-S (Super NES), by Sour: https://github.com/libretro/Mesen-S, GPL-3.0
   mGBA (Game Boy, Game Boy Color, Game Boy Advance), by Vicki Pfau: https://github.com/mgba-emu/mgba, MPL-2.0
-  ClownMDEmu (Genesis), by Clownacy: https://github.com/Clownacy/clownmdemu-libretro, AGPL-3.0
+  ClownMDEmu (Genesis, Sega CD), by Clownacy: https://github.com/Clownacy/clownmdemu-libretro, AGPL-3.0
   Stella (Atari 2600): https://github.com/stella-emu/stella, GPL-2.0-or-later
   a5200 (Atari 5200, from Atari800 with Altirra's 5200 OS): https://github.com/libretro/a5200, GPL-2.0-or-later
   ProSystem (Atari 7800): https://github.com/libretro/prosystem-libretro, GPL-2.0-or-later

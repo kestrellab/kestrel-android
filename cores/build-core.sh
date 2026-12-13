@@ -54,6 +54,13 @@ cmake_args=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$api -DANDROID_STL=c++_static
   -DCMAKE_SHARED_LINKER_FLAGS="$link" -DCMAKE_MODULE_LINKER_FLAGS="$link")
 work="$root/build/cmake-$core"
+if [[ $core == clownmdemu ]]; then
+  # Sega CD discs are read where the player keeps them, through cores/files.c, as the other disc emulators' are.
+  "$cc" -O2 -fPIC -c "$root/cores/files.c" -o "$root/build/files.o"
+  files="$root/build/files.o"
+  for call in fopen fopen64 open open64 __open_2 stat stat64 lstat access; do files="$files -Wl,--wrap=$call"; done
+  cmake_args+=(-DCMAKE_SHARED_LINKER_FLAGS="$link $files" -DCMAKE_MODULE_LINKER_FLAGS="$link $files")
+fi
 case "$core" in
   mgba)
     cmake -S "$src" -B "$work" "${cmake_args[@]}" \

@@ -95,6 +95,7 @@ object ScreenScraper {
     /** ScreenScraper's number for a console; null when it has no list for it. */
     fun console(system: GameSystem, extension: String): Int? = when (system) {
         GameSystem.Genesis -> 1
+        GameSystem.SegaCd -> 20
         GameSystem.MasterSystem -> 2
         GameSystem.Nes -> 3
         GameSystem.Snes -> 4

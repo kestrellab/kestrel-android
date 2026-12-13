@@ -24,7 +24,7 @@ enum class ScreenEffect(val label: String, val detail: String) {
     companion object {
         val handhelds = setOf(GameBoy, Lynx, GameGear, GameBoyColor, NeoGeoPocket, WonderSwan, GameBoyAdvance, Ds, PokemonMini, GameAndWatch,
             Supervision, MegaDuck, Arduboy, Vmu, Psp)
-        val televisions = setOf(Atari2600, Nes, Sg1000, MasterSystem, Snes, PcEngine, SuperGrafx, Genesis, Jaguar, NeoGeo, Intellivision, ColecoVision,
+        val televisions = setOf(Atari2600, Nes, Sg1000, MasterSystem, Snes, PcEngine, SuperGrafx, Genesis, SegaCd, Jaguar, NeoGeo, Intellivision, ColecoVision,
             Atari5200, Atari7800, ChannelF, Odyssey2, SuperCassetteVision, Uzebox, CreatiVision, MyVision, Ps1, N64, Saturn)
 
         fun supports(system: GameSystem) = system in handhelds || system in televisions

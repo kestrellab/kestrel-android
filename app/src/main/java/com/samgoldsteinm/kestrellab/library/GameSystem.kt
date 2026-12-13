@@ -56,6 +56,8 @@ enum class GameSystem(
     Snes("snes", "Super NES", "SNES", "mesens", setOf("sfc", "smc", "swc", "fig"), 1.4f, arc(1f), "Nintendo_-_Super_Nintendo_Entertainment_System", 1990),
     GameGear("gameGear", "Game Gear", "GG", "gearsystem", setOf("gg"), 0.71f, arc(3.5f), "Sega_-_Game_Gear", 1990),
     NeoGeo("neoGeo", "Neo Geo", "NEO GEO", "geolith", setOf("neo"), 0.71f, arc(18f), "SNK_-_Neo_Geo", 1990, mapOf("geolith_aspect" to "4:3")),
+    // Its discs, played by the Genesis's emulator with a startup program of its own: no system file is needed.
+    SegaCd("segaCD", "Sega CD", "SCD", "clownmdemu", emptySet(), 1f, arc(2.5f), "Sega_-_Mega-CD_-_Sega_CD", 1991),
     Supervision("supervision", "Supervision", "SV", "potator", setOf("sv"), 0.78f, arc(3.583f), "Watara_-_Supervision", 1992),
     Jaguar("jaguar", "Jaguar", "JAG", "virtualjaguar", setOf("j64", "jag", "abs", "cof"), 0.71f, arc(3.375f), "Atari_-_Jaguar", 1993),
     MegaDuck("megaDuck", "Mega Duck", "DUCK", "sameduck", setOf("duck"), 0.78f, arc(3.665f), "", 1993),
