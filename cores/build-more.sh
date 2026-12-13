@@ -93,7 +93,7 @@ case "${1:-}" in
               license=LICENSE.txt; target=cemu_libretro; ndk=29.0.14206865
               args=(-DKESTREL_LIBRETRO=ON -DENABLE_VCPKG=OFF -DENABLE_SDL=OFF -DENABLE_HIDAPI=OFF -DENABLE_WXWIDGETS=OFF
                     -DENABLE_OPENGL=OFF -DENABLE_BLUEZ=OFF -DENABLE_DISCORD_RPC=OFF -DENABLE_LIBUSB=OFF -DENABLE_WAYLAND=OFF
-                    -DENABLE_CUBEB=OFF -DENABLE_FERAL_GAMEMODE=OFF -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+                    -DENABLE_CUBEB=OFF -DENABLE_FERAL_GAMEMODE=OFF
                     -DCMAKE_PREFIX_PATH="$root/build/deps-cemu" -DCMAKE_FIND_ROOT_PATH="$root/build/deps-cemu"
                     -DOPENSSL_ROOT_DIR="$root/build/deps-cemu" -DOPENSSL_USE_STATIC_LIBS=TRUE -DBoost_USE_STATIC_LIBS=ON) ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
@@ -323,6 +323,18 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
 ' "$out/ppsspp_assets.zip" compat.ini flash0 ppge_atlas.meta ppge_atlas.zim font_atlas.meta font_atlas.zim \
     asciifont_atlas.meta asciifont_atlas.zim langregion.ini lang/en_US.ini adhoc-servers.json infra-dns.json)
   cat "$src/ext/ffmpeg/COPYING.LGPLv2.1" > "$out/ppsspp_ffmpeg.LICENSE.txt"
+fi
+if [[ $core == cemu ]]; then
+  # What it reads while running, all from its source: the host puts this in <system folder>/Cemu. Its game profiles and
+  # its shared fonts (Noto Sans, SIL Open Font License, renamed as the console's). Not its translations.
+  (cd "$src/bin" && python3 -c 'import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
+    for top in sys.argv[2:]:
+        files = sorted(os.path.join(d, f) for d, _, fs in os.walk(top) for f in fs)
+        assert files, top + " is missing"
+        for name in files: out.writestr(zipfile.ZipInfo(name), open(name, "rb").read(), zipfile.ZIP_DEFLATED)
+' "$out/cemu_assets.zip" gameProfiles resources/sharedFonts)
+  echo "Made cemu_assets.zip"
 fi
 if [[ $core == dolphin ]]; then
   # The same files the iPhone app carries, all from its source: the host puts this in <system folder>/dolphin-emu.
