@@ -144,7 +144,9 @@ When a player joins or leaves, or a game drifts:
    same state itself**: cores keep a little outside their states.
 2. It sends begin and the chunks to everyone.
 3. A joiner loads the state and answers ready. **The first time, it loads the state, runs one frame without picture or
-   sound, and loads the state again**, so that what the core keeps outside its state comes from the host's game.
+   sound, and loads the state again**, so that what the core keeps outside its state comes from the host's game. (Windows measured that this alone leaves 27 bytes
+   of PlayStation timing different at the first check, once a match: the host could load the same way. To decide with the
+   others.)
 4. When all are ready, the host sends go. Everyone starts from frame 0, with the first `delay` frames empty.
 
 Input delay: half the worst round trip in frames, rounded up, plus 2; from 2 to 8. A round trip not yet measured counts as
