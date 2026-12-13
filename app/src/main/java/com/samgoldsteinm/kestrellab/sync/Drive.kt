@@ -61,6 +61,8 @@ object Drive : Source {
         val queue: Set<String> = emptySet(),
         /** Saves that were put here once. One the player deletes doesn't come back by itself. */
         val saves: Set<String> = emptySet(),
+        /** BIOS and firmware the player took back from the queue: the rest come by themselves. */
+        val declined: Set<String> = emptySet(),
     )
 
     private class Device(val name: String, val catalog: Catalog, val held: Catalog?)
@@ -112,14 +114,14 @@ object Drive : Source {
     // ---- For the player -------------------------------------------------------------------------------------------
 
     fun connect(name: String) {
-        remember { Memory(account = name, saves = it.saves) }
+        remember { Memory(account = name, saves = it.saves, declined = it.declined) }
         Google.forget()
         run()
     }
 
     fun disconnect() {
         job?.cancel()
-        remember { Memory(saves = it.saves) }
+        remember { Memory(saves = it.saves, declined = it.declined) }
         Google.forget()
         devices = emptyList()
         files = emptyMap()
@@ -145,13 +147,13 @@ object Drive : Source {
 
     override fun receive(chosen: List<Offer>) {
         val keys = chosen.filter { !it.here }.map { it.key }.toSet()
-        remember { it.copy(queue = it.queue + keys) }
+        remember { it.copy(queue = it.queue + keys, declined = it.declined - keys) }
         picked = picked - keys
         // One under way takes these in turn.
         if (fetching == null) run()
     }
 
-    override fun unwant(key: String) = remember { it.copy(queue = it.queue - key) }
+    override fun unwant(key: String) = remember { it.copy(queue = it.queue - key, declined = if (key.startsWith(Share.FILE)) it.declined + key else it.declined) }
 
     /** Back on the screen: what was chosen goes on coming. */
     fun foreground() { if (account != null && memory.queue.isNotEmpty() && question == null && job?.isActive != true) run() }
@@ -266,6 +268,10 @@ object Drive : Source {
         val open = choices.filter { !it.here }.map { it.key }.toSet()
         picked = picked intersect open
         if (memory.queue.any { it !in open }) remember { it.copy(queue = it.queue intersect open) }
+        // BIOS, system files and firmware come with every sync, as they do between the other devices: only what isn't
+        // here yet, and nothing is replaced. One the player took back stays back until they pick it again.
+        val firmware = choices.filter { it.game == null && !it.here && it.ready && it.key !in memory.declined && it.key !in memory.queue }.map { it.key }
+        if (firmware.isNotEmpty()) remember { it.copy(queue = it.queue + firmware) }
     }
 
     /** A game without a save here gets the newest one there is. One that has a save keeps it. */

@@ -66,7 +66,8 @@ fun DriveScreen() {
         }
         Card("On your iPhone") {
             Txt("In Kestrel Lab, open Settings › Data › Cloud Sync and connect Google Drive. Its games show up here when its sync is done; a newer Kestrel Lab on the iPhone lists them as they arrive. " +
-                "It has to be the sync folder you can see in Google Drive: an iPhone that was connected before there was one has to switch to it first.", 14f, weight = 500,
+                "It has to be the sync folder you can see in Google Drive: an iPhone that was connected before there was one has to switch to it first. " +
+                "Your BIOS, system files and firmware come here by themselves with each sync; the iPhone sends them while \"BIOS and system files\" is on in its Cloud Sync.", 14f, weight = 500,
                 modifier = Modifier.padding(vertical = 8.dp))
         }
     }

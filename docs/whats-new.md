@@ -1,3 +1,4 @@
+- Google Drive: your BIOS, system files and firmware now come by themselves with every sync, without picking them. Only what this device doesn't have yet; nothing is replaced. One you take back from the list stays back until you pick it again.
 - This phone as a controller: Settings, under Controls, finds Kestrel Lab on a PC, an iPhone or another Android on the same Wi-Fi. Type the code it shows, and this phone shows that console's touch buttons and plays as the next player, with rumble.
 - Phones as controllers: remove one connected phone from Settings.
 - Xbox: original Xbox games (.iso and .xiso), with hakuX. No BIOS or hard disk file needed. One Xbox game each time the app runs: Kestrel Lab offers to restart for the next. No save states yet. Needs a strong device.
