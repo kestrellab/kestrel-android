@@ -277,7 +277,8 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
   (LP64) but 4 on Windows (LLP64): the PC's state is 680 bytes smaller and can't be shared. The iPhone matches Android
   by memory on every line and by state from frame 600 on: from a cold start, two fields of the CD drive (state offsets
   0xe20d0 and 0x101f98) reach the same values a little later on one than the other. A room starts every device from
-  the host's state, so that start doesn't reach online play.
+  the host's state, so that start doesn't reach online play. The PC's clownmdemu-0002 gives its `long` fields LP64's size
+  (PC build 456): its Sega CD state then equals Android's on every line, and the disc key of `stir2.cue` matches too.
 - The programs clear all memory and set every flag they use, because some cores start random. Those cores also keep their
   random generator in their states, so for them only the memory lines are compared (Stella and Gearcoleco: "memory"), unless
   they have the seed patch. A program reads only the bits a console really drives.
