@@ -817,9 +817,91 @@ def stir_intv() -> bytes:
     return padded(cp1610(words), 16384)
 
 
+def neo_bios() -> bytes:
+    """A stand-in for the Neo Geo's startup program (the AES's, which needs no other file), written here: 68000 code at
+    $C00000 that only starts the cartridge's program at $200, with interrupts off."""
+    import struct
+    bios = bytearray(0x20000)
+    struct.pack_into(">II", bios, 0, 0x0010F300, 0x00C00100)  # stack, entry
+    bios[0x100:0x106] = bytes.fromhex("4EF900000200")      # jmp $200.l
+    return bytes(bios)
+
+
+def neo_bios_zip() -> bytes:
+    """aes.zip as the emulator opens it: the startup program under the names of the American and Japanese ones, and the
+    zoom table (000-lo.lo), which this program never uses."""
+    import io
+    import zipfile
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in ("neo-epo.bin", "neo-po.bin"):
+            info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+            z.writestr(info, neo_bios(), zipfile.ZIP_DEFLATED)
+        z.writestr(zipfile.ZipInfo("000-lo.lo", (2026, 1, 1, 0, 0, 0)), bytes(0x10000), zipfile.ZIP_DEFLATED)
+    return out.getvalue()
+
+
+def stir_neo() -> bytes:
+    """Neo Geo, for the online test, as a .neo file: the 68000 reads both joysticks, Start and Select and the sound
+    processor's answer again and again, sends each mix to the sound processor, and stirs it into 256 bytes of memory with
+    a multiplication and a rotation. The Z80 answers each code and sets the first sound channel's pitch with it. Interrupts
+    stay off; the watchdog is fed every time round."""
+    import struct
+    p = bytearray(0x20000)
+    code = bytes.fromhex(
+        "46FC2700"          # move.w #$2700,sr
+        "41F900100000"      # lea $100000,a0
+        "3E3C3FFF"          # move.w #$3FFF,d7
+        "4298"              # clr: clr.l (a0)+
+        "51CFFFFC"          # dbra d7,clr (all 64 KB of memory)
+        "7000720074007600780 07A007C00".replace(" ", "") +  # moveq #0,d0 to d6
+        "43F900100100"      # lea $100100,a1
+        # loop:
+        "13C000300001"      # move.b d0,$300001 (the watchdog)
+        "123900300000"      # move.b $300000,d1 (player 1)
+        "143900340000"      # move.b $340000,d2 (player 2)
+        "B501"              # eor.b d2,d1
+        "143900380000"      # move.b $380000,d2 (Start and Select)
+        "B501"              # eor.b d2,d1
+        "143900320000"      # move.b $320000,d2 (the Z80's answer)
+        "B501"              # eor.b d2,d1
+        "13C100320000"      # move.b d1,$320000 (to the Z80)
+        "024100FF"          # andi.w #$FF,d1
+        "C8FC4E6D"          # mulu.w #$4E6D,d4
+        "D841"              # add.w d1,d4
+        "DA84"              # add.l d4,d5
+        "E69D"              # ror.l #3,d5
+        "3006"              # move.w d6,d0
+        "024000FF"          # andi.w #$FF,d0
+        "13850000"          # move.b d5,0(a1,d0.w)
+        "5246"              # addq.w #1,d6
+    )
+    loop = 0x200 + code.index(bytes.fromhex("13C000300001"))
+    code += bytes.fromhex("6000") + struct.pack(">h", loop - (0x200 + len(code) + 2))  # bra.w loop
+    p[0x200:0x200 + len(code)] = code
+    m = bytearray(0x10000)
+    z80 = bytes([0xF3, 0x31, 0xFF, 0xFF,               # DI ; LD SP,$FFFF
+                 0x3E, 0x07, 0xD3, 0x04, 0x3E, 0x3E, 0xD3, 0x05,  # mixer: tone A only
+                 0x3E, 0x08, 0xD3, 0x04, 0x3E, 0x0F, 0xD3, 0x05,  # channel A loudest
+                 0xDB, 0x00,                           # loop: IN A,($00) (the 68000's code)
+                 0xD3, 0x0C,                           # OUT ($0C),A (the answer)
+                 0x47, 0x3E, 0x00, 0xD3, 0x04,         # LD B,A ; LD A,0 ; OUT ($04),A
+                 0x78, 0xD3, 0x05,                     # LD A,B ; OUT ($05),A (channel A's pitch)
+                 0x18, 0xF2])                          # JR loop
+    m[:len(z80)] = z80
+    m[0x66:0x68] = bytes([0xED, 0x45])                 # the code's NMI: RETN
+    s, v, c = bytes(0x20000), bytes(0x10000), bytes(0x100000)
+    head = bytearray(4096)
+    head[:4] = b"NEO\x01"
+    struct.pack_into("<6I4I", head, 4, len(p), len(s), len(m), len(v), 0, len(c), 2026, 0, 0, 0x999)
+    head[44:44 + 21] = b"KESTREL LAB STIR TEST"
+    return bytes(head) + bytes(p) + s + bytes(m) + v + c
+
+
 NETPLAY = {"atari2600/stir.a26": stir_a26, "colecoVision/stir.col": stir_coleco, "colecoVision/colecovision.rom": coleco_bios,
            "atari5200/stir.a52": stir_a52, "intellivision/stir.int": stir_intv, "intellivision/exec.bin": intv_exec,
-           "intellivision/grom.bin": lambda: bytes(2048), "recording.kinp": kinp}
+           "intellivision/grom.bin": lambda: bytes(2048), "neoGeo/stir.neo": stir_neo, "neoGeo/aes.zip": neo_bios_zip,
+           "recording.kinp": kinp}
 
 
 if __name__ == "__main__" and sys.argv[1] == "--netplay":

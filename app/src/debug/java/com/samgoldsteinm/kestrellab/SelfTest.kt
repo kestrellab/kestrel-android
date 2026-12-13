@@ -171,7 +171,7 @@ object SelfTest {
         val system = File(root, "system").apply { mkdirs() }
         val saves = File(root, "saves").apply { mkdirs() }
         val content = File(root, "content").apply { mkdirs() }
-        for (console in listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision)) {
+        for (console in listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo)) {
             // The console's folder: its program, stir.*, and our stand-ins for the files a player would give it.
             val files = assets.list("netplay/${console.id}").orEmpty()
             system.listFiles()?.forEach { it.delete() }
@@ -180,7 +180,8 @@ object SelfTest {
             val program = asset(name)
             val file = File(root, name.substringAfter('/')).apply { writeBytes(program) }
             val problem = withContext(Dispatchers.IO) {
-                Native.start("lib${console.core}_libretro.so", program, file.path, system.path, saves.path, "", content.path, arrayOf("kestrel_seed", "1"), false)
+                Native.start("lib${console.core}_libretro.so", program, file.path, system.path, saves.path, "", content.path,
+                    arrayOf("kestrel_seed", "1") + if (console == GameSystem.NeoGeo) arrayOf("geolith_system_type", "aes") else emptyArray(), false)
             }
             check("${console.label} starts for the online test", problem == null, problem)
             if (problem != null) continue
