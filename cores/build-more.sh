@@ -97,6 +97,13 @@ case "${1:-}" in
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1
+if [[ $core == vita3k ]]; then
+  # Vita3K needs a newer C++ library (std::atomic_ref) than the other cores' NDK has: the NDK its own Android build uses.
+  # Each core carries its own C++ library, so the others are untouched.
+  ndk=30.0.16248370
+  [[ -d "$ANDROID_HOME/ndk/$ndk" ]] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null || true
+  export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ndk"
+fi
 src="$root/build/src-$core"
 out="$root/build/cores/$core"
 work="$root/build/work-$core"
