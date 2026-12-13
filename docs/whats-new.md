@@ -1,3 +1,5 @@
+- PlayStation Vita (first try, not yet tested on a device): .vpk games, installed the first time they start. Your own firmware and font package (.PUP files) can be added in Settings, under System files.
+- Online play for Atari 2600, ColecoVision, Intellivision and Atari 5200, with friends whose Kestrel Lab has the same emulator version. The number pads are on screen.
 - PlayStation 2, with the BIOS from your own console (Settings, under System files). It needs a strong device. Each game's page has its resolution, and widescreen and sharper picture for games with a patch for them.
 - Nintendo 3DS, for games that are already decrypted. Upright its two screens are one above the other, sideways they are side by side.
 - Phones as controllers: scan a code in Settings, under Controls, and another phone becomes a controller, with no app needed.
