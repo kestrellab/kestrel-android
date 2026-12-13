@@ -1,6 +1,8 @@
 package com.samgoldsteinm.kestrellab.emulation
 
 import android.os.Build
+import android.net.Uri
+import com.samgoldsteinm.kestrellab.library.Discs
 import java.io.File
 import java.security.MessageDigest
 import com.samgoldsteinm.kestrellab.library.SystemFiles
@@ -39,7 +41,8 @@ object OnlinePlay {
      * Consoles added with builds (docs/online-cores.md, section 1): measured the same on all three apps. Played only with a
      * device that names its build and has this one, because an older app may have another revision or patches.
      */
-    private val newer = setOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Intellivision, GameSystem.Atari5200)
+    private val newer = setOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Intellivision, GameSystem.Atari5200,
+        GameSystem.NeoGeo, GameSystem.SegaCd)
 
     val systems = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.Genesis, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance,
         GameSystem.Sg1000, GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.PcEngine, GameSystem.NeoGeoPocket, GameSystem.WonderSwan,
@@ -136,12 +139,46 @@ object OnlinePlay {
         return null
     }
 
+    /** The size of a file that isn't in a zip, without reading it. */
+    private fun sizeOf(uri: Uri): Long = KestrelApp.context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1
+
+    /**
+     * A disc of several files (docs/online-cores.md): `disc:<SHA-256>:<total size>`, the SHA-256 over each track file's own key
+     * in the order of its .cue, each followed by a line feed. Names don't count. Null when a track can't be read.
+     */
+    private fun discKey(game: Game): Pair<String, Long>? {
+        val sheet = Uri.parse(game.uri)
+        val text = KestrelApp.context.contentResolver.openInputStream(sheet)?.use { String(it.readNBytes(65536), Charsets.UTF_8) } ?: return null
+        val files = Regex("""FILE\s+(?:"([^"]+)"|(\S+))""", RegexOption.IGNORE_CASE).findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.toList()
+        if (files.isEmpty()) return null
+        var total = 0L
+        val keys = StringBuilder()
+        for (name in files) {
+            val track = Discs.beside(sheet, name) ?: return null
+            val size = sizeOf(track).takeIf { it >= 0 } ?: return null
+            val opened = { KestrelApp.context.contentResolver.openInputStream(track)?.buffered() ?: throw java.io.IOException("a track can't be opened") }
+            keys.append(GameDescription.identify(size, opened).contentKey).append('\n')
+            total += size
+        }
+        val sha = MessageDigest.getInstance("SHA-256").digest(keys.toString().toByteArray()).joinToString("") { "%02x".format(it) }
+        return "disc:$sha:$total" to total
+    }
+
     private fun describe(game: Game): GameDescription {
-        // As it is inside its zip, so a friend's unpacked copy is the same game.
-        val data = Library.read(game)
-        val identity = GameDescription.identify(data.size.toLong()) { data.inputStream() }
-        return GameDescription(game.title, game.system.id, identity.sha256, identity.contentKey, data.size.toLong(), "${game.system.core}_libretro", build = build(game.system),
-            bios = bios(game.system))
+        val build = build(game.system)
+        val bios = bios(game.system)
+        if (game.entry == null && game.fileName.endsWith(".cue", ignoreCase = true)) {
+            val (key, total) = discKey(game) ?: throw java.io.IOException("a track of this disc can't be read")
+            return GameDescription(game.title, game.system.id, null, key, total, "${game.system.core}_libretro", build = build, bios = bios)
+        }
+        // Read as it streams, not into memory: a disc is large. A zipped game as it is inside its zip, so a friend's unpacked
+        // copy is the same game.
+        val size = if (game.entry == null) sizeOf(Uri.parse(game.uri)) else -1
+        val data = if (size < 0) Library.read(game) else null
+        val length = data?.size?.toLong() ?: size
+        val identity = GameDescription.identify(length) { data?.inputStream() ?: Library.stream(game) }
+        return GameDescription(game.title, game.system.id, identity.sha256, identity.contentKey, length, "${game.system.core}_libretro", build = build,
+            bios = bios)
     }
 
     /** Opens a room and starts the game in it; the code is shown over the game. */
@@ -215,7 +252,9 @@ object OnlinePlay {
         val found = try {
             withContext(Dispatchers.IO) {
                 // The same size first: usually the right one, found without reading the others.
-                Library.games.filter { it.system == system }.sortedBy { it.size != wanted.size }.firstOrNull { game ->
+                // A disc of several files only matches another one: each is read whole.
+                val sheet = wanted.contentKey?.startsWith("disc:") == true
+                Library.games.filter { it.system == system && (it.entry == null && it.fileName.endsWith(".cue", ignoreCase = true)) == sheet }.sortedBy { it.size != wanted.size }.firstOrNull { game ->
                     isActive && try {
                         describe(game).sameGame(wanted)
                     } catch (error: Exception) {
