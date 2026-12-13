@@ -353,7 +353,7 @@ object SelfTest {
         delay(1000)
         // Forgotten while a sync runs, and paired again before it ends: the new pairing has seen the old list, so it stays.
         val first = Share.phones.first()
-        val again = Phone(java.util.UUID.randomUUID().toString().uppercase(), "Paired again", first.key)
+        val again = com.samgoldsteinm.kestrellab.sync.Phone(java.util.UUID.randomUUID().toString().uppercase(), "Paired again", first.key)
         fun lists() = File(KestrelApp.context.getExternalFilesDir(null), "Wi-Fi Sync/Kestrel Lab Sync/Devices").list().orEmpty().count { it.endsWith("[${first.id}]") }
         Share.beforePlacing = { Share.beforePlacing = null; Share.forget(first); Thread.sleep(1000); Share.paired(again) }
         Share.sync()
