@@ -281,7 +281,12 @@ private fun PhonePadsCard() {
                     }
                 }
             }
-            PhonePads.names.values.forEach { Txt("$it is connected", 14f, weight = 600, colour = colours.v, modifier = Modifier.padding(vertical = 4.dp)) }
+            PhonePads.names.entries.sortedByDescending { it.key }.forEach { (id, name) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt("$name is connected", 14f, weight = 600, colour = colours.v, lines = 2, modifier = Modifier.weight(1f))
+                    Txt("Remove", 13f, weight = 600, colour = colours.rose, modifier = Modifier.tap(10.dp) { PhonePads.remove(id) }.padding(horizontal = 12.dp, vertical = 8.dp))
+                }
+            }
         }
     }
 }

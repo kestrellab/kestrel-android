@@ -105,6 +105,9 @@ object PhonePads {
 
     fun rumble(id: Int, strong: Float, weak: Float) { server?.phones?.get(id)?.rumble(strong, weak) }
 
+    /** Lets one phone go: it is told so, and its place is free. It can come back with the code. */
+    fun remove(id: Int) { server?.phones?.get(id)?.remove() }
+
     private fun home(address: InetAddress): Boolean = address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress ||
         (address is Inet6Address && (address.address[0].toInt() and 0xFE) == 0xFC)
 
@@ -276,6 +279,11 @@ object PhonePads {
             if (now == shaking) return
             shaking = now
             later(buildJsonObject { put("t", "rumble"); put("strong", now / 1000 / 100.0); put("weak", now % 1000 / 100.0) })
+        }
+
+        fun remove() {
+            later(buildJsonObject { put("t", "bye"); put("why", "removed") })
+            runCatching { server.sending.execute { runCatching { socket.close() } } }
         }
 
         private fun later(message: JsonObject) { runCatching { server.sending.execute { runCatching { send(message) } } } }

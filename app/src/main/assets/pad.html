@@ -158,7 +158,7 @@ function connect() {
       socket.onclose = null; socket.close(); showJoin(msg.why === "code" ? "That code isn't right. Check the other device." : msg.why === "full" ? "Four phones are already connected." : "Phones as controllers is turned off on the other device.");
     } else if (msg.t === "rumble") {
       if (navigator.vibrate) navigator.vibrate(msg.strong > 0 || msg.weak > 0 ? 120 : 0);
-    } else if (msg.t === "bye") { socket.onclose = null; showJoin("The other device stopped taking controllers."); }
+    } else if (msg.t === "bye") { socket.onclose = null; showJoin(msg.why === "removed" ? "The other device let this phone go. Enter the code to join again." : "The other device stopped taking controllers."); }
   };
   socket.onclose = () => { status.textContent = "Reconnecting…"; setTimeout(connect, 1500); };
 }
