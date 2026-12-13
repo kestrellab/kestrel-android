@@ -181,7 +181,7 @@ object SelfTest {
         val tracks = listOf("stir2 (Track 1).bin", "stir2 (Track 2).bin").map { asset("segaCD/$it") }.map { data -> data.size.toLong() to { data.inputStream() as java.io.InputStream } }
         check("a disc of several files has the key the other apps give it", GameDescription.discKey(tracks) ==
             "disc:8f96862db5c189bde32396668534a854f544ae8c4c51a6f15578243ca6c2c8f8:209168", GameDescription.discKey(tracks))
-        val consoles = listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo, GameSystem.Msx)
+        val consoles = listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo, GameSystem.Msx, GameSystem.Ps1)
             .map { Console(it.id, it.core, it.label) } + Console("segaCD", GameSystem.Genesis.core, "Sega CD")
         for (console in consoles) {
             // The console's folder: its program, stir.*, and our stand-ins for the files a player would give it.
@@ -199,6 +199,8 @@ object SelfTest {
                         GameSystem.NeoGeo.id -> arrayOf("geolith_system_type", "aes")
                         // Two starts apart: the MSX's clock chip from a fixed day, not this device's (as the PC's test).
                         GameSystem.Msx.id -> arrayOf("bluemsx_msxtype", "Auto", "bluemsx_rtc_source", "fixed epoch")
+                        // The interpreter, as every app plays it between devices, and the emulator's own replacement BIOS.
+                        GameSystem.Ps1.id -> arrayOf("pcsx_rearmed_drc", "disabled", "pcsx_rearmed_bios", "HLE")
                         else -> emptyArray()
                     }, false)
             }

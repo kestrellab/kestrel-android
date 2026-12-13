@@ -988,11 +988,100 @@ def stir_mcd() -> bytes:
     return bytes(disc)
 
 
+
+def stir_ps1() -> bytes:
+    """PlayStation, for the online test, as a PS-X EXE the emulator starts with its own replacement BIOS (no player's file):
+    reads both controllers through the serial port, again and again, and stirs them into 256 words at $80100000 with a
+    multiplication, sums of 16.16 fractions and a fractional multiplication; plays the mix as the first voice's pitch.
+    Not tied to the frame, so it must run on the interpreter everywhere (pcsx_rearmed_drc disabled)."""
+    import struct
+    R = dict(zero=0, v0=2, v1=3, a0=4, a1=5, a2=6, t0=8, t1=9, t2=10, t3=11, t4=12, t5=13, t6=14, t7=15, s0=16, s1=17, s2=18,
+             s3=19, s4=20, s5=21, s6=22, s7=23, t8=24, t9=25, ra=31)
+    prog = []  # words, or ("label", name), or (kind, fields, label) to be resolved
+
+    def r(funct, rd=0, rs=0, rt=0, sh=0): prog.append((R[rs] if isinstance(rs, str) else rs) << 21 | (R[rt] if isinstance(rt, str) else rt) << 16
+                                                     | (R[rd] if isinstance(rd, str) else rd) << 11 | sh << 6 | funct)
+    def i(op, rt, rs, imm): prog.append(op << 26 | R[rs] << 21 | R[rt] << 16 | (imm & 0xFFFF))
+    def label(name): prog.append(("label", name))
+    def branch(op, rs, rt, to): prog.append(("b", op << 26 | R[rs] << 21 | R[rt] << 16, to)); prog.append(0)  # with its delay slot
+    def jal(to): prog.append(("j", 3 << 26, to)); prog.append(0)
+    def li(reg, value): i(0x0F, reg, "zero", value >> 16); i(0x0D, reg, reg, value & 0xFFFF)
+    def addu(d, s, t): r(0x21, d, s, t)
+    def addiu(t, s, imm): i(0x09, t, s, imm)
+    def sh(t, off): i(0x29, t, "s0", off)
+    def nop(): prog.append(0)
+
+    i(0x0F, "s0", "zero", 0x1F80)                       # lui s0, $1F80: the hardware's registers
+    i(0x0F, "s1", "zero", 0x8010)                       # lui s1, $8010: our 256 words
+    addiu("t0", "zero", 256); addu("t1", "s1", "zero")
+    label("clear"); i(0x2B, "zero", "t1", 0); addiu("t0", "t0", -1); prog.append(("b", 5 << 26 | R["t0"] << 21, "clear")); addiu("t1", "t1", 4)
+    for value in (0x00000000, 0x03000000, 0x08000001, 0x06C60260, 0x07042018, 0x05000000):
+        li("t1", value); i(0x2B, "t1", "s0", 0x1814)    # GP1: reset, display on, 320x240, ranges, start
+    for value in (0xE1000400, 0x02FF0000, 0x00000000, 0x00F00140):
+        li("t1", value); i(0x2B, "t1", "s0", 0x1810)    # GP0: fill the picture blue
+    for at, value in ((0x1DAA, 0xC000), (0x1D80, 0x3FFF), (0x1D82, 0x3FFF), (0x1C00, 0x3FFF), (0x1C02, 0x3FFF),
+                      (0x1C04, 0x1000), (0x1C06, 0x0200), (0x1C08, 0x00FF), (0x1D88, 0x0001),   # sound on, voice 0 keyed on
+                      (0x1048, 0x000D), (0x104E, 0x0088), (0x104A, 0x0040), (0x104A, 0x0000)):  # the serial port, reset
+        addiu("t1", "zero", value) if value < 0x8000 else li("t1", value); sh("t1", at)
+    li("s2", 0x12345678); addu("s3", "zero", "zero"); li("s4", 0x00010000)
+    label("loop")
+    addiu("a1", "zero", 0x0003); jal("pad"); addu("s5", "v0", "zero")       # the first controller
+    addiu("a1", "zero", 0x2003); jal("pad"); addu("s6", "v0", "zero")       # the second
+    li("t0", 0x41C64E6D); r(0x19, rs="s2", rt="t0"); r(0x12, "t1"); nop(); nop()   # multu, mflo
+    addu("s2", "t1", "s5")                              # x = x * $41C64E6D + first
+    i(0x0C, "t2", "s2", 0xFFFF); addu("s4", "s4", "t2") # y += the low half of x, as a fraction
+    r(0x00, "t3", rt="s6", sh=8); addu("s4", "s4", "t3")  # y += second / 256
+    li("t4", 0x00018000); r(0x19, rs="s4", rt="t4"); r(0x12, "t5"); r(0x10, "t6")  # y * 1.5 in 16.16
+    r(0x02, "t5", rt="t5", sh=16); r(0x00, "t6", rt="t6", sh=16); r(0x25, "t7", "t5", "t6")
+    i(0x0C, "t8", "s3", 0xFF); r(0x00, "t8", rt="t8", sh=2); addu("t8", "t8", "s1")
+    i(0x23, "t9", "t8", 0); addu("t0", "s2", "t7"); r(0x26, "t9", "t9", "t0"); i(0x2B, "t9", "t8", 0)  # word ^= x + y * 1.5
+    r(0x02, "t1", rt="s2", sh=18); sh("t1", 0x1C04)    # the mix as the voice's pitch
+    addiu("s3", "s3", 1)
+    branch(4, "zero", "zero", "loop")
+    # pad: a1 the port's control value; v0 the 16 buttons. Speaks to the controller byte by byte.
+    label("pad"); addu("s7", "ra", "zero"); sh("a1", 0x104A)
+    for byte in (0x01, 0x42, 0x00):
+        addiu("a0", "zero", byte); jal("xfer")
+    addiu("a0", "zero", 0); jal("xfer"); addu("a2", "v0", "zero")
+    addiu("a0", "zero", 0); jal("xfer")
+    r(0x00, "v0", rt="v0", sh=8); r(0x25, "v0", "v0", "a2"); sh("zero", 0x104A)
+    r(0x08, rs="s7"); nop()                             # jr s7
+    # xfer: sends a0, waits a bounded time for the answer; v0 the byte, or $FF when none came.
+    label("xfer"); i(0x28, "a0", "s0", 0x1040); addiu("t9", "zero", 2000)
+    label("wait"); i(0x25, "v1", "s0", 0x1044); nop(); i(0x0C, "v1", "v1", 2)
+    prog.append(("b", 5 << 26 | R["v1"] << 21, "got")); addiu("t9", "t9", -1)
+    branch(5, "t9", "zero", "wait")
+    addiu("v0", "zero", 0xFF); r(0x08, rs="ra"); nop()
+    label("got"); i(0x24, "v0", "s0", 0x1040); nop(); i(0x0D, "v1", "a1", 0x10); sh("v1", 0x104A)   # acknowledge
+    r(0x08, rs="ra"); nop()
+
+    base, labels, at = 0x80010000, {}, 0
+    for item in prog:
+        if isinstance(item, tuple) and item[0] == "label": labels[item[1]] = base + at * 4
+        else: at += 1
+    words, at = [], 0
+    for item in prog:
+        if isinstance(item, tuple) and item[0] == "label": continue
+        here = base + at * 4
+        if isinstance(item, tuple):
+            kind, word, to = item
+            word |= (((labels[to] - here - 4) >> 2) & 0xFFFF) if kind == "b" else ((labels[to] >> 2) & 0x3FFFFFF)
+            item = word
+        words.append(item); at += 1
+    code = b"".join(struct.pack("<I", w) for w in words)
+    code += bytes(-len(code) % 0x800)
+    header = bytearray(0x800)
+    header[0:8] = b"PS-X EXE"
+    struct.pack_into("<IIIIII", header, 0x10, base, 0, base, len(code), 0, 0)
+    struct.pack_into("<II", header, 0x30, 0x801FFF00, 0)
+    header[0x4C:0x4C + 55] = b"Sony Computer Entertainment Inc. for North America area"
+    return bytes(header) + code
+
 NETPLAY = {"atari2600/stir.a26": stir_a26, "colecoVision/stir.col": stir_coleco, "colecoVision/colecovision.rom": coleco_bios,
            "atari5200/stir.a52": stir_a52, "intellivision/stir.int": stir_intv, "intellivision/exec.bin": intv_exec,
            "intellivision/grom.bin": lambda: bytes(2048), "neoGeo/stir.neo": stir_neo, "neoGeo/aes.zip": neo_bios_zip,
            "segaCD/stir.iso": stir_mcd,
-           "msx/stir.rom": stir_msx,
+           "msx/stir.rom": stir_msx, "ps1/stir.exe": stir_ps1,
            # The same program as a disc of several files, for the disc key (docs/online-cores.md): a sheet, the data track
            # and a second of an audio track.
            "segaCD/stir2.cue": lambda: b'FILE "stir2 (Track 1).bin" BINARY\r\n  TRACK 01 MODE1/2048\r\n    INDEX 01 00:00:00\r\n'
