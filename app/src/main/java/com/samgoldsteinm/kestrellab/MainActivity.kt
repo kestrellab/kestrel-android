@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.emulation.ComputerKeys
+import com.samgoldsteinm.kestrellab.ui.ComputerKeyboard
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.GameSystem
@@ -135,7 +136,13 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // A home computer takes a real keyboard's keys as its own; a controller's buttons still go to its joystick.
-        if (inGame && App.playing?.system?.computer == true && ComputerKeys.key(event)) return true
+        val computer = App.playing?.system?.takeIf { it.computer }
+        if (inGame && computer != null && ComputerKeys.key(event)) return true
+        if (inGame && computer != null && Pads.isPadKey(event)) {
+            // A controller's Select opens and closes the drawn keyboard; while it is open, the controller types on it.
+            if (event.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) { if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) ComputerKeyboard.toggle(); return true }
+            if (ComputerKeyboard.padKey(computer, event)) return true
+        }
         if (inGame && event.keyCode != KeyEvent.KEYCODE_BACK && Pads.key(event)) return true
         if (Session.rewinding && App.reading == null && RewindKeys.key(event)) return true
         if (!Pads.isPadKey(event)) return super.dispatchKeyEvent(event)

@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -158,6 +159,19 @@ fun Player(game: Game) {
                 else with(density) { Modifier.offset(x = left.toDp() + 14.dp, y = 12.dp) }
                 Box(at.fading { alpha = Prefs.padOpacity }.size(40.dp).tap(20.dp, reachable = false) { Session.pause() }.glass(20.dp, 0.3f),
                     Alignment.Center) { Icon(Icons.Rounded.Menu, "Menu", Modifier.size(20.dp), Color.White) }
+            }
+        }
+        if (game.system.computer && Session.stage == Session.Stage.Playing && !Session.paused) {
+            // A home computer's keyboard: the button at the top, the keys along the bottom, over the touch buttons.
+            Box(with(density) { Modifier.align(Alignment.TopEnd).offset(x = -right.toDp() - 14.dp - if (!touch && Session.canRewind) 52.dp else 0.dp,
+                y = 12.dp + if (upright) top.toDp() else 0.dp) }
+                .fading { alpha = Prefs.padOpacity * if (ComputerKeyboard.open) 1f else 0.6f }.size(40.dp)
+                .tap(20.dp, reachable = false) { ComputerKeyboard.toggle() }.glass(20.dp, 0.3f), Alignment.Center) {
+                Icon(Icons.Rounded.Keyboard, "Keyboard", Modifier.size(20.dp), Color.White)
+            }
+            if (ComputerKeyboard.open) with(density) {
+                ComputerKeyboardView(game.system, Modifier.align(Alignment.BottomCenter).padding(start = left.toDp() + 8.dp, end = right.toDp() + 8.dp, bottom = 8.dp)
+                    .widthIn(max = 760.dp).fillMaxWidth())
             }
         }
         if (!touch && Session.canRewind && !Session.paused) {
