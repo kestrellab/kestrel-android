@@ -1,0 +1,94 @@
+Kestrel Lab: Cemu as a libretro core for the Android app. src/libretro (new) is the core, built in place of the Android
+app's own library when KESTREL_LIBRETRO is set. MPL-2.0, as Cemu.
+
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 3682841..5d180a2 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -75,7 +75,11 @@ if(ANDROID)
+ 
+ 	cemu_use_precompiled_header(CemuBin)
+ 
+-	add_subdirectory(android/app/src/main/cpp)
++	if(KESTREL_LIBRETRO)
++		add_subdirectory(libretro)
++	else()
++		add_subdirectory(android/app/src/main/cpp)
++	endif()
+ else()
+ 	add_executable(CemuBin
+ 		main.cpp
+diff --git a/src/libretro/CMakeLists.txt b/src/libretro/CMakeLists.txt
+new file mode 100644
+index 0000000..2395200
+--- /dev/null
++++ b/src/libretro/CMakeLists.txt
+@@ -0,0 +1,19 @@
++# Kestrel Lab: Cemu as a libretro core for the Android app. MPL-2.0, as Cemu.
++add_library(cemu_libretro SHARED libretro.cpp)
++cemu_use_precompiled_header(cemu_libretro)
++target_include_directories(cemu_libretro PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
++target_link_libraries(cemu_libretro PRIVATE
++	CemuCommon
++	CemuAudio
++	CemuComponents
++	CemuCafe
++	CemuBin
++	CemuGui
++	ZArchive::zarchive
++	stb
++	android
++	EGL
++	GLESv3
++	log
++)
++set_target_properties(cemu_libretro PROPERTIES PREFIX "lib" LINK_FLAGS "-Wl,--exclude-libs,ALL")
+diff --git a/src/libretro/libretro.cpp b/src/libretro/libretro.cpp
+new file mode 100644
+index 0000000..7dbcec4
+--- /dev/null
++++ b/src/libretro/libretro.cpp
+@@ -0,0 +1,43 @@
++// Kestrel Lab: Cemu as a libretro core for the Android app. MPL-2.0, as Cemu.
++// First step: the build and its libraries; the core itself follows.
++#include "libretro.h"
++#include "Cafe/CafeSystem.h"
++#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanAPI.h"
++#include "Cafe/HW/Latte/Renderer/Vulkan/VulkanRenderer.h"
++
++void CemuCommonInit();
++
++extern "C" {
++RETRO_API void retro_set_environment(retro_environment_t) {}
++RETRO_API void retro_set_video_refresh(retro_video_refresh_t) {}
++RETRO_API void retro_set_audio_sample(retro_audio_sample_t) {}
++RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t) {}
++RETRO_API void retro_set_input_poll(retro_input_poll_t) {}
++RETRO_API void retro_set_input_state(retro_input_state_t) {}
++RETRO_API void retro_init(void) {}
++RETRO_API void retro_deinit(void) {}
++RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
++RETRO_API void retro_get_system_info(struct retro_system_info* info) { *info = {"Cemu", "7c2324ed", "wud|wux|wua|rpx|elf", true, true}; }
++RETRO_API void retro_get_system_av_info(struct retro_system_av_info* info) { *info = {}; }
++RETRO_API void retro_set_controller_port_device(unsigned, unsigned) {}
++RETRO_API void retro_reset(void) {}
++RETRO_API void retro_run(void) {}
++RETRO_API size_t retro_serialize_size(void) { return 0; }
++RETRO_API bool retro_serialize(void*, size_t) { return false; }
++RETRO_API bool retro_unserialize(const void*, size_t) { return false; }
++RETRO_API void retro_cheat_reset(void) {}
++RETRO_API void retro_cheat_set(unsigned, bool, const char*) {}
++RETRO_API bool retro_load_game(const struct retro_game_info*)
++{
++	InitializeGlobalVulkan();
++	CemuCommonInit();
++	g_renderer = std::make_unique<VulkanRenderer>();
++	CafeSystem::LaunchForegroundTitle();
++	return true;
++}
++RETRO_API bool retro_load_game_special(unsigned, const struct retro_game_info*, size_t) { return false; }
++RETRO_API void retro_unload_game(void) {}
++RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
++RETRO_API void* retro_get_memory_data(unsigned) { return nullptr; }
++RETRO_API size_t retro_get_memory_size(unsigned) { return 0; }
++}
