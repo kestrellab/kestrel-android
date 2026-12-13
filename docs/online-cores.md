@@ -114,7 +114,9 @@ is ever sent:
   message is sent once, at the end of every 120 frames, for the SHA-1 of those 120 results.
 - MAME may give no memory for a game. Then each device takes the SHA-1 of its state, every 600 frames, and only that is
   sent. A game that can't make states is not offered.
-- FreeIntv gives a quarter of its memory, so it is checked by its state.
+- FreeIntv gives a quarter of its memory: the first 64 KB of a table of 32-bit words, addresses $0000 to $3FFF, which holds
+  all of the console's own RAM. It is checked by that memory, because its state holds pointers that differ on every run
+  (measured 2026-12-13: memory equal on Android and Windows at all 30 checks, every state line different).
 - States keep values that loading doesn't put back. Windows measured two in PCSX ReARMed's (a count of states saved, and
   the GPU's last buffer reset): with those cleared, two PCs' states matched at every check. This is why PlayStation is
   checked by memory here, whatever its size. A console whose state is to be hashed whole needs a list of such places,
@@ -163,14 +165,17 @@ the iPhone and Android. Windows has no patches for stella,
 geolith, bluemsx and Beetle Saturn. An .smd file and the same game as .bin don't match by fingerprint.
 
 "Today" is already played by room code (docs/netplay.md) and stays. Patch set `k1` is each core's patches that are the same
-on all three apps now.
+on all three apps now: for stella its 0002 seed and 0003 no timed input clear, for gearcoleco the seed and the keypad, for freeintv
+and a5200 the keypad. A patch set is **per core**: when a counted patch changes, that core's set becomes `k2`, and other consoles'
+rooms between old and new apps go on. Patches that only make a core build and can't change what it emulates (the iPhone's
+stella-0001 for the iOS 18 SDK, Android's for its compiler) don't count, and each app keeps its own.
 
 | Console | Shared build | Size | Forced options | Before it can be turned on |
 |---|---|---|---|---|
 | `atari2600` | stella @ f8fa2f1f, interp, seed and no timed input clear (the iPhone session found that Stella cleared every input half a second of real time after starting, on another thread: a different frame on each device) | small | | the iPhone moves from fb8838d8, five commits older, once its CI has loaded an old state in the new core. Android's patch is for reading numbers only |
 | `colecoVision` | gearcoleco @ cc4bea36, interp, seed | small | | keypad patch for both players; same BIOS; Windows and iPhone build it for online if they use another |
-| `intellivision` | freeintv @ 23fdc033, interp | small | | the same; two BIOS files |
-| `atari5200` | a5200 @ 40c6f2f1, interp | small | | keypad patch for both players; which BIOS the core uses |
+| `intellivision` | freeintv @ 23fdc033, interp, keypad | small | | two BIOS files. Checked by memory, not state: its state holds the voice chip's pointers, which differ on every run (they are not loaded back, so a state moves between devices safely) |
+| `atari5200` | a5200 @ 40c6f2f1, interp, keypad | small | `a5200_bios` as the host's | which BIOS: the built-in one needs no file. Checked by state: the core shows no memory |
 | `segaCD` | clownmdemu @ 004044c2, interp | small, to be measured | | how a disc of several files is fingerprinted (below); no BIOS is used |
 | `neoGeo` | geolith @ b165a0df, interp | small, to be measured | `geolith_system_type` as the host's | same BIOS |
 | `neoGeoCD` | the same | large | the same | the same, and the disc |
