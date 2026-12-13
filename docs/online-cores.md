@@ -127,6 +127,22 @@ is ever sent:
   order, which is the same on all our devices; Dolphin's is big-endian everywhere). Nintendo 64's is always the 8 MB size. MAME's is its best guess among the machine's
   memories: the same everywhere, but not always the main processor's. Piece i of 120 is bytes `size*i/120` up to `size*(i+1)/120`, in whole numbers; frame f checks piece f mod 120, and the
   message is sent once, at the end of every 120 frames, for the SHA-1 of those 120 results.
+- **21 memory, exactly** (Android, 2026-12-13, `NetplaySession`; for the others to match):
+  - Which consoles: `game.system` is `ps1` or `intellivision` for now, and every large console when that way comes. For
+    them the host sends 21 and never 16; for every other console 16 and never 21. A device ignores the kind it doesn't
+    expect (an older app's stray), so mixing versions loses the checks, nothing else.
+  - The frame count is the room's own: 0 at the first frame after `go`, back to 0 at every new generation.
+  - Every device, just before it runs frame f (f frames have run since 0), takes piece `p = f mod 120` of
+    `RETRO_MEMORY_SYSTEM_RAM`: with `size` its size in bytes, bytes `size*p/120` up to, not including, `size*(p+1)/120`
+    (64-bit products, whole-number division). It feeds the 20-byte SHA-1 of that piece into a running SHA-1. A core that
+    gives no memory gives an empty piece. Each frame is taken once, however often the device waits before running it.
+  - Just after taking piece 119 (f = 120k + 119), the running SHA-1 is finished and starts again. Its first 8 bytes are
+    the check for frame f + 1 (120, 240, …).
+  - The host sends it as reliable message 21: type byte 21, generation (int32), frame f + 1 (int32), the 8 bytes; little-
+    endian like every message. 17 bytes in all, the same layout as 16.
+  - A joiner keeps its own and compares when both are there. A difference does what a difference of 16 does: in the small
+    way, message 17 asks for the host's state again (with the same waits); in the large way, the match ends for everyone.
+  - Not taken while the room is syncing, or while only one player is in it.
 - MAME may give no memory for a game. Then each device takes the SHA-1 of its state, every 600 frames, and only that is
   sent. A game that can't make states is not offered.
 - FreeIntv gives a quarter of its memory: the first 64 KB of a table of 32-bit words, addresses $0000 to $3FFF, which holds
