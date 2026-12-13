@@ -33,7 +33,7 @@ for patch in cores/patches/touchhle-*.patch; do
   git -C "$src" apply "$root/$patch"
 done
 export ANDROID_NDK="$ANDROID_NDK_HOME"
-(cd "$src" && cargo ndk -t arm64-v8a -P 26 build --release --locked --lib --no-default-features --features sdl2/bundled)
+(cd "$src" && cargo ndk -t arm64-v8a --platform 26 build --release --locked --lib --no-default-features --features sdl2/bundled)
 rel="$src/target/aarch64-linux-android/release"
 rm -rf "$out" && mkdir -p "$out" "$root/build/touchhle-assets/dylibs" "$root/build/touchhle-assets/fonts"
 cp "$rel/libtouchHLE.so" "$rel/libc++_shared.so" "$out/"
