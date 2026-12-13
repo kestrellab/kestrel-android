@@ -1,0 +1,215 @@
+{
+ "version": 1,
+ "sections": [
+  {
+   "id": "start",
+   "title": "Getting started",
+   "articles": [
+    {
+     "id": "add",
+     "title": "How do I add games?",
+     "keywords": [
+      "games",
+      "add",
+      "folder",
+      "files",
+      "import"
+     ],
+     "body": "Kestrel Lab doesn't come with any games. It plays files you made yourself from cartridges and discs you own.\n\n- Settings › Library › Add a folder of games: choose a folder, and Kestrel Lab reads the games where they are. It never changes or moves them.\n- Add game files picks single files instead.\n- Look for new games checks your folders again after you add more.\n\nKestrel Lab works out the console from each file. A disc game is one .cue, .chd, .iso or .gdi file with its tracks beside it. Games in a folder named after their console, such as psx or segacd, are always given to that console."
+    },
+    {
+     "id": "bios",
+     "title": "A game asks for a BIOS, keys or firmware",
+     "keywords": [
+      "bios",
+      "keys",
+      "firmware",
+      "system",
+      "files"
+     ],
+     "body": "A few consoles need files that come from your own console. Settings › Library › System files shows which ones each console can use and whether they are there.\n\nKestrel Lab never includes or downloads these files. Use your own."
+    },
+    {
+     "id": "send",
+     "title": "Can you send me games, a BIOS, keys or firmware?",
+     "keywords": [
+      "download",
+      "rom",
+      "iso"
+     ],
+     "body": "No. Kestrel Lab doesn't include, download or share games or system files, and the developer can't send them either. Use the files from your own consoles, cartridges and discs."
+    },
+    {
+     "id": "devices",
+     "title": "Which devices can run Kestrel Lab?",
+     "keywords": [
+      "android",
+      "phone",
+      "tablet",
+      "requirements"
+     ],
+     "body": "Any phone or tablet with Android 10 or newer and a 64-bit ARM processor. The older consoles run on almost all of them. PlayStation 2, Wii U, 3DS, Vita and GameCube need a recent, fast device; Wii U and Vita also need Vulkan."
+    }
+   ]
+  },
+  {
+   "id": "wrong",
+   "title": "When something goes wrong",
+   "articles": [
+    {
+     "id": "slow",
+     "title": "A game runs slowly",
+     "keywords": [
+      "slow",
+      "lag",
+      "fps",
+      "speed",
+      "stutter"
+     ],
+     "body": "The newest consoles ask the most of a device. Things that help:\n\n- Settings › Display › Show the frame rate tells you how fast the game really runs.\n- Turn run-ahead off in Settings › Playing › Response; it costs power.\n- Screen effects cost a little too: try No effect.\n- A warm device slows itself down. Let it cool before you carry on.\n- Close other apps before you play a heavy console."
+    },
+    {
+     "id": "closes",
+     "title": "Kestrel Lab closes during a game with no message",
+     "keywords": [
+      "crash",
+      "close",
+      "quit",
+      "memory"
+     ],
+     "body": "When a device runs out of memory, Android closes the app without a message. This happens most with the heaviest consoles on devices with less memory.\n\n- Close other apps before you play.\n- Let a hot device cool down.\n\nThe next time you open Kestrel Lab, it offers to send a report by email. Sending it helps find the cause."
+    },
+    {
+     "id": "broken",
+     "title": "A game crashed or doesn't look right",
+     "keywords": [
+      "glitch",
+      "graphics",
+      "wrong",
+      "black",
+      "screen"
+     ],
+     "body": "Some games need something particular from their emulator. Try these first:\n\n- Check that the file is a whole, working copy: a game that is far smaller than it should be won't start.\n- Start the game afresh rather than from a save state.\n\nIf it still goes wrong, report it from Settings › About › Report a problem, and say which game and console."
+    },
+    {
+     "id": "sound",
+     "title": "The sound crackles",
+     "keywords": [
+      "audio",
+      "sound",
+      "crackle",
+      "delay"
+     ],
+     "body": "Settings › Playing › Response › Sound delay: a longer delay gives the device more time and stops crackles. Each game can have its own in its settings."
+    }
+   ]
+  },
+  {
+   "id": "consoles",
+   "title": "Consoles",
+   "articles": [
+    {
+     "id": "n3ds",
+     "title": "3DS: playing games",
+     "keywords": [
+      "3ds",
+      "azahar",
+      "decrypted",
+      "tilt"
+     ],
+     "body": "Kestrel Lab plays 3DS games that are already decrypted, as .3ds, .cci, .cxi or .3dsx files. Encrypted games don't start: decrypt them on your own console first.\n\nUpright, the two screens are one above the other; sideways they are side by side. Games that use tilt read this device's motion sensors."
+    },
+    {
+     "id": "msx",
+     "title": "MSX: the keyboard",
+     "keywords": [
+      "msx",
+      "keyboard",
+      "computer"
+     ],
+     "body": "MSX cartridges start with C-BIOS, which comes with the app. Disks and tapes need your own MSX2+ files, added in System files.\n\nThe keyboard button at the top of the game opens a keyboard over the picture. A hardware keyboard types straight in. With a controller, Select opens the keyboard, the d-pad moves between keys and A presses one."
+    },
+    {
+     "id": "wiiu",
+     "title": "Wii U and Vita",
+     "keywords": [
+      "wii",
+      "u",
+      "cemu",
+      "vita",
+      "vita3k",
+      "keys",
+      "firmware"
+     ],
+     "body": "Both are new here and need a strong device with Vulkan. Wii U disc images need your console's keys.txt, and Vita can use your own firmware and font packages: add them in System files."
+    }
+   ]
+  },
+  {
+   "id": "saves",
+   "title": "Saves",
+   "articles": [
+    {
+     "id": "where",
+     "title": "Where are my saves, and how do I keep them safe?",
+     "keywords": [
+      "saves",
+      "backup",
+      "states"
+     ],
+     "body": "A game's own saves and its save states stay on this device. Settings › Data › Save backup makes one file with all of them, to keep somewhere safe or bring to another device; Import saves brings them back."
+    },
+    {
+     "id": "iphone",
+     "title": "Can I bring saves from my iPhone or PC?",
+     "keywords": [
+      "iphone",
+      "sync",
+      "transfer",
+      "drive"
+     ],
+     "body": "Yes. Settings › Data › Share with iPhone moves games and saves between the two over the same Wi-Fi. Google Drive brings what your iPhone has synced there."
+    },
+    {
+     "id": "online",
+     "title": "How does online play work?",
+     "keywords": [
+      "online",
+      "netplay",
+      "friends",
+      "room",
+      "code"
+     ],
+     "body": "Open a game's page and choose Play online. You get a room code to give a friend; they open the same game and enter it. Both need the same game file and the same emulator version, and for some consoles the same system file. Kestrel Lab checks all of this before the game starts."
+    }
+   ]
+  },
+  {
+   "id": "reports",
+   "title": "Reports and feedback",
+   "articles": [
+    {
+     "id": "report",
+     "title": "How do I report a problem?",
+     "keywords": [
+      "report",
+      "bug",
+      "email"
+     ],
+     "body": "Settings › About › Report a problem opens an email with this device's details already filled in: the app's version, Android's version, the device's model, how many games of each console you have, and your controllers. No game titles, file names or accounts are included. Nothing is sent until you send the email yourself."
+    },
+    {
+     "id": "contact",
+     "title": "How do I contact the developer?",
+     "keywords": [
+      "contact",
+      "email",
+      "feedback",
+      "idea"
+     ],
+     "body": "Settings › About › Send feedback opens an email to the developer. Ideas are welcome."
+    }
+   ]
+  }
+ ]
+}

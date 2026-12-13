@@ -38,6 +38,7 @@ class KestrelApp : Application() {
     override fun onCreate() {
         super.onCreate()
         context = this
+        com.samgoldsteinm.kestrellab.emulation.Reports.begin()
         // Made here, before any screen: Compose state first made inside a screen can't be read elsewhere until it's done.
         listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share, Manuals, Manuals.Batch, Art.All, Music, PhonePads).hashCode()
     }
@@ -88,6 +89,7 @@ sealed interface Page {
     /** Playing with friends; from a game's page, with that game. */
     data class Online(val id: String? = null) : Page
     data object Licences : Page
+    data object Help : Page
     data object SystemFiles : Page
     data object Wifi : Page
     data object Drive : Page

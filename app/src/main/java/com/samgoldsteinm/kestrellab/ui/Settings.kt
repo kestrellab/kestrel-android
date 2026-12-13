@@ -235,11 +235,18 @@ fun SettingsScreen() {
                     LinkRow("Get games from Google Drive", if (Drive.account == null) "What your iPhone has synced there" else Drive.status ?: "Connected") { App.open(Page.Drive) }
                 }
             }
-            SettingsPart.About -> Card("About", "Kestrel Lab is free, with no ads. It comes with no games: play the ones you own.") {
+            SettingsPart.About -> {
+                Card("Help and feedback", "Emails open in your email app, with this device's details filled in and no game titles. Nothing is sent until you send it.") {
+                LinkRow("Help", "Answers to common questions") { App.open(Page.Help) }
+                LinkRow("Report a problem") { Reports.problem() }
+                LinkRow("Send feedback", "Ideas are welcome") { Reports.feedback() }
+            }
+                Card("About", "Kestrel Lab is free, with no ads. It comes with no games: play the ones you own.") {
                 LinkRow("Licences and credits") { App.open(Page.Licences) }
                 LinkRow("Source code", "GPL-3.0") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE))) } }
                 Txt("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", 13f, weight = 600, colour = Wafer.copy(alpha = 0.6f),
                     modifier = Modifier.padding(vertical = 8.dp))
+                }
             }
         }
     }

@@ -48,6 +48,7 @@ import com.samgoldsteinm.kestrellab.emulation.ComputerKeys
 import com.samgoldsteinm.kestrellab.ui.ComputerKeyboard
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.Session
+import com.samgoldsteinm.kestrellab.emulation.Reports
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Library
@@ -56,6 +57,8 @@ import com.samgoldsteinm.kestrellab.music.Music
 import com.samgoldsteinm.kestrellab.sync.Drive
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.ui.ConsoleGrid
+import com.samgoldsteinm.kestrellab.ui.HelpScreen
+import com.samgoldsteinm.kestrellab.ui.Ask
 import com.samgoldsteinm.kestrellab.ui.GamePage
 import com.samgoldsteinm.kestrellab.ui.GameSettingsScreen
 import com.samgoldsteinm.kestrellab.ui.MappingScreen
@@ -110,6 +113,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (Session.stage == Session.Stage.Playing) Reports.playing(App.playing)
         Session.foreground()
         Share.foreground()
         Drive.foreground()
@@ -119,6 +123,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        // Android may end an app it can't see without any fault of its own: that isn't a crash.
+        Reports.playing(null)
         Session.background()
         Share.background()
         PhonePads.background()
@@ -211,6 +217,7 @@ private fun Root() {
                         Page.HomeDesign -> HomeDesign()
                         Page.Icons -> IconsScreen()
                         Page.Licences -> Licences()
+                        Page.Help -> HelpScreen()
                         is Page.Covers -> CoversScreen(page.id)
                         is Page.Manual -> ManualScreen(page.id)
                         Page.Manuals -> ManualsScreen()
@@ -230,6 +237,10 @@ private fun Root() {
             }
             BackHandler(App.pages.isNotEmpty()) { App.back() }
             AnimatedVisibility(App.quickMenu, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) { QuickMenu() }
+            if (Reports.pending != null && App.playing == null)
+                Ask("Kestrel Lab closed unexpectedly", "It closed during a game last time. Sending a report by email helps find the cause. " +
+                    "It has this device's details and the error, and no game titles or files. You see it before it goes.", "Write the email",
+                    Reports::dismiss, Reports::sendCrash)
         }
         App.reading?.let { game ->
             val manual = remember(game.id) { Manuals.of(game) }

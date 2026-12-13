@@ -152,6 +152,7 @@ object Session {
                 Library.markPlayed(game.id)
                 since = System.currentTimeMillis()
                 stage = Stage.Playing
+                Reports.playing(game)
                 Motion.start(game.system)
                 Native.volume(Prefs.volume)
                 surface?.let(Native::surface)
@@ -287,6 +288,7 @@ object Session {
         online = null
         if (running) halt()
         Motion.stop()
+        Reports.playing(null)
         countTime()
         App.playing = null
         Pads.release()
