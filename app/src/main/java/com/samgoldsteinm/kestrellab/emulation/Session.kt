@@ -133,6 +133,7 @@ object Session {
                     if (game.system == GameSystem.Ps2) Os.setenv("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path, true)
                     // This emulator opens the disc's own file, not the .cue that names it.
                     val file = if (game.system == GameSystem.Ps2 && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
+                    Achievements.prepare(game.system, online != null)
                     Native.start("lib${game.system.core}_libretro.so", data,
                         if (disc) GameFiles.FOLDER + file else "${saves.path}/${game.id}.$ending", system.path,
                         own.path, if (guest) "" else "${saves.path}/${game.id}.sav", content.path, options, online != null)?.let { return@withContext it }

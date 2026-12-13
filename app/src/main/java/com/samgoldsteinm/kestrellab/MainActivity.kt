@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
         KestrelApp.scope.launch {
             Library.load()
             SelfTest.begin(this@MainActivity)
+            com.samgoldsteinm.kestrellab.emulation.Achievements.start()
         }
         setContent { KestrelTheme { Root() } }
     }

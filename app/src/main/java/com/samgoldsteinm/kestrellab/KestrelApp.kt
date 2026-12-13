@@ -40,7 +40,7 @@ class KestrelApp : Application() {
         context = this
         com.samgoldsteinm.kestrellab.emulation.Reports.begin()
         // Made here, before any screen: Compose state first made inside a screen can't be read elsewhere until it's done.
-        listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share, Manuals, Manuals.Batch, Art.All, Music, PhonePads).hashCode()
+        listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share, Manuals, Manuals.Batch, Art.All, Music, PhonePads, com.samgoldsteinm.kestrellab.emulation.Achievements).hashCode()
     }
 
     companion object {

@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Upload
@@ -271,7 +272,7 @@ private fun Failed(game: Game) {
 /** Light on the card's edge, brightest at the top left. */
 private val cardRim = Brush.linearGradient(0f to Color.White.copy(alpha = 0.50f), 0.4f to Color.White.copy(alpha = 0.14f), 1f to Color.White.copy(alpha = 0.24f))
 
-private enum class Panel { Actions, Saves, Settings, Buttons }
+private enum class Panel { Actions, Saves, Settings, Buttons, Achievements }
 
 @Composable
 private fun PauseCard(game: Game) {
@@ -338,6 +339,8 @@ private fun PauseCard(game: Game) {
                         Action(Icons.Rounded.Tune, "Game settings", Modifier.weight(1f)) { panel = Panel.Settings }
                         if (Pads.connected)
                             Action(Icons.Rounded.SportsEsports, "Buttons", Modifier.weight(1f)) { panel = Panel.Buttons }
+                        if (com.samgoldsteinm.kestrellab.emulation.Achievements.game != null)
+                            Action(Icons.Rounded.EmojiEvents, "Achievements", Modifier.weight(1f)) { panel = Panel.Achievements }
                         Action(Icons.Rounded.Refresh, "Restart", Modifier.weight(1f), enabled = !room) { Session.restart() }
                     }
                     if (!game.system.states) Txt("This console's emulator can't keep save states. Saves made inside a game still work.", 12f, weight = 500,
@@ -352,6 +355,10 @@ private fun PauseCard(game: Game) {
                 Panel.Saves -> SavesPanel(saves) { panel = Panel.Actions }
                 Panel.Settings -> SettingsPanel(game) { panel = Panel.Actions }
                 Panel.Buttons -> ButtonsPanel(game) { panel = Panel.Actions }
+                Panel.Achievements -> {
+                    PanelHeading(com.samgoldsteinm.kestrellab.emulation.Achievements.game ?: "Achievements") { panel = Panel.Actions }
+                    AchievementsList()
+                }
             }
         }
 

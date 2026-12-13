@@ -50,6 +50,13 @@ object Native {
     /** The console's own speed, in frames a second. */
     external fun rate(): Float
     external fun shaderProblems(): Int
+    external fun raInit()
+    external fun raDone(request: Long, body: ByteArray?, status: Int)
+    external fun raLogin(user: String, secret: String, token: Boolean)
+    external fun raLogout()
+    external fun raUser(): String
+    external fun raGame(console: Int)
+    external fun raList(): String
     external fun motion(ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
     /** The loudest sample played so far, for the self-test. */
     external fun peak(): Int

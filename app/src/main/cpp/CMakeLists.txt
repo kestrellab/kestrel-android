@@ -1,7 +1,24 @@
 cmake_minimum_required(VERSION 3.22)
-project(kestrelhost CXX)
+project(kestrelhost C CXX)
 set(CMAKE_CXX_STANDARD 17)
+
+# RetroAchievements: rcheevos v12.5.0 (MIT), built from its source at the tag, as on the iPhone and the PC.
+include(FetchContent)
+FetchContent_Declare(rcheevos
+    GIT_REPOSITORY https://github.com/RetroAchievements/rcheevos.git
+    GIT_TAG 1433173220a7eaede6a9ed7a18e94117be1821e0) # v12.5.0
+FetchContent_GetProperties(rcheevos)
+if(NOT rcheevos_POPULATED)
+    FetchContent_Populate(rcheevos)
+endif()
+file(GLOB_RECURSE RCHEEVOS_SOURCES ${rcheevos_SOURCE_DIR}/src/*.c)
+add_library(kestrelra STATIC ra/kestrel_ra.c ${RCHEEVOS_SOURCES})
+target_include_directories(kestrelra PUBLIC ra ${rcheevos_SOURCE_DIR}/include PRIVATE ${rcheevos_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(kestrelra PRIVATE RC_CLIENT_SUPPORTS_HASH=1)
+target_compile_options(kestrelra PRIVATE -O2 -w)
+set_target_properties(kestrelra PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
+
 add_library(kestrelhost SHARED host.cpp)
 target_compile_options(kestrelhost PRIVATE -O2 -Wall)
 target_link_options(kestrelhost PRIVATE -Wl,-z,max-page-size=16384)
-target_link_libraries(kestrelhost android log EGL GLESv3 aaudio dl)
+target_link_libraries(kestrelhost kestrelra android log EGL GLESv3 aaudio dl)

@@ -30,10 +30,14 @@
 #include <utility>
 #include <vector>
 #include "effects.h"
+#include "kestrel_ra.h"
 
 static std::atomic<int> shaderProblems{0};
 // Acceleration in g and turning in radians a second, on the console's axes; a device lying still reads gravity alone.
 static std::atomic<float> motion[6] = {0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f};
+// RetroAchievements: the console the next game is for (0: none), and how a sign-in or a game's load ended (Achievements.kt).
+static std::atomic<unsigned> raConsole{0};
+static void raSay(const char *kind, int result, const char *message);
 #include "libretro.h"
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "kestrel", __VA_ARGS__)
@@ -974,6 +978,7 @@ public:
             // Some emulators only wake with the first frames, and until then have no state to replace.
             for (int tries = 0; !played && tries < 10 && !core.serialize_size(); tries++) core.run();
             ok = core.unserialize(state.data(), state.size());
+            if (ok && achieving) kra_reset();
             // One frame, so a paused game shows where it is now.
             if (ok) {
                 core.run();
@@ -1039,6 +1044,7 @@ public:
                 return;
             }
             played = rewind.moments[index].at;
+            if (achieving) kra_reset();
             rewind.keep(index, std::move(then));
             sinceMoment = 0;
             core.run();
@@ -1368,6 +1374,15 @@ private:
             // The 3DS emulator opens the game only now, and speaks only when it couldn't.
             if (request.core.find("azahar") != std::string::npos && !said.empty()) return refused();
         }
+        // RetroAchievements, for a cartridge whose bytes are here; not in a room, where every device must play alike.
+        const unsigned console = raConsole.exchange(0);
+        if (console && !request.room && game.data && game.size) {
+            achieving = true;
+            kra_load_game_buffer(console, request.path.c_str(), static_cast<const uint8_t *>(game.data), game.size,
+                [](unsigned id) { return current ? current->core.get_memory_data(id) : nullptr; },
+                [](unsigned id) { return current ? current->core.get_memory_size(id) : size_t(0); },
+                [](int result, const char *message, void *) { raSay("game", result, message ? message : ""); }, nullptr);
+        }
         void *memory = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
         const size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
         if (memory && size) {
@@ -1442,7 +1457,16 @@ private:
                         hold.lock();
                         continue;
                     }
-                    wake.wait(hold);
+                    // RetroAchievements keeps its connection while the game is paused.
+                    if (achieving) {
+                        if (wake.wait_for(hold, std::chrono::seconds(1)) == std::cv_status::timeout) {
+                            hold.unlock();
+                            kra_idle();
+                            hold.lock();
+                        }
+                    } else {
+                        wake.wait(hold);
+                    }
                     next = now();
                 }
                 if (quitting) break;
@@ -1462,6 +1486,7 @@ private:
             } else {
                 keyboardFrame();
                 if (ahead > 0 && pace < 1.01f) runAhead(); else core.run();
+                if (achieving) kra_do_frame();
                 frames++;
                 keepMoment();
             }
@@ -1491,6 +1516,8 @@ private:
         if (drawing && graphics.context_destroy) graphics.context_destroy();
         room.reset();
         if (attached) attached->DetachCurrentThread();
+        if (achieving) kra_unload_game();
+        achieving = false;
         if (loaded) core.unload_game();
         if (initialised) core.deinit();
         if (!copied.empty()) remove(copied.c_str());
@@ -1578,6 +1605,10 @@ private:
                     current->rumble[port][motor == RETRO_RUMBLE_STRONG ? 0 : 1] = uint8_t(strength >> 8);
                     return true;
                 };
+                return true;
+            case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
+                // Where the game's memory is, for RetroAchievements.
+                kra_set_memory_map(static_cast<const retro_memory_map *>(data));
                 return true;
             case RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE: {
                 // The device's tilt and turn (the 3DS's motion sensor), already in the console's axes (Motion.kt).
@@ -1737,6 +1768,7 @@ private:
     retro_hw_render_callback graphics{};
     bool uses3d = false, drawing = false;
     bool inMemory = false, initialised = false, loaded = false, drawn = false, flushed = true;
+    bool achieving = false;         // RetroAchievements is watching this game's memory
     double shown = 0;
 
     std::thread thread;
@@ -1806,8 +1838,109 @@ extern "C" JNIEXPORT int kestrel_open(const char *name) {
     return file;
 }
 
+// ---- RetroAchievements: rcheevos does the work, Kotlin's emulation/Achievements.kt the networking and the pop-ups ------
+
+namespace {
+jclass achievements = nullptr;
+jmethodID raHttp = nullptr, raEvent = nullptr, raResult = nullptr;
+
+// Calls into Kotlin from whichever thread rcheevos is on.
+template <typename F> void inKotlin(F f) {
+    if (!achievements) return;
+    JNIEnv *env = nullptr;
+    const bool known = machine->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK;
+    if (!known && machine->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+    f(env);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (!known) machine->DetachCurrentThread();
+}
+
+jstring text(JNIEnv *env, const char *s) { return env->NewStringUTF(s ? s : ""); }
+} // namespace
+
+static void raSay(const char *kind, int result, const char *message) {
+    inKotlin([&](JNIEnv *env) {
+        jstring k = text(env, kind), m = text(env, message);
+        env->CallStaticVoidMethod(achievements, raResult, k, jint(result), m);
+        env->DeleteLocalRef(k);
+        env->DeleteLocalRef(m);
+    });
+}
+
 // Kotlin's emulation/Native.kt. Session keeps start and stop from overlapping each other.
 #define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_com_samgoldsteinm_kestrellab_emulation_Native_##name
+
+JNI(void, raInit)(JNIEnv *env, jobject) {
+    if (!achievements) {
+        jclass found = env->FindClass("com/samgoldsteinm/kestrellab/emulation/Achievements");
+        if (!found) { env->ExceptionClear(); return; }
+        achievements = static_cast<jclass>(env->NewGlobalRef(found));
+        raHttp = env->GetStaticMethodID(achievements, "http", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V");
+        raEvent = env->GetStaticMethodID(achievements, "event", "(IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V");
+        raResult = env->GetStaticMethodID(achievements, "result", "(Ljava/lang/String;ILjava/lang/String;)V");
+        if (!raHttp || !raEvent || !raResult) { env->ExceptionClear(); achievements = nullptr; return; }
+    }
+    kra_init(
+        [](const char *url, const char *post, const char *type, void *request) {
+            inKotlin([&](JNIEnv *env) {
+                jstring u = text(env, url), p = post ? text(env, post) : nullptr, t = type ? text(env, type) : nullptr;
+                env->CallStaticVoidMethod(achievements, raHttp, u, p, t, jlong(reinterpret_cast<intptr_t>(request)));
+                env->DeleteLocalRef(u);
+                if (p) env->DeleteLocalRef(p);
+                if (t) env->DeleteLocalRef(t);
+            });
+        },
+        [](uint32_t kind, uint32_t id, const char *title, const char *detail, const char *badge, uint32_t points) {
+            inKotlin([&](JNIEnv *env) {
+                jstring a = text(env, title), b = text(env, detail), c = text(env, badge);
+                env->CallStaticVoidMethod(achievements, raEvent, jint(kind), jint(id), a, b, c, jint(points));
+                env->DeleteLocalRef(a);
+                env->DeleteLocalRef(b);
+                env->DeleteLocalRef(c);
+            });
+        });
+}
+JNI(void, raDone)(JNIEnv *env, jobject, jlong request, jbyteArray body, jint status) {
+    std::vector<char> bytes;
+    if (body) {
+        bytes.resize(size_t(env->GetArrayLength(body)));
+        env->GetByteArrayRegion(body, 0, jsize(bytes.size()), reinterpret_cast<jbyte *>(bytes.data()));
+    }
+    bytes.push_back(0);
+    kra_http_done(reinterpret_cast<void *>(intptr_t(request)), body ? bytes.data() : nullptr, bytes.size() - 1, status);
+}
+JNI(void, raLogin)(JNIEnv *env, jobject, jstring user, jstring secret, jboolean token) {
+    const char *u = env->GetStringUTFChars(user, nullptr), *s = env->GetStringUTFChars(secret, nullptr);
+    auto done = [](int result, const char *message, void *) { raSay("login", result, message ? message : ""); };
+    if (token) kra_login_token(u, s, done, nullptr); else kra_login_password(u, s, done, nullptr);
+    env->ReleaseStringUTFChars(user, u);
+    env->ReleaseStringUTFChars(secret, s);
+}
+JNI(void, raLogout)(JNIEnv *, jobject) { kra_logout(); }
+// The signed-in player: user, display name, token and points, one a line; empty when no one is.
+JNI(jstring, raUser)(JNIEnv *env, jobject) {
+    char user[128], display[128], token[128];
+    uint32_t score = 0;
+    if (!kra_user(user, sizeof user, display, sizeof display, token, sizeof token, &score)) return env->NewStringUTF("");
+    return env->NewStringUTF((std::string(user) + "\n" + display + "\n" + token + "\n" + std::to_string(score)).c_str());
+}
+JNI(void, raGame)(JNIEnv *, jobject, jint console) { raConsole = unsigned(console); }
+// The game's achievements, one a line: id, points, unlocked, title, description, badge, progress; tabs between.
+JNI(jstring, raList)(JNIEnv *env, jobject) {
+    static kra_achievement list[512];
+    const int count = std::min(kra_achievements(list, 512), 512);
+    std::string out;
+    uint32_t id = 0;
+    char title[256] = "";
+    if (kra_game(&id, title, sizeof title)) out = std::string(title) + "\n";
+    auto clean = [](const char *s) { std::string t(s); for (char &c : t) if (c == '\t' || c == '\n') c = ' '; return t; };
+    for (int i = 0; i < count; i++) {
+        const kra_achievement &a = list[i];
+        out += std::to_string(a.id) + "\t" + std::to_string(a.points) + "\t" + (a.unlocked ? "1" : "0") + "\t" + clean(a.title) + "\t" +
+            clean(a.description) + "\t" + clean(a.unlocked ? a.badge_url : a.locked_badge_url) + "\t" + clean(a.progress) + "\n";
+    }
+    return env->NewStringUTF(out.c_str());
+}
 
 // How many of the picture's shaders the graphics driver refused (the self-test asks).
 JNI(jint, shaderProblems)(JNIEnv *, jobject) { return shaderProblems.load(); }

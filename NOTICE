@@ -77,6 +77,10 @@ The libretro API header is by the RetroArch team, under the MIT licence.
 The screen effects (app/src/main/cpp/effects.h) come from the libretro shader collections, as adapted by Texel:
   zfast_lcd and zfast_crt, Copyright (C) 2017 Greg Hogan (SoltanGris42), GPL-2.0-or-later, used under version 3
   crt-lottes, by Timothy Lottes, public domain
+  Game Boy green, soft LCD and arcade CRT: Texel's own (Texel 1.0.6), GPL-3.0
+RetroAchievements: rcheevos v12.5.0 by RetroAchievements.org (https://github.com/RetroAchievements/rcheevos), MIT,
+built from its source at the tag; app/src/main/cpp/ra/kestrel_ra.c is Kestrel Lab's own layer over it, from the iPhone
+and Windows apps.
 The QR code is drawn with ZXing core, by the ZXing authors, under the Apache License 2.0.
 Nunito is by the Nunito Project Authors, under the SIL Open Font License 1.1.
 Box art is looked up by name in the libretro-thumbnails collection; none is included.
