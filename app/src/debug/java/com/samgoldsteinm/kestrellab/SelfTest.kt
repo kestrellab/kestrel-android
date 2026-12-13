@@ -279,8 +279,8 @@ object SelfTest {
 
         // What an emulator says along the way, kept in the log. The PlayStation 2 last: it is the newest, and a crash there
         // would otherwise hide what follows.
-        android.system.Os.setenv("KESTREL_CORE_LOG_ALL", "1", true)
         for (system in GameSystem.entries.sortedBy { it == GameSystem.Ps2 }) {
+            if (system == GameSystem.Ps2) android.system.Os.setenv("KESTREL_CORE_LOG_ALL", "1", true)
             val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") }
             if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)
             game?.let { together(it) }

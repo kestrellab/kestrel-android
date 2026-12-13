@@ -1518,8 +1518,7 @@ private:
 
     static void log(retro_log_level level, const char *format, ...) {
         // The self-test asks for everything, to see how far an emulator got before it stopped.
-        static const bool everything = getenv("KESTREL_CORE_LOG_ALL") != nullptr;
-        if (level < RETRO_LOG_WARN && !everything) return;
+        if (level < RETRO_LOG_WARN && !getenv("KESTREL_CORE_LOG_ALL")) return;
         va_list list;
         va_start(list, format);
         __android_log_vprint(ANDROID_LOG_WARN, "kestrel-core", format, list);
