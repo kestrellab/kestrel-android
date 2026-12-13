@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using Kestrel.Netplay;
 
 // One player for SessionTest: "host" or "join <code>", with the lobby in KESTREL_LOBBY. Prints the room's code, and every
@@ -18,7 +19,11 @@ internal static class Program
         if (arguments[0] == "host")
         {
             var options = new Dictionary<string, string> { ["mgba_idle_optimization"] = "Remove Known" };
-            session = await NetplaySession.HostAsync(new NetplayGame("Test", "gba", "ab", "crc:00000001:4", 4, "mgba_libretro", options), "Windows");
+            // "host ps1": a console checked by memory (message 21).
+            var described = arguments.Length > 1 && arguments[1] == "ps1"
+                ? new NetplayGame("Test", "ps1", "ab", "crc:00000001:4", 4, "pcsx_rearmed_libretro", new Dictionary<string, string>())
+                : new NetplayGame("Test", "gba", "ab", "crc:00000001:4", 4, "mgba_libretro", options);
+            session = await NetplaySession.HostAsync(described, "Windows");
             Console.WriteLine("code " + session.Code);
         }
         else
@@ -36,7 +41,11 @@ internal static class Program
                 if (session.BeforeFrame(game)) { game.Run(session); session.AfterFrame(); Thread.Sleep(4); } else Thread.Sleep(2);
             }
         }) { IsBackground = true }.Start();
-        while (Console.ReadLine() is { } line) if (line == "leave") break;
+        while (Console.ReadLine() is { } line)
+        {
+            if (line == "leave") break;
+            if (line == "drift") game.Drift();
+        }
         session.Dispose();
         await Task.Delay(300);
     }
@@ -76,6 +85,18 @@ internal sealed class TestGame(bool joins) : INetplayGame
         for (var i = 0; i < 4096; i++) _memory[i] = BinaryPrimitives.ReadInt64BigEndian(state.AsSpan(4 + i * 8));
         _hidden = _memory[0];
     }
+
+    /// Its memory as SessionTest's Device gives it: the 4096 words, little-endian.
+    public byte[] MemoryPieceHash(int piece, int pieces)
+    {
+        var bytes = new byte[4096 * 8];
+        for (var i = 0; i < 4096; i++) BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(i * 8), _memory[i]);
+        long from = (long)bytes.Length * piece / pieces, to = (long)bytes.Length * (piece + 1) / pieces;
+        return SHA1.HashData(bytes.AsSpan((int)from, (int)(to - from)));
+    }
+
+    /// As SessionTest's Device.drift: this game now differs from the others'.
+    public void Drift() { unchecked { _memory[4095]++; } }
 
     public (int buttons, short lx, short ly, short rx, short ry) LocalInput() =>
         (_random.Next(65536), Stick(), Stick(), Stick(), Stick());

@@ -208,7 +208,8 @@ class SessionTest {
         }
 
         fun said(start: String) = lines.lastOrNull { it.startsWith(start) }
-        fun leave() { process.outputStream.run { write("leave\n".toByteArray()); flush() } }
+        fun leave() = say("leave")
+        fun say(line: String) { process.outputStream.run { write("$line\n".toByteArray()); flush() } }
 
         /** 700 more frames, the same here and there. */
         fun inStep(device: Device) {
@@ -421,6 +422,38 @@ class SessionTest {
         wait("the game is sent again") { friendGame.loads > loads }
         playing(host, friend)
         inStep(hostGame, friendGame)
+    }
+
+    /** The same with Windows' own online play hosting: its memory checks are the same as ours, until this game drifts. */
+    @Test fun aDriftFoundByMemoryWithWindowsHosting() {
+        val lobby = lobby()
+        val pc = windows(lobby, "host", "ps1")
+        wait("the PC's room: ${pc.lines}") { pc.said("code ") != null }
+        val here = join(lobby, "Android")
+        found(here)
+        here.accept()
+        val device = device(here, 2)
+        playing(here, players = 2)
+        // Four windows of 120 frames in step with no resend: the PC's checks equal ours.
+        wait("a while in step") { device.history.size > 600 }
+        assertEquals("no resend while in step", 1, device.loads)
+        Thread.sleep(3200)
+        device.drift()
+        wait("the game is sent again") { device.loads > 1 }
+        pc.inStep(device)
+    }
+
+    /** And with Windows joining: its checks find its drift, and it asks again. */
+    @Test fun aDriftFoundByMemoryWithWindowsJoining() {
+        val lobby = lobby()
+        val here = host(lobby, "Android", game = game.copy(system = "ps1", core = "pcsx_rearmed_libretro"))
+        device(here, 1)
+        val pc = windows(lobby, "join", "ABC234")
+        playing(here, players = 2)
+        Thread.sleep(4000)
+        assertTrue("no drift while in step: ${pc.lines}", pc.lines.none { "drifted" in it })
+        pc.say("drift")
+        wait("the PC finds its drift: ${pc.lines.takeLast(5)}") { pc.lines.any { "drifted" in it } }
     }
 
     /** A core with a counter that loading doesn't put back: every check differs, and sending the game again can't help. */
