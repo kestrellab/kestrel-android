@@ -61,7 +61,8 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
     LGPL-2.1-or-later, and OpenSSL (https://openssl.org), Apache-2.0. Inside Vita3K: dynarmic (0BSD), SDL 3 (Zlib), Boost
     (BSL-1.0), glslang (BSD-3-Clause), SPIRV-Cross (Apache-2.0), fmt, spdlog, yaml-cpp, pugixml, LibAtrac9, libfat16 and
     miniz (MIT), xxHash (BSD-2-Clause), cubeb (ISC), libadrenotools (BSD-2-Clause), substitute (LGPL-2.1), dlmalloc
-    (public domain), stb (MIT or public domain), VulkanMemoryAllocator-Hpp (CC0-1.0) and psvpfstools (no licence stated).
+    (public domain), stb (MIT or public domain), VulkanMemoryAllocator-Hpp (CC0-1.0) and psvpfstools
+    (https://github.com/Vita3K/psvpfstools, part of Vita3K; no licence file upstream).
 
 Inside ARMSX2, PCSX2 community patches: PlayStation 2 widescreen and no-interlacing patches. Licence: none stated.
 https://github.com/PCSX2/pcsx2_patches
