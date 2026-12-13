@@ -18,6 +18,8 @@ object EngineFiles {
             GameSystem.Psp -> "PPSSPP" to "PPSSPP"
             GameSystem.GameCube, GameSystem.Wii -> "Dolphin" to "dolphin-emu"
             // All it needs is built in: an empty place for the settings and shaders it writes, away from the player's files.
+            // Its shaders and icons; beside them the firmware, fonts and games the player installs, which an update keeps.
+            GameSystem.Vita -> "Vita3K" to "Vita3K"
             GameSystem.Ps2 -> return File(KestrelApp.context.filesDir, "Engines").apply { mkdirs() }
             else -> return null
         }
@@ -26,7 +28,10 @@ object EngineFiles {
         val version = BuildConfig.VERSION_CODE.toString()
         if (ready.isFile && ready.readText() == version) return root
         ready.delete()
-        val inside = File(root, place).apply { deleteRecursively(); mkdirs() }
+        val inside = File(root, place).apply {
+            if (system == GameSystem.Vita) listOf("shaders-builtin", "icons").forEach { File(this, it).deleteRecursively() } else deleteRecursively()
+            mkdirs()
+        }
         ZipInputStream(KestrelApp.context.assets.open("engines/$name.zip").buffered()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break

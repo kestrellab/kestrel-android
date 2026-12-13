@@ -118,12 +118,16 @@ object SystemFiles {
     /** Adds what it can of the files the player picked, and says what happened. */
     fun keep(uris: List<Uri>): String {
         val resolver = KestrelApp.context.contentResolver
+        var problem: String? = null
         val added = uris.mapNotNull { uri ->
             val name = runCatching {
                 resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
             }.getOrNull() ?: return@mapNotNull null
+            // The PlayStation Vita's are installed, not kept.
+            if (VitaSystem.isUpdate(name)) return@mapNotNull name.takeIf { VitaSystem.install(uri).also { if (it != null) problem = it } == null }
             name.takeIf { runCatching { keep(uri, name) }.getOrDefault(false) }
         }
+        problem?.let { why -> return if (added.isEmpty()) why else "Added ${added.joinToString(", ")}. $why" }
         return when {
             added.isEmpty() -> "None of those is a file a console here uses. The name has to match the one in the list."
             added.size == uris.size -> "Added ${added.joinToString(", ")}."

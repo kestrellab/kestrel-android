@@ -13,7 +13,7 @@ object Discs {
     val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol", "zso") + cards
 
     /** The consoles whose games are read where they are, and that this version plays. */
-    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2)
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita)
 
     sealed interface Kind
     class Plays(val system: GameSystem) : Kind

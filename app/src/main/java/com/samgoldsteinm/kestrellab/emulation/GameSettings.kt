@@ -110,11 +110,12 @@ object Resolution {
         Dreamcast to ("reicast_internal_resolution" to listOf("640x480", "1280x960", "1920x1440")),
         Psp to ("ppsspp_internal_resolution" to listOf("480x272", "960x544", "1440x816")),
         GameCube to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")), Wii to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")),
-        N3ds to ("citra_resolution_factor" to listOf("1", "2", "3")), Ps2 to ("armsx2_upscale" to listOf("1x", "2x", "3x", "4x")))
+        N3ds to ("citra_resolution_factor" to listOf("1", "2", "3")), Ps2 to ("armsx2_upscale" to listOf("1x", "2x", "3x", "4x")),
+        Vita to ("vita3k_resolution" to listOf("1x (960x544)", "1.5x", "2x")))
 
     fun choices(system: GameSystem): List<String> = known[system]?.second.orEmpty()
     /** GameCube, Wii, PlayStation 2 and 3DS count in multiples of the console's own: for the 3DS, of its top screen. */
-    fun label(system: GameSystem, choice: String) = choice.removeSuffix("x").toIntOrNull()?.let { if (system == Ps2) "${640 * it}x${448 * it}" else if (system == N3ds) "${400 * it}x${240 * it}" else "${640 * it}x${528 * it}" } ?: choice
+    fun label(system: GameSystem, choice: String) = if (system == Vita) mapOf("1.5x" to "1440x816", "2x" to "1920x1088")[choice] ?: "960x544" else choice.removeSuffix("x").toIntOrNull()?.let { if (system == Ps2) "${640 * it}x${448 * it}" else if (system == N3ds) "${400 * it}x${240 * it}" else "${640 * it}x${528 * it}" } ?: choice
     /** What a game starts with when nothing else is chosen. */
     fun usual(system: GameSystem): String? = known[system]?.let { system.options()[it.first] }
     fun options(system: GameSystem, own: String?): Map<String, String> =

@@ -33,7 +33,7 @@ jobs:
                virtualjaguar, prosystem, a5200, freeintv, pokemini, vecx, gw, o2em, freechaf,
                potator, sameduck, jollycv, vemulator, emuscv, geolith, uzem, fake08, lowresnx,
                jaxe, gametank, uw8, arduous, wasm4, tic80, melonds,
-               pcsx_rearmed, mupen64plus_next, mednafen_saturn, flycast, ppsspp, dolphin, azahar, armsx2]
+               pcsx_rearmed, mupen64plus_next, mednafen_saturn, flycast, ppsspp, dolphin, azahar, armsx2, vita3k]
     steps:
       - uses: actions/checkout@v4
       # A core is rebuilt only when its pin, its patches or the build script change.
@@ -42,7 +42,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/cores/${{ matrix.core }}
-          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles(format('cores/{0}.sh', contains(fromJSON('["mesen","mesens","mgba","clownmdemu"]'), matrix.core) && 'build-core' || 'build-more'), format('cores/{0}', contains(fromJSON('["pcsx_rearmed","mednafen_saturn","flycast","ppsspp","dolphin","azahar","armsx2"]'), matrix.core) && 'files.c' || 'none'), format('cores/patches/{0}-*.patch', matrix.core)) }}
+          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles(format('cores/{0}.sh', contains(fromJSON('["mesen","mesens","mgba","clownmdemu"]'), matrix.core) && 'build-core' || 'build-more'), format('cores/{0}', contains(fromJSON('["pcsx_rearmed","mednafen_saturn","flycast","ppsspp","dolphin","azahar","armsx2","vita3k"]'), matrix.core) && 'files.c' || 'none'), format('cores/patches/{0}-*.patch', matrix.core)) }}
       - name: Build from source
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -88,6 +88,9 @@ jobs:
           mkdir -p app/src/main/assets/engines && cp cores-built/ppsspp_assets.zip app/src/main/assets/engines/PPSSPP.zip
           cp cores-built/dolphin_parts.LICENSE.txt app/src/main/assets/licenses/Dolphin_parts.txt
           cp cores-built/dolphin_assets.zip app/src/main/assets/engines/Dolphin.zip
+          cp cores-built/vita3k_assets.zip app/src/main/assets/engines/Vita3K.zip
+          cp cores-built/vita3k_ffmpeg.LICENSE.txt app/src/main/assets/licenses/Vita3K_FFmpeg.txt
+          cp cores-built/vita3k_openssl.LICENSE.txt app/src/main/assets/licenses/OpenSSL.txt
           python3 tools/make_test_roms.py app/src/debug/assets/selftest
           python3 tools/make_test_roms.py --netplay app/src/debug/assets/netplay
       - name: Build

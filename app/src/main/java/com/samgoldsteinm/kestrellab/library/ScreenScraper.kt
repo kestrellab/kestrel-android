@@ -122,6 +122,7 @@ object ScreenScraper {
         GameSystem.Ps1 -> 57
         GameSystem.Ps2 -> 58
         GameSystem.Psp -> 61
+        GameSystem.Vita -> 62
         GameSystem.GameCube -> 13
         GameSystem.Wii -> 16
         GameSystem.N3ds -> 17

@@ -121,6 +121,8 @@ private fun faces(system: GameSystem, wii: WiiController? = null): Faces = when 
         left2 = Pad.L2 to "L2", right2 = Pad.R2 to "R2", stick = Stick.Second)
     GameSystem.Ps2 -> Faces(listOf(Pad.B to "✕", Pad.A to "○", Pad.Y to "□", Pad.X to "△"), left = Pad.L to "L1", right = Pad.R to "R1",
         left2 = Pad.L2 to "L2", right2 = Pad.R2 to "R2", stick = Stick.Second, second = true)
+    GameSystem.Vita -> Faces(listOf(Pad.B to "✕", Pad.A to "○", Pad.Y to "□", Pad.X to "△"), left = shoulderL, right = shoulderR,
+        stick = Stick.Second, second = true)
     GameSystem.Psp -> Faces(listOf(Pad.B to "✕", Pad.A to "○", Pad.Y to "□", Pad.X to "△"), left = shoulderL, right = shoulderR, stick = Stick.Second)
     GameSystem.Saturn -> Faces(listOf(Pad.B to "A", Pad.A to "B", Pad.R to "C", Pad.Y to "X", Pad.X to "Y", Pad.L to "Z"), select = null,
         left = Pad.L2 to "L", right = Pad.R2 to "R")

@@ -1710,6 +1710,20 @@ extern "C" JNIEXPORT int kestrel_open(const char *name) {
 // Kotlin's emulation/Native.kt. Session keeps start and stop from overlapping each other.
 #define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_com_samgoldsteinm_kestrellab_emulation_Native_##name
 
+// The PS Vita emulator installs the player's own firmware or font package (.PUP) into <system>/Vita3K/fs: 0 when done.
+JNI(jint, installVitaPup)(JNIEnv *env, jobject, jstring pup, jstring system) {
+    void *core = dlopen("libvita3k_libretro.so", RTLD_NOW | RTLD_LOCAL);
+    if (!core) {
+        LOG("dlopen libvita3k_libretro.so: %s", dlerror());
+        return -1;
+    }
+    using Install = int (*)(const char *, const char *);
+    const auto install = reinterpret_cast<Install>(dlsym(core, "kestrel_vita3k_install_pup"));
+    const int done = install ? install(text(env, pup).c_str(), text(env, system).c_str()) : -1;
+    dlclose(core);
+    return done;
+}
+
 JNI(jstring, start)(JNIEnv *env, jobject, jstring core, jbyteArray data, jstring path, jstring system, jstring saves,
                     jstring battery, jstring content, jobjectArray options, jboolean room) {
     if (auto old = swap(nullptr)) old->stop();
