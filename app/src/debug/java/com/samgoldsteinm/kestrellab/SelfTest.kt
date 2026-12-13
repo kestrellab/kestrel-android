@@ -148,12 +148,45 @@ object SelfTest {
         activity.intent.removeExtra("selftest")
         KestrelApp.scope.launch {
             try {
-                if (what == "all") everything() else upright()
+                when (what) { "all" -> everything(); "netplay" -> recordings(); else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
             }
             say("DONE $failures")
+        }
+    }
+
+    /** The online test in docs/online-cores.md, with tools/make_test_roms.py --netplay: lines to set beside the iPhone's and
+     *  Windows' results. It shows whether the same buttons give the same memory on every device, not that a game stays in step. */
+    private suspend fun recordings() {
+        val assets = KestrelApp.context.assets
+        fun asset(name: String) = assets.open("netplay/$name").use { it.readBytes() }
+        val record = java.nio.ByteBuffer.wrap(asset("recording.kinp")).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        check("the recording is one", record.int == 0x504E494B && record.get() == 1.toByte())
+        val players = record.get().toInt()
+        val frames = record.int
+        val pads = IntArray(frames * players * 5) { if (it % 5 == 0) record.int else record.short.toInt() }
+        val root = File(KestrelApp.context.filesDir, "netplay").apply { deleteRecursively() }
+        val system = File(root, "system").apply { mkdirs() }
+        val saves = File(root, "saves").apply { mkdirs() }
+        val content = File(root, "content").apply { mkdirs() }
+        File(system, "colecovision.rom").writeBytes(asset("colecoVision/colecovision.rom"))
+        for ((console, name) in listOf(GameSystem.Atari2600 to "atari2600/stir.a26", GameSystem.ColecoVision to "colecoVision/stir.col")) {
+            val program = asset(name)
+            val file = File(root, name.substringAfter('/')).apply { writeBytes(program) }
+            val problem = withContext(Dispatchers.IO) {
+                Native.start("lib${console.core}_libretro.so", program, file.path, system.path, saves.path, "", content.path, arrayOf("kestrel_seed", "1"), false)
+            }
+            check("${console.label} starts for the online test", problem == null, problem)
+            if (problem != null) continue
+            val found = withContext(Dispatchers.Default) { Native.recorded(pads, players) }.orEmpty()
+            val core = Native.coreName()
+            withContext(Dispatchers.IO) { Native.stop() }
+            check("${console.label} plays the recording through", found.size == frames / 120 * 2, found.size)
+            say("NET ${console.id} $core:android-arm64")
+            fun sha(data: ByteArray) = if (data.isEmpty()) "-" else java.security.MessageDigest.getInstance("SHA-1").digest(data).joinToString("") { "%02x".format(it) }
+            for (i in 0 until found.size / 2) say("NET ${console.id} ${(i + 1) * 120} ${sha(found[i * 2])} ${sha(found[i * 2 + 1])}")
         }
     }
 

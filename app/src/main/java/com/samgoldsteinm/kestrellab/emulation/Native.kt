@@ -62,6 +62,9 @@ object Native {
     external fun takeState(state: ByteArray): Boolean
     /** A frame without picture, sound or buttons. */
     external fun runQuietly()
+    /** The online test (docs/online-cores.md): five ints a player a frame, buttons and four axes; a state and the console's
+     *  memory after every 120 frames. */
+    external fun recorded(pads: IntArray, players: Int): Array<ByteArray>?
     /** Every option of the emulator as the game runs with it: key, value, key, value. */
     external fun options(): Array<String>
 }

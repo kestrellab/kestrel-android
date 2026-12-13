@@ -1049,6 +1049,46 @@ public:
         return result;
     }
 
+    // The test in docs/online-cores.md: from where the game is, one recorded frame of buttons for each frame run, players
+    // after the last reading nothing. Before the middle frame the state is saved and loaded straight back. After every 120
+    // frames, the state and the console's memory (either empty when the core has none), one after the other.
+    std::vector<std::vector<uint8_t>> recorded(const std::vector<int32_t> &pads, int players) {
+        std::vector<std::vector<uint8_t>> out;
+        if (players < 1 || players > 4) return out;
+        call([&] {
+            const size_t frames = pads.size() / size_t(players * 5);
+            auto state = [&] {
+                std::vector<uint8_t> data(core.serialize_size());
+                if (!data.empty() && !core.serialize(data.data(), data.size())) data.clear();
+                return data;
+            };
+            const Pad *was = held;
+            sound.muted = true;
+            held = frozen;
+            for (size_t f = 0; f < frames; f++) {
+                for (int port = 0; port < 4; port++) {
+                    const int32_t *at = port < players ? &pads[(f * size_t(players) + size_t(port)) * 5] : nullptr;
+                    frozen[port].buttons = at ? uint32_t(at[0]) : 0;
+                    for (int i = 0; i < 4; i++) frozen[port].axes[i] = at ? int16_t(at[1 + i]) : int16_t(0);
+                }
+                if (f == frames / 2) {
+                    const auto now = state();
+                    if (!now.empty()) core.unserialize(now.data(), now.size());
+                }
+                core.run();
+                played++;
+                if ((f + 1) % 120 == 0) {
+                    out.push_back(state());
+                    const auto *memory = static_cast<const uint8_t *>(core.get_memory_data(RETRO_MEMORY_SYSTEM_RAM));
+                    out.emplace_back(memory, memory ? memory + core.get_memory_size(RETRO_MEMORY_SYSTEM_RAM) : memory);
+                }
+            }
+            held = was;
+            sound.muted = false;
+        });
+        return out;
+    }
+
     // Takes over a global reference, or none to play on alone.
     void enter(JavaVM *vm, jobject global) {
         bool taken = false;
@@ -1800,6 +1840,22 @@ JNI(jboolean, takeState)(JNIEnv *env, jobject, jbyteArray state) {
     std::vector<uint8_t> data(size_t(env->GetArrayLength(state)));
     env->GetByteArrayRegion(state, 0, jsize(data.size()), reinterpret_cast<jbyte *>(data.data()));
     return host->state(data);
+}
+JNI(jobjectArray, recorded)(JNIEnv *env, jobject, jintArray pads, jint players) {
+    auto host = game();
+    if (!host) return nullptr;
+    std::vector<int32_t> all(size_t(env->GetArrayLength(pads)));
+    env->GetIntArrayRegion(pads, 0, jsize(all.size()), reinterpret_cast<jint *>(all.data()));
+    const auto found = host->recorded(all, players);
+    jobjectArray result = env->NewObjectArray(jsize(found.size()), env->FindClass("[B"), nullptr);
+    for (size_t i = 0; result && i < found.size(); i++) {
+        jbyteArray one = env->NewByteArray(jsize(found[i].size()));
+        if (!one) return nullptr;
+        env->SetByteArrayRegion(one, 0, jsize(found[i].size()), reinterpret_cast<const jbyte *>(found[i].data()));
+        env->SetObjectArrayElement(result, jsize(i), one);
+        env->DeleteLocalRef(one);
+    }
+    return result;
 }
 JNI(void, runQuietly)(JNIEnv *, jobject) { if (auto host = game()) host->quiet(); }
 JNI(jobjectArray, options)(JNIEnv *env, jobject) {

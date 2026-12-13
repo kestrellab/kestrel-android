@@ -85,6 +85,7 @@ jobs:
           cp cores-built/dolphin_parts.LICENSE.txt app/src/main/assets/licenses/Dolphin_parts.txt
           cp cores-built/dolphin_assets.zip app/src/main/assets/engines/Dolphin.zip
           python3 tools/make_test_roms.py app/src/debug/assets/selftest
+          python3 tools/make_test_roms.py --netplay app/src/debug/assets/netplay
       - name: Build
         env:
           SIGNING_KEY_P12: ${{ secrets.SIGNING_KEY_P12 }}

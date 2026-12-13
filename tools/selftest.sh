@@ -46,6 +46,8 @@ run() { # <what> <seconds>
 }
 
 run all 2500
+# The online test's recordings: lines starting NET, for docs/online-cores.md.
+run netplay 300
 # The same library on an upright phone.
 device shell wm size 1080x2340; device shell wm density 420; sleep 4
 run phone 150
