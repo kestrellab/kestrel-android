@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Icon
@@ -90,6 +91,9 @@ import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.R
 import com.samgoldsteinm.kestrellab.emulation.Pads
+import com.samgoldsteinm.kestrellab.emulation.GameSettings
+import com.samgoldsteinm.kestrellab.emulation.Mappings
+import com.samgoldsteinm.kestrellab.emulation.PadSource
 import com.samgoldsteinm.kestrellab.emulation.SaveState
 import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.Art
@@ -261,7 +265,7 @@ private fun Failed(game: Game) {
 /** Light on the card's edge, brightest at the top left. */
 private val cardRim = Brush.linearGradient(0f to Color.White.copy(alpha = 0.50f), 0.4f to Color.White.copy(alpha = 0.14f), 1f to Color.White.copy(alpha = 0.24f))
 
-private enum class Panel { Actions, Saves, Settings }
+private enum class Panel { Actions, Saves, Settings, Buttons }
 
 @Composable
 private fun PauseCard(game: Game) {
@@ -326,6 +330,8 @@ private fun PauseCard(game: Game) {
                             Session.changeSpeed(speeds[(speeds.indexOf(Session.speed) + 1) % speeds.size])
                         }
                         Action(Icons.Rounded.Tune, "Game settings", Modifier.weight(1f)) { panel = Panel.Settings }
+                        if (Pads.connected)
+                            Action(Icons.Rounded.SportsEsports, "Buttons", Modifier.weight(1f)) { panel = Panel.Buttons }
                         Action(Icons.Rounded.Refresh, "Restart", Modifier.weight(1f), enabled = !room) { Session.restart() }
                     }
                     if (!game.system.states) Txt("This console's emulator can't keep save states. Saves made inside a game still work.", 12f, weight = 500,
@@ -339,6 +345,7 @@ private fun PauseCard(game: Game) {
                 }
                 Panel.Saves -> SavesPanel(saves) { panel = Panel.Actions }
                 Panel.Settings -> SettingsPanel(game) { panel = Panel.Actions }
+                Panel.Buttons -> ButtonsPanel(game) { panel = Panel.Actions }
             }
         }
 
@@ -406,6 +413,37 @@ private fun SettingsPanel(game: Game, back: () -> Unit) {
     SwitchRow("Vibration", "A small tap for each touch button.", Prefs.vibration) { Prefs.vibration = it }
     SliderRow("Touch buttons", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
     SliderRow("Touch button size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }
+}
+
+/** What the controller's buttons do in this game, changed without leaving it. */
+@Composable
+private fun ButtonsPanel(game: Game, back: () -> Unit) {
+    val system = game.system
+    val own = GameSettings[game].mapping?.let(Mappings::find)?.takeIf { it.system == system }
+    val active = Mappings.active(game)
+    PanelHeading("Controller buttons", back)
+    Txt("Used for this game", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f))
+    ChoiceRow("As for every ${system.label} game", Mappings.chosen(system)?.name ?: "Standard", own == null) {
+        GameSettings.change(game) { copy(mapping = null) }
+    }
+    Mappings.of(system).forEach { item ->
+        ChoiceRow(item.name, "", own == item) { GameSettings.change(game) { copy(mapping = item.id) } }
+    }
+    LinkRow("A new mapping for this game") {
+        val made = Mappings.add(system)
+        Mappings.update(made.copy(name = game.title.take(40)))
+        GameSettings.change(game) { copy(mapping = made.id) }
+    }
+    if (active != null) {
+        Txt("${active.name}: what each button does", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(top = 10.dp))
+        val jobs = listOf(Option(0, "Nothing")) + consoleButtons(system).map { Option(it.first, it.second) }
+        PadSource.entries.forEach { source ->
+            PickRow(source.label, jobs, active.job(source)) { job -> Mappings.update(active.copy(jobs = active.jobs + (source to job))) }
+        }
+        LinkRow("Put every button back") { Mappings.update(active.copy(jobs = emptyMap())) }
+    } else {
+        Txt("Each button does the job of the one in the same place. Make a mapping to give them others.", 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+    }
 }
 
 @Composable

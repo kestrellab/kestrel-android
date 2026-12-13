@@ -1,3 +1,4 @@
+- With a controller, the pause menu has Buttons: change what each button does for the game you are playing.
 - 3DS games that use tilt and turn read this device's motion sensors.
 - Touch buttons in colour: Settings › Controls › Touch buttons › Colour.
 - Three more screen effects: Game Boy green for the Game Boy family, Soft LCD for handhelds and Arcade CRT for TV consoles (Settings, or a game's own settings).
