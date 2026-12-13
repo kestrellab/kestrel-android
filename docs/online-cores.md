@@ -167,8 +167,8 @@ on all three apps now.
 
 | Console | Shared build | Size | Forced options | Before it can be turned on |
 |---|---|---|---|---|
-| `atari2600` | stella @ f8fa2f1f, interp | small | | the iPhone moves from fb8838d8, five commits older, once its CI has loaded an old state in the new core. Android's patch is for reading numbers only |
-| `colecoVision` | gearcoleco @ cc4bea36, interp | small | | keypad patch for both players; same BIOS; Windows and iPhone build it for online if they use another |
+| `atari2600` | stella @ f8fa2f1f, interp, seed and no timed input clear (the iPhone session found that Stella cleared every input half a second of real time after starting, on another thread: a different frame on each device) | small | | the iPhone moves from fb8838d8, five commits older, once its CI has loaded an old state in the new core. Android's patch is for reading numbers only |
+| `colecoVision` | gearcoleco @ cc4bea36, interp, seed | small | | keypad patch for both players; same BIOS; Windows and iPhone build it for online if they use another |
 | `intellivision` | freeintv @ 23fdc033, interp | small | | the same; two BIOS files |
 | `atari5200` | a5200 @ 40c6f2f1, interp | small | | keypad patch for both players; which BIOS the core uses |
 | `segaCD` | clownmdemu @ 004044c2, interp | small, to be measured | | how a disc of several files is fingerprinted (below); no BIOS is used |
