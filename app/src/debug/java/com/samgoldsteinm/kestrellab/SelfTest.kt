@@ -589,8 +589,12 @@ object SelfTest {
 
     /** A game's own settings, seen and felt: effects, shapes, held buttons, a mapping, run-ahead. */
     private suspend fun options(game: Game) {
+        // RetroAchievements asked for while signed out: rcheevos says no, and the game plays on.
+        com.samgoldsteinm.kestrellab.emulation.Native.raGame(com.samgoldsteinm.kestrellab.emulation.Achievements.console(game.system))
         Session.play(game, fresh = true)
         if (!wait(20) { Session.stage == Session.Stage.Playing }) return check("a game starts for its settings", false, Session.problem)
+        delay(1000)
+        check("a game plays with achievements asked for, signed out", Session.stage == Session.Stage.Playing && Native.rate() > 0)
         delay(1500)
         for (effect in ScreenEffect.choices(game.system).drop(1)) {
             GameSettings.change(game) { copy(effect = effect) }
