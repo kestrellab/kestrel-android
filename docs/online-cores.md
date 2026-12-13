@@ -279,6 +279,11 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
   0xe20d0 and 0x101f98) reach the same values a little later on one than the other. A room starts every device from
   the host's state, so that start doesn't reach online play. The PC's clownmdemu-0002 gives its `long` fields LP64's size
   (PC build 456): its Sega CD state then equals Android's on every line, and the disc key of `stir2.cue` matches too.
+- MSX (`msx/stir.rom`, a cartridge for C-BIOS's MSX2+ machine, joystick and keyboard row 8, with `bluemsx_msxtype` Auto
+  and `bluemsx_rtc_source` "fixed epoch" so two cold starts agree; a room carries the RTC in the host's state). blueMSX's
+  states held the host's clock, file paths and leftover memory; patches bluemsx-0001 to 0006, the same in all three apps
+  and part of patch set k1, take them out. With 0001-0005, Android (build 90) and the iPhone agree on all 30 lines, state
+  and memory; the PC's memory lines agree, and its states follow 0006. Rooms carry the joypads only, no keyboard.
 - The programs clear all memory and set every flag they use, because some cores start random. Those cores also keep their
   random generator in their states, so for them only the memory lines are compared (Stella and Gearcoleco: "memory"), unless
   they have the seed patch. A program reads only the bits a console really drives.
@@ -290,7 +295,7 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
 
 1. The test above, with Atari 2600, ColecoVision and Intellivision.
 2. Section 1 (builds), section 3 (keypads) and those three, with Atari 5200.
-3. Sega CD and Neo Geo. Then MSX.
+3. Sega CD and Neo Geo. Then MSX (done).
 4. Sections 2, 4 and 5, with PlayStation. Then Saturn, Nintendo 64, GameCube, Neo Geo CD, Arcade.
 
 ## To be answered
