@@ -1,3 +1,5 @@
+- HD texture packs for GameCube, Wii, PSP, 3DS and Nintendo 64: turn on HD textures in a game's settings to use its pack from Texture Packs.
+- Sync brings texture packs and manuals from your other devices, through Google Drive and Share with iPhone, and lists this device's for them. A file that is already here, or already in the sync folder, is never sent or kept twice. Texture packs are off at first (they can be large); manuals are on.
 - Google Drive: your BIOS, system files and firmware now come by themselves with every sync, without picking them. Only what this device doesn't have yet; nothing is replaced. One you take back from the list stays back until you pick it again.
 - This phone as a controller: Settings, under Controls, finds Kestrel Lab on a PC, an iPhone or another Android on the same Wi-Fi. Type the code it shows, and this phone shows that console's touch buttons and plays as the next player, with rumble.
 - Phones as controllers: remove one connected phone from Settings.

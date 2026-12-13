@@ -1,5 +1,8 @@
 package com.samgoldsteinm.kestrellab.sync
 
+import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.library.Manuals
+import com.samgoldsteinm.kestrellab.emulation.TexturePacks
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
@@ -782,6 +785,60 @@ object Share : Source {
             }
         }
 
+        // HD texture packs and manuals, listed by what is in them so no file goes across twice: one the folder has already
+        // is named, not copied, and this device's own copy stands in for it.
+        val extrasBefore = own.textures.values + own.manuals.values
+        own.textures.clear()
+        own.manuals.clear()
+        if (Prefs.syncTextures) for ((path, file) in TexturePacks.local()) runCatching {
+            val blob = systemPrint(file)
+            if (folder.find(blob) == null) folder.name(Layout.extra(Layout.TEXTURES, path, blob.hash), blob, link(file, blob))
+            own.textures[path] = blob
+        }
+        if (Prefs.syncManuals) {
+            // Under the name another device already lists the same file by, so the lists agree.
+            val theirs = others.flatMap { it.catalog.manuals.entries }.associate { it.value.hash to it.key }
+            for ((game, file) in Manuals.ownFiles()) runCatching {
+                val blob = systemPrint(file)
+                val path = theirs[blob.hash] ?: (Layout.title(game.title) + "." + file.extension.lowercase())
+                if (path in own.manuals) return@runCatching
+                if (folder.find(blob) == null) folder.name(Layout.extra(Layout.MANUALS, path, blob.hash), blob, link(file, blob))
+                own.manuals[path] = blob
+            }
+        }
+
+        // Other devices' packs and manuals, put where they are used. Nothing here is replaced, and a file whose bytes are
+        // already here (under any name) is copied from here, not from the folder.
+        val mineByHash = HashMap<String, File>()
+        if (Prefs.syncTextures) TexturePacks.local().forEach { (path, file) -> own.textures[path]?.let { mineByHash.putIfAbsent(it.hash, file) } }
+        if (Prefs.syncManuals) Manuals.ownFiles().forEach { (_, file) -> runCatching { mineByHash.putIfAbsent(systemPrint(file).hash, file) } }
+        fun bring(blob: Blob, target: File): Boolean = runCatching {
+            val local = mineByHash[blob.hash]?.takeIf { it.isFile && it.length() == blob.size }
+            if (local != null) {
+                target.parentFile?.mkdirs()
+                val part = File(target.path + ".part")
+                local.copyTo(part, overwrite = true)
+                check(part.renameTo(target))
+            } else folder.fetch(blob, target)
+            mineByHash.putIfAbsent(blob.hash, target)
+            true
+        }.getOrDefault(false)
+        if (Prefs.syncTextures) for ((path, blob) in others.flatMap { it.catalog.textures.entries }) {
+            val target = TexturePacks.place(path) ?: continue
+            if (!target.exists() && (mineByHash.containsKey(blob.hash) || folder.find(blob) != null)) bring(blob, target)
+        }
+        if (Prefs.syncManuals) {
+            val taken = HashSet<String>()
+            for ((path, blob) in others.flatMap { it.catalog.manuals.entries }) {
+                if (blob.hash in mineByHash) continue
+                val game = Manuals.wants(path.substringAfterLast('/')) ?: continue
+                if (!taken.add(game.id) || folder.find(blob) == null) continue
+                val staged = File(storage, "manual-" + blob.hash)
+                if (bring(blob, staged)) Manuals.arrive(path.substringAfterLast('/'), staged)
+                staged.delete()
+            }
+        }
+
         // Which of the games here the folder knows, by what is in them. Only a size that matches is worth reading through.
         val sizes = library.values.filter { it.files.size == 1 && it.copy == null }.map { it.system to it.files.values.first().size }.toSet()
         val here = linkedMapOf<String, Game>()
@@ -998,7 +1055,9 @@ object Share : Source {
             .forEach { hash -> folder.files.filter { it.startsWith("Saves/") && hash in it }.forEach { File(root, it).delete() } }
 
         // And its system files, the same way.
-        val used = named + (others.map { it.catalog } + own).flatMap { it.system.values + it.games.values.flatMap { game -> game.files.values } }.map { it.hash }
+        val used = named + (others.map { it.catalog } + own).flatMap { it.system.values + it.textures.values + it.manuals.values + it.games.values.flatMap { game -> game.files.values } }.map { it.hash }
+        extrasBefore.filter { it.hash !in used }
+            .forEach { blob -> folder.files.filter { (it.startsWith(Layout.TEXTURES + "/") || it.startsWith(Layout.MANUALS + "/")) && blob.hash in it }.forEach { if (!File(root, it).delete()) unlink(it) } }
         systemBefore.values.filter { it.hash !in used }
             .forEach { blob -> folder.files.filter { it.startsWith("BIOS/") && blob.hash in it }.forEach { if (!File(root, it).delete()) unlink(it) } }
 

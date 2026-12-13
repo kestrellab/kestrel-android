@@ -230,6 +230,9 @@ object Layout {
             .joinToString(" ").let(::short).trim('.', ' ').ifEmpty { fallback }
 
     /** At most 80 characters and 140 bytes: a file's whole name may have 255, and a letter can take four. */
+    /** A game's title as a file name. */
+    fun title(text: String) = clean(text, "Manual")
+
     private fun short(text: String): String {
         var end = 0
         var bytes = 0
@@ -256,12 +259,17 @@ object Layout {
     }
 
     /** One of the player's BIOS or system files. */
-    fun system(file: String, hash: String): String {
+    fun system(file: String, hash: String): String = extra("BIOS", file, hash)
+
+    /** A BIOS, texture pack or manual file: `<kind folder>/<its folders>/<name> [<hash>].<ext>`, as the iPhone lays them out. */
+    fun extra(kind: String, file: String, hash: String): String {
         val name = file.substringAfterLast('/')
-        val ending = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else "." + clean(it, "bin") }
+        val ending = name.substringAfterLast('.', "").let { if (it.isEmpty() || '.' !in name) "" else "." + clean(it, "bin") }
         val folders = file.split('/').dropLast(1).joinToString("") { clean(it, "File") + "/" }
-        return "BIOS/$folders${clean(name.substringBeforeLast('.'), "File")} [$hash]$ending"
+        return "$kind/$folders${clean(if ('.' in name) name.substringBeforeLast('.') else name, "File")} [$hash]$ending"
     }
+    const val TEXTURES = "Texture packs"
+    const val MANUALS = "Manuals"
 
     // Beside a device's `catalog.json`.
     const val WANTS = "wants.json"
