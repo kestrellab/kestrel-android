@@ -50,6 +50,7 @@ object Native {
     /** The console's own speed, in frames a second. */
     external fun rate(): Float
     external fun shaderProblems(): Int
+    external fun motion(ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
     /** The loudest sample played so far, for the self-test. */
     external fun peak(): Int
     external fun coreName(): String

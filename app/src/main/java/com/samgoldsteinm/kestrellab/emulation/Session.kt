@@ -152,6 +152,7 @@ object Session {
                 Library.markPlayed(game.id)
                 since = System.currentTimeMillis()
                 stage = Stage.Playing
+                Motion.start(game.system)
                 Native.volume(Prefs.volume)
                 surface?.let(Native::surface)
                 applySettings()
@@ -186,6 +187,7 @@ object Session {
     fun pause() {
         if (paused || App.playing == null) return
         paused = true
+        Motion.stop()
         Pads.release()
         // In a room the menu opens over the game: the others are still playing.
         if (online != null) return
@@ -267,6 +269,7 @@ object Session {
     fun resume() {
         if (!paused || stage != Stage.Playing) return
         paused = false
+        App.playing?.let { Motion.start(it.system) }
         rewinding = false
         if (online != null) return
         since = System.currentTimeMillis()
@@ -283,6 +286,7 @@ object Session {
         online?.left?.invoke()
         online = null
         if (running) halt()
+        Motion.stop()
         countTime()
         App.playing = null
         Pads.release()

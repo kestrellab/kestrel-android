@@ -32,6 +32,8 @@
 #include "effects.h"
 
 static std::atomic<int> shaderProblems{0};
+// Acceleration in g and turning in radians a second, on the console's axes; a device lying still reads gravity alone.
+static std::atomic<float> motion[6] = {0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f};
 #include "libretro.h"
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "kestrel", __VA_ARGS__)
@@ -1577,6 +1579,15 @@ private:
                     return true;
                 };
                 return true;
+            case RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE: {
+                // The device's tilt and turn (the 3DS's motion sensor), already in the console's axes (Motion.kt).
+                auto *sensors = static_cast<retro_sensor_interface *>(data);
+                sensors->set_sensor_state = [](unsigned, retro_sensor_action, unsigned) { return true; };
+                sensors->get_sensor_input = [](unsigned port, unsigned id) -> float {
+                    return port == 0 && id < 6 ? motion[id].load(std::memory_order_relaxed) : 0.0f;
+                };
+                return true;
+            }
             case RETRO_ENVIRONMENT_GET_CAN_DUPE: *static_cast<bool *>(data) = true; return true;
             case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: static_cast<retro_log_callback *>(data)->log = log; return true;
             case RETRO_ENVIRONMENT_GET_LANGUAGE: *static_cast<unsigned *>(data) = RETRO_LANGUAGE_ENGLISH; return true;
@@ -1993,6 +2004,10 @@ JNI(void, input)(JNIEnv *, jobject, jint port, jint buttons, jint lx, jint ly, j
 }
 
 // A finger on the picture. Outside it, the touch is held at the nearest edge.
+JNI(void, motion)(JNIEnv *, jobject, jfloat ax, jfloat ay, jfloat az, jfloat gx, jfloat gy, jfloat gz) {
+    const float values[6] = {ax, ay, az, gx, gy, gz};
+    for (int i = 0; i < 6; i++) motion[i].store(values[i], std::memory_order_relaxed);
+}
 JNI(void, key)(JNIEnv *, jobject, jint code, jboolean down) {
     if (auto host = game()) host->key(unsigned(code), down);
 }
