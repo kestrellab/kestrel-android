@@ -74,10 +74,10 @@ index 0000000..6f679eb
 +target_compile_options(hakux_libretro PRIVATE -Wall -Wno-unused-parameter)
 diff --git a/native/libretro/libretro.c b/native/libretro/libretro.c
 new file mode 100644
-index 0000000..4cfb1f1
+index 0000000..9b38c5f
 --- /dev/null
 +++ b/native/libretro/libretro.c
-@@ -0,0 +1,801 @@
+@@ -0,0 +1,802 @@
 +/*
 + * Kestrel Lab: hakuX as a libretro core (hakux_libretro), for Kestrel Lab's Android app. Original Xbox games on
 + * hakuX's own core (its HLE kernel: no BIOS, MCPX ROM or hard disk image from the player), in place of the hakuX app's
@@ -126,6 +126,7 @@ index 0000000..4cfb1f1
 +#include <unistd.h>
 +
 +int hakux_audio_pull(int16_t *out, int frames); /* out_libretro.c */
++void nc_audio_set_paused(bool on);              /* out_libretro.c */
 +
 +static retro_environment_t environ_cb;
 +static retro_video_refresh_t video_cb;
