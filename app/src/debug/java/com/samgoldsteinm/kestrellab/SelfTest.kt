@@ -277,7 +277,10 @@ object SelfTest {
         App.open(Page.SystemFiles); shot("09-system-files"); App.back()
         App.quickMenu = true; shot("08-quick-menu"); App.quickMenu = false
 
-        for (system in GameSystem.entries) {
+        // What an emulator says along the way, kept in the log. The PlayStation 2 last: it is the newest, and a crash there
+        // would otherwise hide what follows.
+        android.system.Os.setenv("KESTREL_CORE_LOG_ALL", "1", true)
+        for (system in GameSystem.entries.sortedBy { it == GameSystem.Ps2 }) {
             val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") }
             if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)
             game?.let { together(it) }
