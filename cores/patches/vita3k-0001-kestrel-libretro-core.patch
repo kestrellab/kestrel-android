@@ -46,7 +46,7 @@ index 4236558b..a85dffbd 100644
  
  file(GLOB LIBATRAC9_SOURCES
 diff --git a/vita3k/CMakeLists.txt b/vita3k/CMakeLists.txt
-index a364b3c1..1ee6a24f 100644
+index a364b3c1..486b603e 100644
 --- a/vita3k/CMakeLists.txt
 +++ b/vita3k/CMakeLists.txt
 @@ -89,7 +89,17 @@ add_subdirectory(gdbstub)
@@ -62,7 +62,7 @@ index a364b3c1..1ee6a24f 100644
 +		performance.cpp
 +	)
 +	target_include_directories(vita3k PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-+	target_link_libraries(vita3k PRIVATE SDL3::SDL3 EGL GLESv3 android log)
++	target_link_libraries(vita3k PRIVATE SDL3::SDL3 pugixml::pugixml EGL GLESv3 android log)
 +	set_target_properties(vita3k PROPERTIES LINK_FLAGS "-Wl,--exclude-libs,ALL")
 +elseif(ANDROID)
  	add_library(vita3k SHARED
@@ -125,10 +125,10 @@ index a44df033..556bb0de 100644
          return;
 diff --git a/vita3k/libretro/libretro.cpp b/vita3k/libretro/libretro.cpp
 new file mode 100644
-index 00000000..56833583
+index 00000000..22d2fc80
 --- /dev/null
 +++ b/vita3k/libretro/libretro.cpp
-@@ -0,0 +1,952 @@
+@@ -0,0 +1,953 @@
 +// Kestrel Lab: Vita3K as a libretro core, for a frontend that gives it an OpenGL ES context.
 +//
 +// Vita3K runs as it does in its own app: its CPU, sound and display threads, and its OpenGL renderer on a render thread.
@@ -160,6 +160,7 @@ index 00000000..56833583
 +#include <emuenv/state.h>
 +#include <modules/module_parent.h>
 +#include <packages/functions.h>
++#include <packages/sfo.h>
 +#include <renderer/frame_host.h>
 +#include <touch/functions.h>
 +#include <touch/state.h>

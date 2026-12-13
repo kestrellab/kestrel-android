@@ -236,7 +236,8 @@ if [[ $core == vita3k ]]; then
       --cc="$tools/aarch64-linux-android$api-clang" --cxx="$tools/aarch64-linux-android$api-clang++" --ar="$tools/llvm-ar" \
       --nm="$tools/llvm-nm" --ranlib="$tools/llvm-ranlib" --strip="$tools/llvm-strip" --enable-pic --disable-doc \
       --enable-runtime-cpudetect --disable-autodetect --disable-shared --enable-static --disable-programs --disable-debug \
-      --disable-everything "${parts[@]}" > /dev/null && make -j"$jobs" > /dev/null && make install > /dev/null)
+      --disable-everything "${parts[@]}" > /dev/null && make -j"$jobs" > /dev/null && make install > /dev/null \
+      && cp libavcodec/codec_internal.h "$deps/ffmpeg/include/libavcodec/") # Vita3K calls a decoder directly, as its own copy allows
     echo "Built FFmpeg 7.1.1"
   fi
 fi
