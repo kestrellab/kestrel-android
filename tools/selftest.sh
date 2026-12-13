@@ -45,6 +45,8 @@ run() { # <what> <seconds>
     free -m; sudo dmesg 2>/dev/null | grep -iE "killed|segfault|trap" | tail -5
 }
 
+# One part only, for a quick look (the workflow's "only" input).
+if [ -n "${ONLY:-}" ]; then run "$ONLY" 600; exit 0; fi
 run all 2500
 # The online test's recordings: lines starting NET, for docs/online-cores.md.
 run netplay 300
