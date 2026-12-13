@@ -78,7 +78,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
           rustup target add aarch64-linux-android
-          cargo install cargo-ndk --version 3.5.7 --locked
+          cargo install cargo-ndk --version 3.5.4 --locked
           bash cores/build-touchhle.sh
       - uses: actions/upload-artifact@v4
         with:
