@@ -1,0 +1,970 @@
+Kestrel Lab: hakuX as a libretro core (hakux_libretro) for Kestrel Lab's Android app.
+
+- native/libretro/libretro.c: the front end, in place of the app's SDL one (native/app/app_main.c). The core boots and
+  runs on its own thread as in the app; the HLE GPU presents (native/app/present.c, as it is) into an AImageReader's
+  window, whose pictures are drawn into the frontend's OpenGL ES framebuffer. Controllers from the frontend (players
+  1-4), rumble back; the emulation pauses when the frontend stops running frames. The hard disk is <saves>/hakuX/hdd,
+  the HLE GPU's caches <system>/hakuX/hle. One game per process, as in the app (the core can't stop yet).
+- native/libretro/out_libretro.c: the APU's output ring drained by the frontend's frames, in place of out.c's AAudio.
+- native/cmake/libretro.cmake, KESTREL_LIBRETRO in native/CMakeLists.txt and native/cmake/hle.cmake: the target, and
+  the output file swapped. Nothing changes when KESTREL_LIBRETRO is off.
+
+diff --git a/native/CMakeLists.txt b/native/CMakeLists.txt
+index 99fbd3e..c85c23e 100644
+--- a/native/CMakeLists.txt
++++ b/native/CMakeLists.txt
+@@ -6,6 +6,9 @@
+ cmake_minimum_required(VERSION 3.20)
+ project(hakux_native C CXX)
+ 
++# Kestrel Lab: the libretro core instead of the app's library (its sound pulled by the frontend, not AAudio).
++option(KESTREL_LIBRETRO "Build hakux_libretro" OFF)
++
+ set(CMAKE_C_STANDARD 11)
+ set(CMAKE_CXX_STANDARD 20)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+@@ -122,3 +125,8 @@ target_link_libraries(nc_slirp PRIVATE hakux_native)   # nc_log
+ 
+ # The hakuX app's native core library (native/app, cmake/app.cmake).
+ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/app.cmake")
++
++# Kestrel Lab: the libretro core (cmake/libretro.cmake).
++if(KESTREL_LIBRETRO)
++  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/libretro.cmake")
++endif()
+diff --git a/native/cmake/hle.cmake b/native/cmake/hle.cmake
+index c2ca639..8d1a560 100644
+--- a/native/cmake/hle.cmake
++++ b/native/cmake/hle.cmake
+@@ -92,9 +92,15 @@ target_link_libraries(hakux_hle PUBLIC nc_glib nc_volk nc_spirv_reflect glslang
+ # The MCPX APU: xemu's device (hw/xbox/mcpx/apu) ported onto the core's own
+ # services (native/dev/apu/apu_base.h).
+ set(NC_APU "${CMAKE_CURRENT_SOURCE_DIR}/dev/apu")
++# Kestrel Lab: the libretro core's output, pulled by the frontend, in place of the AAudio stream.
++if(KESTREL_LIBRETRO)
++  set(NC_APU_OUT "${CMAKE_CURRENT_SOURCE_DIR}/libretro/out_libretro.c")
++else()
++  set(NC_APU_OUT "${NC_APU}/out.c")
++endif()
+ add_library(hakux_apu STATIC
+   ${NC_APU}/apu.c
+-  ${NC_APU}/out.c
++  ${NC_APU_OUT}
+   ${NC_APU}/state.c
+   ${NC_APU}/dsp/debug.c
+   ${NC_APU}/dsp/dsp.c
+diff --git a/native/cmake/libretro.cmake b/native/cmake/libretro.cmake
+new file mode 100644
+index 0000000..6f679eb
+--- /dev/null
++++ b/native/cmake/libretro.cmake
+@@ -0,0 +1,13 @@
++# Kestrel Lab: hakuX as a libretro core (libhakux_libretro.so) for Kestrel Lab's Android app, in place of the app's
++# SDL front end (native/app/app_main.c). native/libretro/libretro.c is the front end; present.c and vsync.c are the
++# app's, as they are. No SDL3 and no adrenotools: the frontend owns the window, and the system Vulkan driver is used.
++add_library(hakux_libretro SHARED
++  "${CMAKE_CURRENT_SOURCE_DIR}/libretro/libretro.c"
++  "${CMAKE_CURRENT_SOURCE_DIR}/app/present.c"
++  "${CMAKE_CURRENT_SOURCE_DIR}/app/vsync.c"
++)
++target_include_directories(hakux_libretro PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/libretro")
++target_link_libraries(hakux_libretro PRIVATE hakux_native hakux_hle android nativewindow EGL GLESv3 log)
++target_link_options(hakux_libretro PRIVATE -Wl,--exclude-libs,ALL -Wl,--gc-sections)
++set_target_properties(hakux_libretro PROPERTIES C_VISIBILITY_PRESET hidden)
++target_compile_options(hakux_libretro PRIVATE -Wall -Wno-unused-parameter)
+diff --git a/native/libretro/libretro.c b/native/libretro/libretro.c
+new file mode 100644
+index 0000000..4cfb1f1
+--- /dev/null
++++ b/native/libretro/libretro.c
+@@ -0,0 +1,801 @@
++/*
++ * Kestrel Lab: hakuX as a libretro core (hakux_libretro), for Kestrel Lab's Android app. Original Xbox games on
++ * hakuX's own core (its HLE kernel: no BIOS, MCPX ROM or hard disk image from the player), in place of the hakuX app's
++ * SDL front end (native/app/app_main.c), which this replaces; the rest of native/app (present.c, vsync.c) is used as it is.
++ *
++ * - The core boots and runs on its own thread, as in the app. Its HLE GPU presents through its own Vulkan swapchain
++ *   (present.c) into a window of ours: an AImageReader's. Each picture is a hardware buffer, drawn into the frontend's
++ *   OpenGL ES framebuffer (as Kestrel Lab's Eden core does).
++ * - Sound: the APU's ring, pulled each frame (out_libretro.c in place of out.c's AAudio stream).
++ * - Controllers: the frontend's pads, players 1-4, as Xbox controllers (White and Black on L and R, as xemu has them);
++ *   rumble back through the frontend.
++ * - The frontend pauses by not running frames: after a moment without one the emulation pauses (the app's onPause),
++ *   and resumes with the next.
++ * - Folders: <saves>/hakuX/hdd is the console's hard disk (the games' saves, a folder of partitions, made empty the
++ *   first time); <system>/hakuX holds the HLE GPU's shader and pipeline caches. Network off (the core's default).
++ * - Like the app, it runs one game per process: the core has no way to stop yet, so after a game it stays paused, and
++ *   another game needs the process started again (the frontend is told why).
++ */
++#include "native/app/app.h"
++#include "native/core/core.h"
++#include "native/core/options.h"
++#include "native/dev/usb.h"
++#include "native/kernel/kernel.h"
++#include "native/hle/hle_native.h"
++
++#include "libretro.h"
++
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
++#include <GLES3/gl3.h>
++#include <GLES2/gl2ext.h>
++#include <android/hardware_buffer.h>
++#include <android/native_window.h>
++#include <dlfcn.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <pthread.h>
++#include <signal.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <sys/syscall.h>
++#include <time.h>
++#include <unistd.h>
++
++int hakux_audio_pull(int16_t *out, int frames); /* out_libretro.c */
++
++static retro_environment_t environ_cb;
++static retro_video_refresh_t video_cb;
++static retro_audio_sample_batch_t audio_batch_cb;
++static retro_input_poll_t poll_cb;
++static retro_input_state_t input_cb;
++static retro_log_printf_t log_cb;
++static struct retro_rumble_interface rumble;
++static struct retro_hw_render_callback hw;
++
++static NcCore g_core;
++static int g_disc_fd = -1;
++static int g_core_state; /* 0 booting, 1 running, -1 stopped */
++static bool g_loaded, g_booted_once, g_ended, g_paused_by_us;
++static uint64_t g_last_run_ms;
++static int g_width = 1280, g_height = 720;
++static unsigned g_players = 1;
++static uint16_t g_rumble[4][2];
++
++static uint64_t now_ms(void)
++{
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
++}
++
++static void say(enum retro_log_level level, const char *fmt, ...)
++{
++    char text[1024];
++    va_list args;
++    va_start(args, fmt);
++    vsnprintf(text, sizeof(text), fmt, args);
++    va_end(args);
++    if (log_cb) {
++        log_cb(level, "[hakuX] %s\n", text);
++    }
++    nc_log("hakuX-libretro", "%s", text);
++}
++
++static void message(const char *text)
++{
++    struct retro_message note = {text, 600};
++    environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &note);
++}
++
++static bool refuse(const char *why)
++{
++    say(RETRO_LOG_ERROR, "%s", why);
++    message(why);
++    return false;
++}
++
++static void shut_down(const char *why)
++{
++    if (g_ended) {
++        return;
++    }
++    g_ended = true;
++    if (why) {
++        say(RETRO_LOG_ERROR, "%s", why);
++        message(why);
++    }
++    environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
++}
++
++static const char *option(const char *key)
++{
++    struct retro_variable var = {key, NULL};
++    return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value ? var.value : NULL;
++}
++
++// ---- The window the HLE GPU presents to: an AImageReader's, from libmediandk (opened at run time) --------------------
++
++typedef struct AImageReader AImageReader;
++typedef struct AImage AImage;
++#define KESTREL_FORMAT_RGBA_8888 1 /* AIMAGE_FORMAT_RGBA_8888 */
++
++static struct {
++    int (*newWithUsage)(int32_t, int32_t, int32_t, uint64_t, int32_t, AImageReader **);
++    int (*getWindow)(AImageReader *, ANativeWindow **);
++    int (*acquireLatestImageAsync)(AImageReader *, AImage **, int *);
++    void (*deleteReader)(AImageReader *);
++    int (*getHardwareBuffer)(const AImage *, AHardwareBuffer **);
++    void (*deleteAsync)(AImage *, int);
++} media;
++
++static bool media_load(void)
++{
++    void *lib = dlopen("libmediandk.so", RTLD_NOW);
++    if (!lib) {
++        return false;
++    }
++    media.newWithUsage = dlsym(lib, "AImageReader_newWithUsage");
++    media.getWindow = dlsym(lib, "AImageReader_getWindow");
++    media.acquireLatestImageAsync = dlsym(lib, "AImageReader_acquireLatestImageAsync");
++    media.deleteReader = dlsym(lib, "AImageReader_delete");
++    media.getHardwareBuffer = dlsym(lib, "AImage_getHardwareBuffer");
++    media.deleteAsync = dlsym(lib, "AImage_deleteAsync");
++    return media.newWithUsage && media.getWindow && media.acquireLatestImageAsync && media.deleteReader &&
++           media.getHardwareBuffer && media.deleteAsync;
++}
++
++static AImageReader *g_reader;
++static ANativeWindow *g_window; /* the HLE GPU's swapchain is on it; NULL while there is no GL context */
++/* Held while the presenter uses the window, so it isn't released under the swapchain. */
++static pthread_mutex_t g_present_lock = PTHREAD_MUTEX_INITIALIZER;
++
++static bool reader_open(int width, int height)
++{
++    const uint64_t usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT;
++    if (media.newWithUsage(width, height, KESTREL_FORMAT_RGBA_8888, usage, 4, &g_reader) != 0 || !g_reader) {
++        g_reader = NULL;
++        return false;
++    }
++    ANativeWindow *window = NULL;
++    if (media.getWindow(g_reader, &window) != 0 || !window) {
++        media.deleteReader(g_reader);
++        g_reader = NULL;
++        return false;
++    }
++    ANativeWindow_acquire(window);
++    pthread_mutex_lock(&g_present_lock);
++    g_window = window;
++    pthread_mutex_unlock(&g_present_lock);
++    return true;
++}
++
++static void reader_close(void)
++{
++    pthread_mutex_lock(&g_present_lock);
++    ANativeWindow *window = g_window;
++    g_window = NULL;
++    if (window) {
++        nc_present_frame(NULL); /* the HLE GPU lets go of its surface and swapchain on the window */
++    }
++    pthread_mutex_unlock(&g_present_lock);
++    if (window) {
++        ANativeWindow_release(window);
++    }
++    if (g_reader) {
++        media.deleteReader(g_reader);
++    }
++    g_reader = NULL;
++}
++
++// ---- Drawing a presented picture into the frontend's framebuffer -----------------------------------------------------
++
++static PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC getNativeClientBuffer;
++static PFNEGLCREATEIMAGEKHRPROC createImage;
++static PFNEGLDESTROYIMAGEKHRPROC destroyImage;
++static PFNEGLCREATESYNCKHRPROC createSync;
++static PFNEGLDESTROYSYNCKHRPROC destroySync;
++static PFNEGLWAITSYNCKHRPROC waitSync;
++static PFNEGLDUPNATIVEFENCEFDANDROIDPROC dupFence;
++static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC imageTargetTexture;
++
++#define KNOWN_IMAGES 8 /* the reader cycles through 4 buffers; a resize brings new ones */
++static struct {
++    GLuint program, texture, vao;
++    struct { AHardwareBuffer *buffer; EGLImageKHR image; } known[KNOWN_IMAGES];
++    unsigned next;
++    bool ready;
++} pic;
++
++static GLuint compile(GLenum kind, const char *text)
++{
++    GLuint shader = glCreateShader(kind);
++    glShaderSource(shader, 1, &text, NULL);
++    glCompileShader(shader);
++    GLint ok = 0;
++    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
++    if (!ok) {
++        char log[512];
++        glGetShaderInfoLog(shader, sizeof(log), NULL, log);
++        say(RETRO_LOG_ERROR, "shader: %s", log);
++    }
++    return shader;
++}
++
++static bool picture_make(void)
++{
++    getNativeClientBuffer = (PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC)eglGetProcAddress("eglGetNativeClientBufferANDROID");
++    createImage = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
++    destroyImage = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
++    createSync = (PFNEGLCREATESYNCKHRPROC)eglGetProcAddress("eglCreateSyncKHR");
++    destroySync = (PFNEGLDESTROYSYNCKHRPROC)eglGetProcAddress("eglDestroySyncKHR");
++    waitSync = (PFNEGLWAITSYNCKHRPROC)eglGetProcAddress("eglWaitSyncKHR");
++    dupFence = (PFNEGLDUPNATIVEFENCEFDANDROIDPROC)eglGetProcAddress("eglDupNativeFenceFDANDROID");
++    imageTargetTexture = (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
++    if (!getNativeClientBuffer || !createImage || !destroyImage || !imageTargetTexture) {
++        return false;
++    }
++    static const char *vertex = "#version 300 es\n"
++                                "out vec2 uv;\n"
++                                "void main() {\n"
++                                "  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
++                                "  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
++                                "  uv = vec2(p.x, 1.0 - p.y);\n" /* the buffer's first row is the picture's top */
++                                "}\n";
++    static const char *fragment = "#version 300 es\n"
++                                  "#extension GL_OES_EGL_image_external_essl3 : require\n"
++                                  "precision mediump float;\n"
++                                  "uniform samplerExternalOES picture;\n"
++                                  "in vec2 uv;\n"
++                                  "out vec4 colour;\n"
++                                  "void main() { colour = vec4(texture(picture, uv).rgb, 1.0); }\n";
++    pic.program = glCreateProgram();
++    GLuint v = compile(GL_VERTEX_SHADER, vertex), f = compile(GL_FRAGMENT_SHADER, fragment);
++    glAttachShader(pic.program, v);
++    glAttachShader(pic.program, f);
++    glLinkProgram(pic.program);
++    glDeleteShader(v);
++    glDeleteShader(f);
++    GLint linked = 0;
++    glGetProgramiv(pic.program, GL_LINK_STATUS, &linked);
++    if (!linked) {
++        return false;
++    }
++    glGenTextures(1, &pic.texture);
++    glGenVertexArrays(1, &pic.vao);
++    pic.ready = true;
++    return true;
++}
++
++static void picture_forget(void)
++{
++    EGLDisplay display = eglGetCurrentDisplay();
++    for (unsigned i = 0; i < KNOWN_IMAGES; i++) {
++        if (pic.known[i].image != EGL_NO_IMAGE_KHR && pic.known[i].buffer) {
++            destroyImage(display, pic.known[i].image);
++        }
++        pic.known[i].buffer = NULL;
++        pic.known[i].image = EGL_NO_IMAGE_KHR;
++    }
++}
++
++static void picture_destroy(void)
++{
++    if (!pic.ready) {
++        return;
++    }
++    picture_forget();
++    glDeleteTextures(1, &pic.texture);
++    glDeleteVertexArrays(1, &pic.vao);
++    glDeleteProgram(pic.program);
++    pic.ready = false;
++}
++
++static EGLImageKHR image_for(EGLDisplay display, AHardwareBuffer *buffer)
++{
++    for (unsigned i = 0; i < KNOWN_IMAGES; i++) {
++        if (pic.known[i].buffer == buffer) {
++            return pic.known[i].image;
++        }
++    }
++    EGLint attributes[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
++    EGLImageKHR image = createImage(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID,
++                                    getNativeClientBuffer(buffer), attributes);
++    if (image == EGL_NO_IMAGE_KHR) {
++        return image;
++    }
++    const unsigned slot = pic.next++ % KNOWN_IMAGES;
++    if (pic.known[slot].buffer && pic.known[slot].image != EGL_NO_IMAGE_KHR) {
++        destroyImage(display, pic.known[slot].image);
++    }
++    pic.known[slot].buffer = buffer;
++    pic.known[slot].image = image;
++    return image;
++}
++
++/* Draws the reader's newest picture, if there is one; false when there is nothing new. */
++static bool picture_draw(void)
++{
++    if (!pic.ready || !g_reader) {
++        return false;
++    }
++    AImage *image = NULL;
++    int acquired = -1;
++    if (media.acquireLatestImageAsync(g_reader, &image, &acquired) != 0 || !image) {
++        return false;
++    }
++    AHardwareBuffer *buffer = NULL;
++    media.getHardwareBuffer(image, &buffer);
++    EGLDisplay display = eglGetCurrentDisplay();
++    if (acquired >= 0) {
++        /* The GPU waits for the HLE GPU's drawing to finish; the fence's descriptor now belongs to EGL. */
++        EGLint attributes[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, acquired, EGL_NONE};
++        EGLSyncKHR rendered = createSync ? createSync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes) : EGL_NO_SYNC_KHR;
++        if (rendered != EGL_NO_SYNC_KHR) {
++            waitSync(display, rendered, 0);
++            destroySync(display, rendered);
++        } else {
++            close(acquired);
++        }
++    }
++    EGLImageKHR shown = buffer ? image_for(display, buffer) : EGL_NO_IMAGE_KHR;
++    bool drawn = false;
++    if (shown != EGL_NO_IMAGE_KHR) {
++        glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)hw.get_current_framebuffer());
++        glViewport(0, 0, g_width, g_height);
++        glDisable(GL_BLEND);
++        glDisable(GL_DEPTH_TEST);
++        glDisable(GL_SCISSOR_TEST);
++        glDisable(GL_CULL_FACE);
++        glUseProgram(pic.program);
++        glActiveTexture(GL_TEXTURE0);
++        glBindTexture(GL_TEXTURE_EXTERNAL_OES, pic.texture);
++        imageTargetTexture(GL_TEXTURE_EXTERNAL_OES, shown);
++        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++        glUniform1i(glGetUniformLocation(pic.program, "picture"), 0);
++        glBindVertexArray(pic.vao);
++        glDrawArrays(GL_TRIANGLES, 0, 3);
++        glBindVertexArray(0);
++        glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
++        glUseProgram(0);
++        drawn = true;
++    }
++    /* The buffer goes back to the HLE GPU once this frame's reading of it is done. */
++    int released = -1;
++    if (createSync && dupFence) {
++        EGLSyncKHR done = createSync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
++        if (done != EGL_NO_SYNC_KHR) {
++            glFlush();
++            released = dupFence(display, done);
++            destroySync(display, done);
++        }
++    }
++    if (released < 0) {
++        glFinish();
++    }
++    media.deleteAsync(image, released);
++    return drawn;
++}
++
++// ---- The presenter: the HLE GPU's frames into the reader's window, on a thread of its own ------------------------------
++
++/* As the app's window thread does: once per display refresh, the newest frame (present.c waits for the panel). */
++static void *present_thread(void *arg)
++{
++    (void)arg;
++    for (;;) {
++        bool shown = false;
++        pthread_mutex_lock(&g_present_lock);
++        if (g_window && __atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) >= 0 && !nc_paused()) {
++            shown = nc_present_frame(g_window);
++        }
++        pthread_mutex_unlock(&g_present_lock);
++        if (!shown) {
++            usleep(8000);
++        }
++    }
++    return NULL;
++}
++
++// ---- The core's thread, its faults, its pause --------------------------------------------------------------------------
++
++static void *core_thread(void *arg)
++{
++    (void)arg;
++    if (!nc_core_boot(&g_core, g_disc_fd)) {
++        say(RETRO_LOG_ERROR, "core: boot failed");
++        if (!nc_hle_fatal()) {
++            nc_hle_set_fatal(NC_FATAL_BOOT, "The game stopped while starting.");
++        }
++        __atomic_store_n(&g_core_state, -1, __ATOMIC_RELEASE);
++        return NULL;
++    }
++    __atomic_store_n(&g_core_state, 1, __ATOMIC_RELEASE);
++    nc_core_run(&g_core);
++    say(RETRO_LOG_INFO, "core: stopped");
++    __atomic_store_n(&g_core_state, -1, __ATOMIC_RELEASE);
++    return NULL;
++}
++
++/* SIGSEGV/SIGBUS: the core's own faults first (its device registers, dirty tracking, the call-ret stack), anything else
++ * to whoever handled them before, as the app does (native/app/app_main.c): the handler goes to the kernel directly, in
++ * front of ART's signal chain, which would otherwise take each of the guest's device-register accesses first. */
++struct k_sigaction {
++    void (*handler)(int, siginfo_t *, void *);
++    unsigned long flags;
++    void (*restorer)(void);
++    uint64_t mask;
++};
++static struct k_sigaction g_old_segv, g_old_bus;
++
++static void on_fault(int sig, siginfo_t *info, void *ctx)
++{
++    if (nc_core_fault(&g_core, sig, info, ctx)) {
++        return;
++    }
++    struct k_sigaction *old = sig == SIGBUS ? &g_old_bus : &g_old_segv;
++    void (*h)(int, siginfo_t *, void *) = old->handler;
++    if (h == (void *)SIG_DFL || h == (void *)SIG_IGN) {
++        struct k_sigaction dfl = {0};
++        syscall(__NR_rt_sigaction, sig, &dfl, NULL, sizeof(uint64_t)); /* the fault repeats: default action */
++        return;
++    }
++    if (old->flags & SA_SIGINFO) {
++        h(sig, info, ctx);
++    } else {
++        ((void (*)(int))(void *)h)(sig);
++    }
++}
++
++static void install_fault_handler(void)
++{
++    struct k_sigaction sa = {0};
++    sa.handler = on_fault;
++    sa.flags = SA_SIGINFO | SA_ONSTACK;
++    syscall(__NR_rt_sigaction, SIGSEGV, &sa, &g_old_segv, sizeof(uint64_t));
++    syscall(__NR_rt_sigaction, SIGBUS, &sa, &g_old_bus, sizeof(uint64_t));
++}
++
++static void set_paused(bool on)
++{
++    if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) != 1) {
++        return;
++    }
++    nc_kernel_set_paused(&g_core.kernel, on);
++    nc_audio_set_paused(on);
++}
++
++/* The frontend stopped running frames (its pause card, the app in the background): the emulation pauses. */
++static void *pause_watch(void *arg)
++{
++    (void)arg;
++    for (;;) {
++        usleep(50000);
++        if (g_loaded && !g_paused_by_us && now_ms() - __atomic_load_n(&g_last_run_ms, __ATOMIC_RELAXED) > 250) {
++            g_paused_by_us = true;
++            set_paused(true);
++        }
++    }
++    return NULL;
++}
++
++// ---- Controllers ----------------------------------------------------------------------------------------------------
++
++static uint8_t analog_button(unsigned port, unsigned id)
++{
++    int16_t v = input_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON, id);
++    if (v <= 0 && input_cb(port, RETRO_DEVICE_JOYPAD, 0, id)) {
++        v = 0x7fff;
++    }
++    return (uint8_t)(v <= 0 ? 0 : v >> 7);
++}
++
++static int16_t stick(unsigned port, unsigned index, unsigned id, bool flip)
++{
++    int v = input_cb(port, RETRO_DEVICE_ANALOG, index, id);
++    if (flip) {
++        v = -v; /* the Xbox's up is positive, the frontend's down */
++    }
++    return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
++}
++
++static void read_pads(void)
++{
++    for (unsigned p = 0; p < g_players; p++) {
++        NcPadState s;
++        memset(&s, 0, sizeof(s));
++        static const struct { unsigned id; uint16_t bit; } digital[] = {
++            {RETRO_DEVICE_ID_JOYPAD_UP, NC_PAD_DPAD_UP},       {RETRO_DEVICE_ID_JOYPAD_DOWN, NC_PAD_DPAD_DOWN},
++            {RETRO_DEVICE_ID_JOYPAD_LEFT, NC_PAD_DPAD_LEFT},   {RETRO_DEVICE_ID_JOYPAD_RIGHT, NC_PAD_DPAD_RIGHT},
++            {RETRO_DEVICE_ID_JOYPAD_START, NC_PAD_START},      {RETRO_DEVICE_ID_JOYPAD_SELECT, NC_PAD_BACK},
++            {RETRO_DEVICE_ID_JOYPAD_L3, NC_PAD_LTHUMB},        {RETRO_DEVICE_ID_JOYPAD_R3, NC_PAD_RTHUMB},
++        };
++        for (unsigned i = 0; i < sizeof(digital) / sizeof(digital[0]); i++) {
++            if (input_cb(p, RETRO_DEVICE_JOYPAD, 0, digital[i].id)) {
++                s.buttons |= digital[i].bit;
++            }
++        }
++        /* A, B, X, Y, Black, White, left and right trigger: the Xbox's A is the bottom face button. */
++        static const unsigned analog_ids[8] = {
++            RETRO_DEVICE_ID_JOYPAD_B, RETRO_DEVICE_ID_JOYPAD_A, RETRO_DEVICE_ID_JOYPAD_Y, RETRO_DEVICE_ID_JOYPAD_X,
++            RETRO_DEVICE_ID_JOYPAD_R, RETRO_DEVICE_ID_JOYPAD_L, RETRO_DEVICE_ID_JOYPAD_L2, RETRO_DEVICE_ID_JOYPAD_R2,
++        };
++        for (unsigned i = 0; i < 8; i++) {
++            s.analog[i] = analog_button(p, analog_ids[i]);
++        }
++        s.lx = stick(p, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, false);
++        s.ly = stick(p, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, true);
++        s.rx = stick(p, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, false);
++        s.ry = stick(p, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, true);
++        nc_pad_set(p, &s);
++
++        uint16_t l = 0, r = 0;
++        nc_pad_rumble(p, &l, &r);
++        if (rumble.set_rumble_state && (l != g_rumble[p][0] || r != g_rumble[p][1])) {
++            rumble.set_rumble_state(p, RETRO_RUMBLE_STRONG, l);
++            rumble.set_rumble_state(p, RETRO_RUMBLE_WEAK, r);
++            g_rumble[p][0] = l;
++            g_rumble[p][1] = r;
++        }
++    }
++}
++
++// ---- Options and folders ------------------------------------------------------------------------------------------------
++
++static const char *g_system_dir, *g_saves_dir;
++
++static void make_hdd(const char *root)
++{
++    char p[1024];
++    mkdir(root, 0775);
++    for (int i = 0; i <= 5; i++) {
++        snprintf(p, sizeof(p), "%s/Partition%d", root, i);
++        mkdir(p, 0775);
++    }
++}
++
++static int scale_option(void)
++{
++    const char *v = option("hakux_scale");
++    const int n = v ? atoi(v) : 2;
++    return n >= 1 && n <= 4 ? n : 2;
++}
++
++// ---- libretro --------------------------------------------------------------------------------------------------------
++
++RETRO_API void retro_set_environment(retro_environment_t cb)
++{
++    environ_cb = cb;
++    static const struct retro_variable variables[] = {
++        {"hakux_scale", "Resolution (when the game starts); 2x|1x|3x|4x"},
++        {"hakux_aspect", "Picture shape; Auto|4:3|16:9|Stretch"},
++        {"hakux_players", "Controllers plugged in (when the game starts); 1|2|3|4"},
++        {NULL, NULL},
++    };
++    cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void *)variables);
++    bool no_game = false;
++    cb(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &no_game);
++}
++
++RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
++RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) { (void)cb; }
++RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
++RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { poll_cb = cb; }
++RETRO_API void retro_set_input_state(retro_input_state_t cb) { input_cb = cb; }
++RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device) { (void)port; (void)device; }
++
++RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
++
++RETRO_API void retro_init(void)
++{
++    struct retro_log_callback logging;
++    if (environ_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging)) {
++        log_cb = logging.log;
++    }
++}
++
++RETRO_API void retro_deinit(void) {}
++
++RETRO_API void retro_get_system_info(struct retro_system_info *info)
++{
++    memset(info, 0, sizeof(*info));
++    info->library_name = "hakuX";
++    info->library_version = "v1.3.0";
++    info->valid_extensions = "iso|xiso";
++    info->need_fullpath = true;
++    info->block_extract = true;
++}
++
++RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info)
++{
++    memset(info, 0, sizeof(*info));
++    info->geometry.base_width = (unsigned)g_width;
++    info->geometry.base_height = (unsigned)g_height;
++    info->geometry.max_width = 2560;
++    info->geometry.max_height = 1440;
++    info->geometry.aspect_ratio = (float)g_width / (float)g_height;
++    info->timing.fps = 60.0;
++    info->timing.sample_rate = 48000.0;
++}
++
++static void context_reset(void)
++{
++    if (!picture_make()) {
++        say(RETRO_LOG_ERROR, "OpenGL ES can't show the HLE GPU's pictures here");
++        return;
++    }
++    if (!reader_open(g_width, g_height)) {
++        say(RETRO_LOG_ERROR, "no AImageReader window");
++    }
++}
++
++static void context_destroy(void)
++{
++    reader_close();
++    picture_destroy();
++}
++
++RETRO_API bool retro_load_game(const struct retro_game_info *game)
++{
++    if (g_booted_once) {
++        return refuse("Restart Kestrel Lab to play another Xbox game: this one is still in memory.");
++    }
++    if (!game || !game->path) {
++        return refuse("hakuX needs a game: an Xbox disc image (.iso or .xiso).");
++    }
++    if (!environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &g_system_dir) || !g_system_dir ||
++        !environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &g_saves_dir) || !g_saves_dir) {
++        return refuse("hakuX needs the app's system and save folders.");
++    }
++    if (!media_load()) {
++        return refuse("This device can't share pictures between Vulkan and OpenGL ES (no AImageReader).");
++    }
++    g_disc_fd = open(game->path, O_RDONLY | O_CLOEXEC);
++    if (g_disc_fd < 0) {
++        char why[512];
++        snprintf(why, sizeof(why), "hakuX couldn't open the game (%s).", strerror(errno));
++        return refuse(why);
++    }
++
++    enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
++    environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format);
++    memset(&hw, 0, sizeof(hw));
++    hw.context_type = RETRO_HW_CONTEXT_OPENGLES3;
++    hw.context_reset = context_reset;
++    hw.context_destroy = context_destroy;
++    hw.depth = false;
++    hw.stencil = false;
++    hw.bottom_left_origin = true;
++    if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw)) {
++        close(g_disc_fd);
++        g_disc_fd = -1;
++        return refuse("hakuX needs OpenGL ES 3 from the app.");
++    }
++    environ_cb(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &rumble);
++
++    /* The picture: 16:9 at the resolution chosen (the presenter letterboxes a 4:3 game into it). */
++    const int scale = scale_option();
++    g_height = scale <= 1 ? 720 : scale == 2 ? 1080 : 1440;
++    g_width = g_height * 16 / 9;
++    const char *players = option("hakux_players");
++    g_players = players && atoi(players) >= 1 && atoi(players) <= 4 ? (unsigned)atoi(players) : 1;
++
++    /* Folders: the hard disk with the saves, the HLE GPU's caches beside it (present.c, app_main.c). */
++    char path[1024];
++    snprintf(path, sizeof(path), "%s/hakuX", g_saves_dir);
++    mkdir(path, 0775);
++    snprintf(path, sizeof(path), "%s/hakuX/hdd", g_saves_dir);
++    make_hdd(path);
++    nc_io_set_hdd_root(path);
++    snprintf(path, sizeof(path), "%s/hakuX", g_system_dir);
++    mkdir(path, 0775);
++    snprintf(path, sizeof(path), "%s/hakuX/hle", g_system_dir);
++    mkdir(path, 0775);
++    setenv("HAKUX_NATIVE_BASE", path, 1);
++    setenv("HAKUX_HLE_MODE", "replace", 0);
++    /* The APU's ring drained in frontend frames (800 samples at 60 Hz), not AAudio's 512-sample callbacks. */
++    setenv("NC_APU_SAMPLES", "1024", 0);
++
++    NcOptions opt;
++    nc_options_init(&opt);
++    char arg[64];
++    snprintf(arg, sizeof(arg), "scale=%d", scale);
++    nc_option(&opt, arg);
++    snprintf(arg, sizeof(arg), "pads=%x", (1u << g_players) - 1);
++    nc_option(&opt, arg);
++    nc_option(&opt, "version=kestrel-hakux-1.3.0");
++    nc_options_apply(&opt);
++    nc_present_set_widescreen(opt.video >= 0 && (opt.video & NC_VIDEO_WIDESCREEN));
++    const char *aspect = option("hakux_aspect");
++    nc_present_set_aspect(!aspect || !strcmp(aspect, "Auto") ? NC_ASPECT_AUTO
++                          : !strcmp(aspect, "4:3")           ? NC_ASPECT_4_3
++                          : !strcmp(aspect, "16:9")          ? NC_ASPECT_16_9
++                                                             : NC_ASPECT_STRETCH);
++    if (!nc_present_init()) {
++        return refuse("hakuX's presenter didn't start.");
++    }
++    nc_vsync_start();
++    install_fault_handler();
++
++    g_booted_once = true;
++    g_loaded = true;
++    g_ended = false;
++    g_paused_by_us = false;
++    __atomic_store_n(&g_last_run_ms, now_ms(), __ATOMIC_RELAXED);
++    pthread_attr_t attr;
++    pthread_attr_init(&attr);
++    pthread_attr_setstacksize(&attr, 16u << 20); /* as the app's */
++    pthread_t thread;
++    pthread_create(&thread, &attr, core_thread, NULL);
++    pthread_attr_destroy(&attr);
++    pthread_detach(thread);
++    pthread_create(&thread, NULL, present_thread, NULL);
++    pthread_detach(thread);
++    pthread_create(&thread, NULL, pause_watch, NULL);
++    pthread_detach(thread);
++    say(RETRO_LOG_INFO, "booting %s (%dx%d, scale %d, %u player(s))", game->path, g_width, g_height, scale, g_players);
++    return true;
++}
++
++RETRO_API bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t num)
++{
++    (void)type;
++    (void)info;
++    (void)num;
++    return false;
++}
++
++RETRO_API void retro_run(void)
++{
++    __atomic_store_n(&g_last_run_ms, now_ms(), __ATOMIC_RELAXED);
++    if (g_paused_by_us) {
++        g_paused_by_us = false;
++        set_paused(false);
++    }
++    poll_cb();
++    read_pads();
++
++    static int16_t samples[800 * 2];
++    hakux_audio_pull(samples, 800);
++    audio_batch_cb(samples, 800);
++
++    if (picture_draw()) {
++        video_cb(RETRO_HW_FRAME_BUFFER_VALID, (unsigned)g_width, (unsigned)g_height, 0);
++    } else {
++        video_cb(NULL, (unsigned)g_width, (unsigned)g_height, 0);
++    }
++
++    const char *fatal = nc_hle_fatal();
++    if (fatal) {
++        shut_down(fatal);
++    } else if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) < 0) {
++        if (g_core.kernel.relaunch) {
++            shut_down("This game restarts into another of its programs, which Kestrel Lab can't do yet.");
++        } else {
++            shut_down(NULL); /* the game left: to the dashboard, a reboot, a shutdown */
++        }
++    }
++}
++
++RETRO_API void retro_reset(void) {}
++
++RETRO_API size_t retro_serialize_size(void) { return 0; }
++RETRO_API bool retro_serialize(void *data, size_t size) { (void)data; (void)size; return false; }
++RETRO_API bool retro_unserialize(const void *data, size_t size) { (void)data; (void)size; return false; }
++RETRO_API void retro_cheat_reset(void) {}
++RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char *code) { (void)index; (void)enabled; (void)code; }
++
++RETRO_API void retro_unload_game(void)
++{
++    /* The core can't stop yet (as in the app): it stays paused for the rest of the process. */
++    set_paused(true);
++    g_loaded = false;
++}
++
++RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
++RETRO_API void *retro_get_memory_data(unsigned id) { (void)id; return NULL; }
++RETRO_API size_t retro_get_memory_size(unsigned id) { (void)id; return 0; }
+diff --git a/native/libretro/out_libretro.c b/native/libretro/out_libretro.c
+new file mode 100644
+index 0000000..fd2b6df
+--- /dev/null
++++ b/native/libretro/out_libretro.c
+@@ -0,0 +1,83 @@
++/*
++ * Kestrel Lab: the APU's output for the libretro core, in place of out.c's
++ * AAudio stream. The same ring (48 kHz 16-bit stereo, one producer, one
++ * consumer), drained by the frontend's frame (hakux_audio_pull from
++ * retro_run) instead of AAudio's callback. The APU paces itself on it as on
++ * the stream: it waits while the ring is above its high watermark, and the
++ * pull wakes it.
++ */
++#include "native/dev/apu/apu_int.h"
++
++#define OUT_FRAME_BYTES 4   /* a stereo sample: two 16-bit channels */
++
++static struct {
++    uint8_t *buf;
++    uint32_t cap;
++    uint64_t head, tail;     /* bytes written, bytes read */
++    pthread_cond_t *wake;
++    uint32_t pulls, short_pulls;
++} g_out;
++
++int apu_out_queued(void)
++{
++    return (int)(apu_ld_acq(&g_out.head) - apu_ld_acq(&g_out.tail));
++}
++
++void apu_out_push(const void *frame, int bytes)
++{
++    const uint64_t head = g_out.head;
++    if (head + (uint64_t)bytes - apu_ld_acq(&g_out.tail) > g_out.cap) {
++        return; /* no frame pulls just now (the frontend paused): the newest is dropped, as a full device would */
++    }
++    const uint32_t at = (uint32_t)(head % g_out.cap);
++    const uint32_t first = MIN((uint32_t)bytes, g_out.cap - at);
++    memcpy(g_out.buf + at, frame, first);
++    memcpy(g_out.buf, (const uint8_t *)frame + first, (uint32_t)bytes - first);
++    apu_st_rel(&g_out.head, head + (uint64_t)bytes);
++}
++
++void apu_out_stats(uint32_t *callbacks, uint32_t *short_callbacks)
++{
++    *callbacks = apu_xchg(&g_out.pulls, 0);
++    *short_callbacks = apu_xchg(&g_out.short_pulls, 0);
++}
++
++int apu_out_open(int capacity_bytes, int samples, pthread_cond_t *wake)
++{
++    g_out.buf = calloc(1, (size_t)capacity_bytes);
++    g_out.cap = (uint32_t)capacity_bytes;
++    g_out.wake = wake;
++    return samples * OUT_FRAME_BYTES;
++}
++
++/* The frontend pauses by not running frames; nothing to stop here. */
++void nc_audio_set_paused(bool on)
++{
++    (void)on;
++}
++
++/* Up to frames stereo samples into out; the rest silence. Returns how many
++ * came from the ring. */
++int hakux_audio_pull(int16_t *out, int frames)
++{
++    const int bytes = frames * OUT_FRAME_BYTES;
++    int n = 0;
++    if (g_out.buf && !nc_paused()) {
++        const uint64_t tail = g_out.tail;
++        n = (int)MIN((uint64_t)bytes, apu_ld_acq(&g_out.head) - tail);
++        const uint32_t at = (uint32_t)(tail % g_out.cap);
++        const uint32_t first = MIN((uint32_t)n, g_out.cap - at);
++        memcpy(out, g_out.buf + at, first);
++        memcpy((uint8_t *)out + first, g_out.buf, (uint32_t)n - first);
++        apu_st_rel(&g_out.tail, tail + (uint64_t)n);
++        apu_inc(&g_out.pulls);
++        if (n < bytes) {
++            apu_inc(&g_out.short_pulls);
++        }
++    }
++    memset((uint8_t *)out + n, 0, (size_t)(bytes - n));
++    if (g_out.wake) {
++        pthread_cond_broadcast(g_out.wake);
++    }
++    return n / OUT_FRAME_BYTES;
++}

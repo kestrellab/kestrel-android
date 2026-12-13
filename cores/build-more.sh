@@ -111,6 +111,12 @@ case "${1:-}" in
                     -DENABLE_CUBEB=OFF -DENABLE_FERAL_GAMEMODE=OFF
                     -DCMAKE_PREFIX_PATH="$root/build/deps-cemu" -DCMAKE_FIND_ROOT_PATH="$root/build/deps-cemu"
                     -DOPENSSL_ROOT_DIR="$root/build/deps-cemu" -DOPENSSL_USE_STATIC_LIBS=TRUE -DBoost_USE_STATIC_LIBS=ON) ;;
+  # Original Xbox: hakuX's own core (an HLE kernel on a FEX fork: no BIOS from the player) through a libretro core of
+  # ours (cores/patches/hakux-0001), in place of its app's SDL front end. Its Vulkan libraries' sources are fetched at
+  # the revisions its android/README.md names (build/deps-hakux); no SDL3 and no adrenotools. Network off, its default.
+  hakux)      url=https://github.com/rfandango/hakuX;               rev=a7cdb5a975e31730d488c47f6f10440b16c1e6f4; build=cmake
+              dir=native; target=hakux_libretro; ndk=29.0.14206865
+              args=(-DKESTREL_LIBRETRO=ON -DNC_DEPS="$root/build/deps-hakux") ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1
@@ -138,7 +144,7 @@ for lib in pthread rt; do "$tools/llvm-ar" rcs "$stubs/lib$lib.a"; done
 link="-static-libstdc++ -L$stubs -Wl,-z,max-page-size=16384"
 # Emulators that open discs themselves get cores/files.c, which lets them read the player's folder without a copy.
 files=
-case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin|azahar|armsx2|vita3k|cemu)
+case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin|azahar|armsx2|vita3k|cemu|hakux)
   "$tools/aarch64-linux-android$api-clang" -O2 -fPIC -c "$root/cores/files.c" -o "$root/build/files.o"
   files="$root/build/files.o"
   for call in fopen fopen64 open open64 __open_2 stat stat64 lstat access; do files="$files -Wl,--wrap=$call"; done ;;
@@ -166,6 +172,10 @@ elif [[ $core == dolphin ]]; then # the iPhone's list: none of the desktop app's
 elif [[ $core == cemu ]]; then # not vcpkg, cubeb or Apple's Metal headers
   git -C "$src" submodule update -q --init --recursive --depth 1 -- dependencies/Vulkan-Headers dependencies/ZArchive \
     dependencies/imgui dependencies/libadrenotools dependencies/xbyak_aarch64
+elif [[ $core == hakux ]]; then # the FEX fork, and only the parts of it its core builds
+  git -C "$src" submodule update -q --init --depth 1 -- external/fex
+  git -C "$src/external/fex" submodule update -q --init --depth 1 -- External/fmt External/range-v3 External/rpmalloc \
+    External/unordered_dense External/xxhash Source/Common/cpp-optparse
 elif [[ $core != mupen64plus_next ]]; then # its tree already holds what it builds, and one submodule has no address
   git -C "$src" submodule update -q --init --recursive --depth 1 2>/dev/null || git -C "$src" submodule update -q --init --recursive
 fi
@@ -177,6 +187,22 @@ for patch in "$root"/cores/patches/"$core"-*.patch; do
   fi
 done
 
+if [[ $core == hakux ]]; then
+  # The sources its CMake builds from (native/cmake/hle.cmake, native/CMakeLists.txt), unmodified, at its pins.
+  cp "$root/app/src/main/cpp/libretro.h" "$src/native/libretro/libretro.h"
+  deps="$root/build/deps-hakux"
+  hakux_dep() { # <folder> <url> <commit>
+    [[ -d "$deps/$1" ]] && return
+    git init -q "$deps/$1" && git -C "$deps/$1" fetch -q --depth 1 "$2" "$3" && git -C "$deps/$1" checkout -q FETCH_HEAD
+  }
+  hakux_dep volk https://github.com/zeux/volk 0b17a763ba5643e32da1b2152f8140461b3b7345                      # 1.4.304
+  hakux_dep glslang https://github.com/KhronosGroup/glslang b5782e52ee2f7b3e40bb9c80d15b47016e008bc9         # 16.1.0
+  hakux_dep spirv_reflect https://github.com/KhronosGroup/SPIRV-Reflect ef913b3ab3da1becca3cf46b15a10667c67bebe5 # vulkan-sdk-1.4.328.0
+  hakux_dep vma https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator 1d8f600fd424278486eade7ed3e877c99f0846b1 # v3.3.0
+  hakux_dep root/subprojects/nv2a_vsh_cpu https://github.com/abaire/nv2a_vsh_cpu 561fe80da57a881f89000256b459440c0178a7ce
+  hakux_dep libslirp https://gitlab.freedesktop.org/slirp/libslirp.git 26be815b86e8d49add8c9a8b320239b9594ff03d # 4.7.0+
+  echo "Fetched hakuX's libraries"
+fi
 if [[ $core == cemu ]]; then
   # The libraries Cemu finds with find_package, at the versions its vcpkg list names, static, from their source.
   cp "$root/app/src/main/cpp/libretro.h" "$src/src/libretro/libretro.h"
@@ -389,6 +415,9 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as out:
   echo "Made vita3k_assets.zip"
   cp "$depsrc/ffmpeg/COPYING.LGPLv2.1" "$out/vita3k_ffmpeg.LICENSE.txt"
   cp "$depsrc/openssl/LICENSE.txt" "$out/vita3k_openssl.LICENSE.txt"
+fi
+if [[ $core == hakux ]]; then
+  cp "$src/external/fex/LICENSE" "$out/hakux_fex.LICENSE.txt" # FEX (MIT), its CPU
 fi
 if [[ $core == bluemsx ]]; then
   # Its support files, as the iPhone and the PC ship them (the PC's cores/bluemsx-assets.sh): the media databases, C-BIOS
