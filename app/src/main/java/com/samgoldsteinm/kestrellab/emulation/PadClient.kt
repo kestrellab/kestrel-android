@@ -109,7 +109,7 @@ object PadClient {
     // ---- Connecting -----------------------------------------------------------------------------------------------
 
     /** One found on the network, with the code it shows. */
-    fun connect(name: String, code: String) {
+    fun connectTo(name: String, code: String) {
         val info = services[name] ?: return fail("$name is no longer on the network.")
         if (!codeOk(code)) return fail("Enter the 6-digit code $name shows.")
         other = name
@@ -127,7 +127,7 @@ object PadClient {
     }
 
     /** The address shown with the other device's QR code (`http://<ip>:47820/?k=<code>`), or an address typed by hand. */
-    fun connect(address: String, code: String) {
+    fun connectAt(address: String, code: String) {
         val text = address.trim().let { if ("://" in it) it else "http://$it" }
         val parsed = runCatching { URI(text) }.getOrNull()
         val host = parsed?.host

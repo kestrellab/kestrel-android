@@ -62,10 +62,10 @@ fun PadClientCard() {
         PadClient.problem?.let { Txt(it, 13f, weight = 600, colour = colours.rose, modifier = Modifier.padding(vertical = 6.dp)) }
     }
     codeFor?.let { name ->
-        CodeDialog("Connect to $name", "Type the 6-digit code shown on $name.", address = false, { codeFor = null }) { _, code -> PadClient.connect(name, code) }
+        CodeDialog("Connect to $name", "Type the 6-digit code shown on $name.", address = false, { codeFor = null }) { _, code -> PadClient.connectTo(name, code) }
     }
     if (typing) CodeDialog("Connect by address", "The address and code shown with the other device's QR code.", address = true, { typing = false }) { address, code ->
-        PadClient.connect(address, code)
+        PadClient.connectAt(address, code)
     }
 }
 
@@ -83,7 +83,7 @@ private fun CodeDialog(title: String, text: String, address: Boolean, close: () 
                 if (address) OutlinedTextField(where, { where = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = style,
                     label = { Txt("Address", 13f, weight = 500) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 OutlinedTextField(code, { next -> code = next.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(), singleLine = true, textStyle = style,
-                    label = { Txt("Code", 13f, weight = 500) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPad))
+                    label = { Txt("Code", 13f, weight = 500) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
             }
         })
 }
