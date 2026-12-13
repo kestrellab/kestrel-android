@@ -129,7 +129,10 @@ object Session {
                         (if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected && !PhonePads.aims) "1" else "2")) +
                         // A room's host: what every device of a room has to play with (joiners take the host's options).
                         (if (online != null) OnlinePlay.roomOptions(game.system) else emptyMap())
-                    val options = chosen.flatMap { listOf(it.key, it.value) }.toTypedArray()
+                    // HD texture packs change only what is drawn, so each device of a room keeps its own choice.
+                    val packs = TexturePacks.supports(game.system) && GameSettings[game].hdTextures
+                    if (packs) TexturePacks.link(game.system, own, system)
+                    val options = (chosen + TexturePacks.options(game.system, packs)).flatMap { listOf(it.key, it.value) }.toTypedArray()
                     Pads.stick = game.system.hasStick && wii != WiiController.Sideways
                     // The player's keys, where the Wii U emulator reads them.
                     if (game.system == GameSystem.WiiU) File(SystemFiles.folder, "Cemu/keys.txt").takeIf { it.isFile }

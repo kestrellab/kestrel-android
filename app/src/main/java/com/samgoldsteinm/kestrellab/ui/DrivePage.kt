@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import com.samgoldsteinm.kestrellab.Prefs
 import android.accounts.AccountManager
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -63,6 +64,10 @@ fun DriveScreen() {
                 new == 0 -> "Everything is on this device"
                 else -> "$new to choose from"
             }) { App.open(Page.WifiGet(drive = true)) }
+        }
+        Card("Also from your other devices", "Only what this device doesn't have comes, and nothing here is replaced.") {
+            SwitchRow("HD texture packs", "Into Texture Packs, where the emulators read them. They can be large.", Prefs.syncTextures) { Prefs.syncTextures = it; if (it) Drive.run() }
+            SwitchRow("Manuals", "For games here that have none.", Prefs.syncManuals) { Prefs.syncManuals = it; if (it) Drive.run() }
         }
         Card("On your iPhone") {
             Txt("In Kestrel Lab, open Settings › Data › Cloud Sync and connect Google Drive. Its games show up here when its sync is done; a newer Kestrel Lab on the iPhone lists them as they arrive. " +

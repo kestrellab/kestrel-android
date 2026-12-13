@@ -158,6 +158,8 @@ data class GameChoices(
     val sharper: Boolean = false,
     /** Wii: where the game's pointer sits, as the player lined it up: centre across, centre down, half its reach each way. */
     val pointer: List<Float>? = null,
+    /** GameCube, Wii, PSP, 3DS and N64: the game's HD texture pack, from Texture Packs. */
+    val hdTextures: Boolean = false,
 ) {
     fun patches(system: GameSystem): Map<String, String> = if (system != Ps2) emptyMap() else
         mapOf("armsx2_widescreen_patches" to if (widescreen) "enabled" else "disabled", "armsx2_no_interlacing_patches" to if (sharper) "enabled" else "disabled")
@@ -183,6 +185,7 @@ data class GameChoices(
         if (widescreen) put("widescreen", true)
         if (sharper) put("sharper", true)
         pointer?.let { put("pointer", it.joinToString(",")) }
+        if (hdTextures) put("hdTextures", true)
     }
 
     companion object {
@@ -192,7 +195,7 @@ data class GameChoices(
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),
             from.pick<GameLanguage>("language"), from.optInt("hold"), from.optBoolean("rumble", true), from.optString("mapping").ifEmpty { null },
             from.optString("resolution").ifEmpty { null }, from.pick<WiiController>("wii"), from.optBoolean("widescreen"), from.optBoolean("sharper"),
-            from.optString("pointer").split(',').mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 4 })
+            from.optString("pointer").split(',').mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 4 }, from.optBoolean("hdTextures"))
     }
 }
 

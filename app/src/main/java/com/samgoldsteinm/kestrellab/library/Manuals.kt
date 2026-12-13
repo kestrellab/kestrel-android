@@ -185,6 +185,26 @@ object Manuals {
         KestrelApp.scope.launch { sort() }
     }
 
+    // ---- Sync -----------------------------------------------------------------------------------------------------
+
+    /** The manuals kept in the app's own folder, each with the game it belongs to, for the sync list. Off the main thread. */
+    fun ownFiles(): List<Pair<Game, File>> = Library.games.mapNotNull { game ->
+        val manual = of(game) ?: return@mapNotNull null
+        val file = Uri.parse(manual.uri).takeIf { it.scheme == "file" }?.path?.let(::File)?.takeIf { it.isFile } ?: return@mapNotNull null
+        game to file
+    }
+
+    /** The game without a manual that a synced manual's name clearly means, or null. */
+    fun wants(name: String): Game? = gameFor(name)?.takeIf { of(it) == null }
+
+    /** A manual from another device, put in the app's folder under its own name, where it is found by that name. */
+    suspend fun arrive(name: String, file: File): Boolean {
+        if (name.substringAfterLast('.', "").lowercase() !in ENDINGS) return false
+        val placed = withContext(Dispatchers.IO) { runCatching { place(folder, name.substringAfterLast('/')) { into -> file.copyTo(into, overwrite = true) } }.getOrNull() }
+        if (placed != null) refresh()
+        return placed != null
+    }
+
     /** Files the player picked: copied, and given to `game`, or each to the game its name means. */
     fun add(uris: List<Uri>, game: Game? = null) {
         KestrelApp.scope.launch {

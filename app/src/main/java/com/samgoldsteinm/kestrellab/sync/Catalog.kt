@@ -91,13 +91,15 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
               val system: MutableMap<String, Blob> = sortedMapOf(),
               var request: Request? = null,
               /** In `offers.json`: the games and system files the player chose to send, which the others add by themselves. */
-              val sends: MutableSet<String> = sortedSetOf(), val sendsSystem: MutableMap<String, String> = sortedMapOf()) {
+              val sends: MutableSet<String> = sortedSetOf(), val sendsSystem: MutableMap<String, String> = sortedMapOf(),
+              /** HD texture packs, by their path in Texture Packs ("GameCube and Wii/GALE01/…"), and manuals, by name. */
+              val textures: MutableMap<String, Blob> = sortedMapOf(), val manuals: MutableMap<String, Blob> = sortedMapOf()) {
     fun json(): String = buildJsonObject {
         putHead(FORMAT)
         putGames()
         putSaves()
         // Older iPhone versions read this only with all three kinds in it.
-        if (system.isNotEmpty()) putExtras()
+        if (system.isNotEmpty() || textures.isNotEmpty() || manuals.isNotEmpty()) putExtras()
         request?.let { numbers ->
             putJsonObject("onRequest") {
                 numbers.wants?.let { put("wants", it) }
@@ -151,8 +153,8 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
     private fun JsonObjectBuilder.putExtras() {
         putJsonObject("extras") {
             blobs("bios", system)
-            putJsonObject("manuals") {}
-            putJsonObject("textures") {}
+            blobs("manuals", manuals)
+            blobs("textures", textures)
         }
     }
 
@@ -186,7 +188,11 @@ class Catalog(val writer: String, var generation: Long = 0, val games: MutableMa
             (if (wanted == FORMAT) json.getValue("saves") else json["saves"])?.jsonObject?.forEach { (key, slots) ->
                 catalog.saves[key] = slots.jsonObject.mapValuesTo(sortedMapOf()) { revision(it.value) }
             }
-            json["extras"]?.jsonObject?.let { if ("bios" in it) catalog.system += blobs(it, "bios") }
+            json["extras"]?.jsonObject?.let {
+                if ("bios" in it) catalog.system += blobs(it, "bios")
+                if ("textures" in it) catalog.textures += blobs(it, "textures")
+                if ("manuals" in it) catalog.manuals += blobs(it, "manuals")
+            }
             json["sends"]?.jsonObject?.let { sends ->
                 sends["games"]?.jsonArray?.forEach { catalog.sends += it.jsonPrimitive.content }
                 sends["bios"]?.jsonObject?.forEach { (path, hash) -> catalog.sendsSystem[path] = hash.jsonPrimitive.content }

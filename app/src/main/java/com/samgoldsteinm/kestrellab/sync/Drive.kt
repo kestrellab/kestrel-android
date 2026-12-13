@@ -1,5 +1,8 @@
 package com.samgoldsteinm.kestrellab.sync
 
+import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.library.Manuals
+import com.samgoldsteinm.kestrellab.emulation.TexturePacks
 import android.content.Intent
 import android.text.format.Formatter
 import android.util.Log
@@ -186,6 +189,7 @@ object Drive : Source {
                     count()
                     saves(account)
                     bring(account)
+                    extras(account)
                 } while (again)
             } catch (stopped: CancellationException) {
                 throw stopped
@@ -296,6 +300,59 @@ object Drive : Source {
             withContext(Dispatchers.IO) { staged.delete() }
             if (done) remember { it.copy(saves = it.saves + best.id) }
         }
+    }
+
+    /**
+     * Other devices' HD texture packs and manuals, put where they are used: packs in Texture Packs, which the emulators
+     * read, and manuals in the manuals folder, each for a game here without one. Nothing here is replaced. A file whose
+     * bytes are already on this device, under any name, is copied from here instead of downloaded.
+     */
+    private suspend fun extras(account: String) {
+        if (!Prefs.syncTextures && !Prefs.syncManuals) return
+        val wanted = mutableListOf<Pair<Blob, suspend (File) -> Boolean>>()
+        val mine = HashMap<String, File>()
+        withContext(Dispatchers.IO) {
+            if (Prefs.syncTextures) {
+                val local = TexturePacks.local()
+                val have = local.mapValues { runCatching { fingerprint(it.value.inputStream()) }.getOrNull() }
+                have.forEach { (path, blob) -> if (blob != null) mine.putIfAbsent(blob.hash, local.getValue(path)) }
+                val seen = HashSet<String>()
+                for (device in devices) for ((path, blob) in device.catalog.textures) {
+                    val target = TexturePacks.place(path) ?: continue
+                    if (target.exists() || !seen.add(target.path)) continue
+                    wanted += blob to { staged: File ->
+                        withContext(Dispatchers.IO) {
+                            if (target.exists()) return@withContext true
+                            target.parentFile?.mkdirs()
+                            val part = File(target.path + ".part")
+                            runCatching { staged.copyTo(part, overwrite = true); part.renameTo(target) }.getOrDefault(false).also { if (!it) part.delete() }
+                        }
+                    }
+                }
+            }
+        }
+        if (Prefs.syncManuals) {
+            val have = withContext(Dispatchers.IO) { Manuals.ownFiles().mapNotNull { (_, file) -> runCatching { fingerprint(file.inputStream()) }.getOrNull()?.let { it.hash to file } } }
+            have.forEach { (hash, file) -> mine.putIfAbsent(hash, file) }
+            val owned = have.map { it.first }.toSet()
+            val taken = HashSet<String>()
+            for (device in devices) for ((path, blob) in device.catalog.manuals) {
+                if (blob.hash in owned) continue
+                val game = Manuals.wants(path.substringAfterLast('/')) ?: continue
+                if (!taken.add(game.id)) continue
+                wanted += blob to { staged: File -> Manuals.arrive(path.substringAfterLast('/'), staged) }
+            }
+        }
+        for ((blob, put) in wanted) {
+            val local = mine[blob.hash]?.takeIf { it.isFile && it.length() == blob.size }
+            if (local != null) { put(local); continue }
+            if (find(blob) == null) continue
+            status = "Bringing texture packs and manuals"
+            val staged = try { fetch(account, blob) { true } } catch (_: SyncProblem) { continue }
+            if (put(staged)) mine[blob.hash] = staged
+            // Kept for another path with the same bytes; the staging folder is emptied at the end.
+        }
+        withContext(Dispatchers.IO) { wanted.forEach { File(staging, it.first.hash).delete() } }
     }
 
     /** The player took back what was being downloaded. */

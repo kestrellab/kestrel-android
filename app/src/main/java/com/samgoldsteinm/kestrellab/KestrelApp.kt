@@ -141,6 +141,9 @@ object Prefs {
     var onlineCovers by flag("covers.online", true)
     var coverStyle by choice("detail.coverStyle", CoverStyle.Automatic)
     var autoManuals by flag("manuals.automatic", false)
+    /** Sync: other devices' HD texture packs (large) and manuals come here, and this device's are listed for them. */
+    var syncTextures by flag("sync.textures", false)
+    var syncManuals by flag("sync.manuals", true)
     var music by flag("music.on", false)
     var musicLevel by number("music.level", 0.5f)
     /** A MenuTrack's name, or a Song's choice. */
