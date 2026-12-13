@@ -150,6 +150,9 @@ enum class GameSystem(
     /** Has a stick of its own: a controller's stick is then the stick, not another way to press the d-pad. */
     val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp || this == GameCube || this == Wii || this == N3ds || this == Ps2 || this == Vita || this == WiiU
 
+    /** A home computer: it has a keyboard, drawn on the screen when there is no real one. */
+    val computer get() = this == Msx
+
     /** The controller the console is told it has, in libretro's numbers: for PlayStation, the one with sticks. */
     val controller: Int? get() = if (this == Ps1) (2 shl 8) or 5 else null
 

@@ -44,6 +44,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import com.samgoldsteinm.kestrellab.emulation.ComputerKeys
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.GameSystem
@@ -133,6 +134,8 @@ class MainActivity : ComponentActivity() {
     val inGame get() = App.playing != null && Session.stage == Session.Stage.Playing && !Session.paused
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // A home computer takes a real keyboard's keys as its own; a controller's buttons still go to its joystick.
+        if (inGame && App.playing?.system?.computer == true && ComputerKeys.key(event)) return true
         if (inGame && event.keyCode != KeyEvent.KEYCODE_BACK && Pads.key(event)) return true
         if (Session.rewinding && App.reading == null && RewindKeys.key(event)) return true
         if (!Pads.isPadKey(event)) return super.dispatchKeyEvent(event)

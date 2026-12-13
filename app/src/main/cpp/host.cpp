@@ -1425,6 +1425,7 @@ private:
                     continue;
                 }
             } else {
+                keyboardFrame();
                 if (ahead > 0 && pace < 1.01f) runAhead(); else core.run();
                 frames++;
                 keepMoment();
@@ -1504,6 +1505,10 @@ private:
             }
             case RETRO_DEVICE_ANALOG:
                 return index < 2 && id < 2 ? pad.axes[index * 2 + id].load(std::memory_order_relaxed) : int16_t(0);
+            case RETRO_DEVICE_KEYBOARD:
+                // A computer's keyboard, as it stood at the start of this frame. Not in a room: keys aren't sent to friends.
+                if (port || current->room || id >= Host::KEYS) return 0;
+                return int16_t((current->keysFrame[id >> 6] >> (id & 63)) & 1);
             case RETRO_DEVICE_POINTER:
                 if (port || index || current->room) return 0;
                 switch (id) {
@@ -1608,6 +1613,9 @@ private:
             case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
             case RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO:
                 return true;
+            case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK:
+                h.keyboard = data ? static_cast<const retro_keyboard_callback *>(data)->callback : nullptr;
+                return true;
             case RETRO_ENVIRONMENT_SET_MESSAGE:
                 if (auto *message = static_cast<const retro_message *>(data); message && message->msg) {
                     h.said = message->msg;
@@ -1630,6 +1638,51 @@ private:
     uint64_t played = 0; // frames of the game as it stands: goes back with it
     int rewindOff = 0, rewindSlow = 0, rewindMisses = 0, sinceMoment = 0;
     Pad frozen[4];       // the buttons as they were, for the frames run ahead of the game
+
+    // A home computer's keyboard (RETROK codes), from the on-screen one and a real one. The emulators read it two ways:
+    // by asking every frame (blueMSX), or by the events of a callback they register, both served on this thread at the
+    // start of each frame. A key pressed and let go within one frame still counts as down for that frame.
+    static constexpr unsigned KEYS = 512;
+    std::atomic<uint64_t> keysHeld[KEYS / 64]{}, keysPressed[KEYS / 64]{};
+    uint64_t keysFrame[KEYS / 64]{};
+    std::mutex keyLock;
+    std::vector<std::pair<unsigned, bool>> keyEvents;
+    retro_keyboard_event_t keyboard = nullptr;
+
+    // From any thread.
+    void key(unsigned code, bool down) {
+        if (!code || code >= KEYS) return;
+        const uint64_t bit = uint64_t(1) << (code & 63);
+        const bool was = keysHeld[code >> 6].load() & bit;
+        if (was == down) return;
+        if (down) {
+            keysHeld[code >> 6].fetch_or(bit);
+            keysPressed[code >> 6].fetch_or(bit);
+        } else {
+            keysHeld[code >> 6].fetch_and(~bit);
+        }
+        std::lock_guard<std::mutex> hold(keyLock);
+        if (keyEvents.size() < 256) keyEvents.emplace_back(code, down);
+    }
+
+    bool keyDown(unsigned code) const { return (keysHeld[code >> 6].load() >> (code & 63)) & 1; }
+
+    void keyboardFrame() {
+        for (unsigned i = 0; i < KEYS / 64; i++) keysFrame[i] = keysHeld[i].load() | keysPressed[i].exchange(0);
+        std::vector<std::pair<unsigned, bool>> events;
+        {
+            std::lock_guard<std::mutex> hold(keyLock);
+            events.swap(keyEvents);
+        }
+        if (!keyboard) return;
+        for (const auto &[code, down] : events) {
+            const uint16_t mods = uint16_t((keyDown(RETROK_LSHIFT) || keyDown(RETROK_RSHIFT) ? RETROKMOD_SHIFT : 0) |
+                (keyDown(RETROK_LCTRL) || keyDown(RETROK_RCTRL) ? RETROKMOD_CTRL : 0) | (keyDown(RETROK_LALT) || keyDown(RETROK_RALT) ? RETROKMOD_ALT : 0));
+            uint32_t character = code >= 32 && code < 127 ? code : 0;
+            if (character >= 'a' && character <= 'z' && (mods & RETROKMOD_SHIFT)) character -= 32;
+            keyboard(down, code, character, mods);
+        }
+    }
     bool hidden = false; // one of those frames is running
     std::unique_ptr<Room> room;
     JavaVM *attached = nullptr;
@@ -1902,6 +1955,9 @@ JNI(void, input)(JNIEnv *, jobject, jint port, jint buttons, jint lx, jint ly, j
 }
 
 // A finger on the picture. Outside it, the touch is held at the nearest edge.
+JNI(void, key)(JNIEnv *, jobject, jint code, jboolean down) {
+    if (auto host = game()) host->key(unsigned(code), down);
+}
 JNI(void, pointer)(JNIEnv *, jobject, jfloat x, jfloat y, jboolean down) {
     auto host = game();
     if (!host) return;
