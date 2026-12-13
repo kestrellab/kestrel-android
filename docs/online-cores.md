@@ -255,6 +255,8 @@ frame f (from 0) gets record f. Before frame `frames / 2` runs, the state is sav
   stored with each word's bytes swapped, as Neo Geo files are) and Sega CD (`stir.iso`, read by ClownMDEmu's own startup
   program, without Sega's security code; programs for both processors, talking through the communication registers) run
   on Android (netplay5). Neo Geo is compared by memory: geolith's state holds the clock chip, started from the device's time.
+  The PC matches both by memory on every line (PC build 453). Sega CD is compared by memory too: ClownMDEmu writes its
+  structures as they lie in memory, and their sizes and padding differ between Windows and Android.
 - The programs clear all memory and set every flag they use, because some cores start random. Those cores also keep their
   random generator in their states, so for them only the memory lines are compared (Stella and Gearcoleco: "memory"), unless
   they have the seed patch. A program reads only the bits a console really drives.
