@@ -9,6 +9,8 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.samgoldsteinm.kestrellab.emulation.PhonePads
+import com.samgoldsteinm.kestrellab.emulation.Reports
+import com.samgoldsteinm.kestrellab.emulation.ScreenEffect
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.TouchApp
