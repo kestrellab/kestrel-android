@@ -51,6 +51,8 @@ object Native {
     external fun rate(): Float
     external fun shaderProblems(): Int
     external fun memoryPiece(index: Int, count: Int): ByteArray?
+    external fun saveRam(): ByteArray?
+    external fun takeSaveRam(bytes: ByteArray): Boolean
     external fun raInit()
     external fun raDone(request: Long, body: ByteArray?, status: Int)
     external fun raLogin(user: String, secret: String, token: Boolean)

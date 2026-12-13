@@ -1,5 +1,7 @@
 package com.samgoldsteinm.kestrellab.emulation
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import android.os.Build
 import android.net.Uri
 import com.samgoldsteinm.kestrellab.library.Discs
@@ -75,7 +77,7 @@ object OnlinePlay {
     }
 
     /** Between the network's session and the game. */
-    private class Seat(private val session: NetplaySession) : Room, NetplayGame {
+    private class Seat(private val session: NetplaySession, private val card: Boolean) : Room, NetplayGame {
         override fun before() = session.before(this)
         override fun after() = session.after()
         override fun pads(into: IntArray) {
@@ -89,14 +91,32 @@ object OnlinePlay {
                 into[port * 5 + 4] = pad.ry.toInt()
             }
         }
-        override fun state() = Native.state()
+        override fun state(): ByteArray? {
+            val state = Native.state() ?: return null
+            if (!card) return state
+            // docs/online-cores.md, section 5: the state, the memory card, then the card's length (uint32, little-endian).
+            val saved = Native.saveRam() ?: return null
+            return ByteBuffer.allocate(state.size + saved.size + 4).order(ByteOrder.LITTLE_ENDIAN).put(state).put(saved).putInt(saved.size).array()
+        }
         // ClownMDEmu writes its structures as they lie in memory, laid out differently on each kind of device: a state of
         // another size is from one of those, and is refused rather than read wrongly. Other emulators' sizes may vary.
-        override fun load(state: ByteArray) = (!Native.coreName().startsWith("ClownMDEmu") || state.size == Native.state()?.size) && Native.takeState(state)
+        override fun load(state: ByteArray): Boolean {
+            if (card) {
+                if (state.size < 4) return false
+                val length = ByteBuffer.wrap(state, state.size - 4, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                if (length > state.size - 4 || length != (Native.saveRam()?.size ?: -1).toLong()) return false
+                val rest = state.size - 4 - length.toInt()
+                return Native.takeSaveRam(state.copyOfRange(rest, state.size - 4)) && Native.takeState(state.copyOf(rest))
+            }
+            return (!Native.coreName().startsWith("ClownMDEmu") || state.size == Native.state()?.size) && Native.takeState(state)
+        }
         override fun memoryPiece(index: Int, count: Int) = Native.memoryPiece(index, count)
         override fun runQuietly() = Native.runQuietly()
         override fun pad(): NetPad = Pads.first.let { NetPad(it[0], it[1].toShort(), it[2].toShort(), it[3].toShort(), it[4].toShort()) }
     }
+
+    /** Consoles whose save memory their states leave out: it goes with the state (docs/online-cores.md, section 5). */
+    private val cardOutside = setOf(GameSystem.Ps1)
 
     /**
      * Options every device of a room plays with, whatever the host's own settings (docs/online-cores.md, section 6):
@@ -207,7 +227,7 @@ object OnlinePlay {
             if (App.playing != null) return@launch
             val room = NetplaySession.host(description, name)
             session = room
-            Session.play(game, online = Session.Online(Seat(room), true, emptyMap(),
+            Session.play(game, online = Session.Online(Seat(room, card = game.system in cardOutside), true, emptyMap(),
                 started = { options, rate -> room.attach(options, rate.toDouble()) }, failed = { leave() }, left = { leave() },
                 waits = { status?.phase == NetplayPhase.WAITING }))
             follow(room)
@@ -284,7 +304,7 @@ object OnlinePlay {
                 room.declineBuild(listOf(mine), "Your friend's device uses another version of the ${system.label} emulator, so you can't play together yet.")
             biosProblem != null -> room.decline("their system file isn't the same as yours", biosProblem, code = "bios")
             App.playing != null -> room.decline("they're playing another game", "Close the game you're playing, then join again.")
-            else -> Session.play(found, fresh = true, online = Session.Online(Seat(room), false, wanted.options, started = { _, _ -> room.accept() },
+            else -> Session.play(found, fresh = true, online = Session.Online(Seat(room, card = system in cardOutside), false, wanted.options, started = { _, _ -> room.accept() },
                 failed = { why -> room.decline("the game didn't start on their device", why) }, left = { leave() }))
         }
     }

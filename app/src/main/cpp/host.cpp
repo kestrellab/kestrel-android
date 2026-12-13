@@ -2097,6 +2097,25 @@ JNI(jbyteArray, memoryPiece)(JNIEnv *env, jobject, jint index, jint count) {
     if (result) env->SetByteArrayRegion(result, 0, jsize(to - from), reinterpret_cast<const jbyte *>(memory + from));
     return result;
 }
+// The console's save memory (RETRO_MEMORY_SAVE_RAM) as it is: a PlayStation's memory card, which its states leave out.
+JNI(jbyteArray, saveRam)(JNIEnv *env, jobject) {
+    auto host = game();
+    const auto *memory = host ? static_cast<const uint8_t *>(host->core.get_memory_data(RETRO_MEMORY_SAVE_RAM)) : nullptr;
+    const size_t size = memory ? host->core.get_memory_size(RETRO_MEMORY_SAVE_RAM) : 0;
+    if (!size) return nullptr;
+    jbyteArray result = env->NewByteArray(jsize(size));
+    if (result) env->SetByteArrayRegion(result, 0, jsize(size), reinterpret_cast<const jbyte *>(memory));
+    return result;
+}
+// Puts `bytes` in its place: false unless they are exactly its size. Only in memory: a guest's card is never written out.
+JNI(jboolean, takeSaveRam)(JNIEnv *env, jobject, jbyteArray bytes) {
+    auto host = game();
+    auto *memory = host ? static_cast<uint8_t *>(host->core.get_memory_data(RETRO_MEMORY_SAVE_RAM)) : nullptr;
+    const size_t size = memory ? host->core.get_memory_size(RETRO_MEMORY_SAVE_RAM) : 0;
+    if (!size || size_t(env->GetArrayLength(bytes)) != size) return false;
+    env->GetByteArrayRegion(bytes, 0, jsize(size), reinterpret_cast<jbyte *>(memory));
+    return true;
+}
 JNI(jboolean, takeState)(JNIEnv *env, jobject, jbyteArray state) {
     auto host = game();
     if (!host) return false;

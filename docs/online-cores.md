@@ -172,6 +172,13 @@ hour, most of it packet headers. To be measured.
   cores' saves are the same. Otherwise what the match saves is kept apart, as "Online save", for the next match on that
   core.
 - No automatic state, rewind, run-ahead, fast-forward or cheats for anyone, as today.
+- **A memory card outside the state** (agreed by Windows and Android, 2026-12-13; `ps1` only for now): PCSX ReARMed's
+  states leave out its card (`RETRO_MEMORY_SAVE_RAM`, 128 KB). In the small way, the state a host sends, and loads
+  itself, is the core's state, then the card as it is, then the card's length as a little-endian uint32 in the last 4
+  bytes. Loading splits it off and refuses the whole thing unless the length is at most the total less 4 and equals the
+  core's own save-memory size. It puts the card in that memory, then loads the rest. A guest never writes the card
+  anywhere. The memory check doesn't cover the card, and the console's memory is what is compared. An app without this
+  can't load such a state, so the game "didn't load" there.
 
 ## 6. The consoles
 
