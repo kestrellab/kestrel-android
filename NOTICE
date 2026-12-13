@@ -1,9 +1,9 @@
 Kestrel Lab for Android
 Licensed under the GNU General Public License, version 3.
 
-It follows the Kestrel Lab iPhone app, which is based on Texel by hernan0078 (originally at
-github.com/hernan0078/Texel, now hosted privately by its author), GPL-3.0. Texel's source as released, from 1.0.4 on,
-is at the start of the iPhone app's history: https://github.com/kestrellab/kestrel-iphone.
+It follows the Kestrel Lab iPhone app, which is based on Texel by hernan0078, GPL-3.0:
+https://git.intrapixel.com/texel/Texel (originally at github.com/hernan0078/Texel). Its releases 1.0.4 and 1.0.5 are
+also the first two commits of the iPhone app's history: https://github.com/kestrellab/kestrel-iphone.
 
 Cores, each built from its source at the revision in cores/build-core.sh or cores/build-more.sh, with the patches in cores/patches:
   Mesen (NES), by Sour: https://github.com/libretro/Mesen, GPL-3.0
