@@ -106,6 +106,10 @@ is ever sent:
 - MAME may give no memory for a game. Then each device takes the SHA-1 of its state, every 600 frames, and only that is
   sent. A game that can't make states is not offered.
 - FreeIntv gives a quarter of its memory, so it is checked by its state.
+- States keep values that loading doesn't put back. Windows measured two in PCSX ReARMed's (a count of states saved, and
+  the GPU's last buffer reset): with those cleared, two PCs' states matched at every check. This is why PlayStation is
+  checked by memory here, whatever its size. A console whose state is to be hashed whole needs a list of such places,
+  the same in every app and checked against the state's header first; without one, it is checked by memory.
 - Large and different: the match ends for everyone with "The two games no longer match." The host keeps its save: its own
   game was a sound one throughout. Nothing is sent again.
 
@@ -219,6 +223,8 @@ the SHA-1 of the main memory or `-`.
   an addition of fractions together. Halfway, the state is saved and loaded.
 - Android in its CI emulator (ARM code, translated, so it shows sameness, not speed), Windows in its CI, the iPhone on an ARM
   Mac in CI.
+- Before comparing two apps, each app compares two of its own runs, one of them having saved a state on the way, to find
+  what states keep apart from the game (Windows: `KESTREL_NETPLAY_DUMP`).
 - Equal results turn a console from "proposed" to "may be coded". Ours passing doesn't prove that every game stays in step.
 
 ## Order
