@@ -51,6 +51,9 @@ object Native {
     external fun rate(): Float
     external fun shaderProblems(): Int
     external fun memoryPiece(index: Int, count: Int): ByteArray?
+    external fun aimRaw(x: Float, y: Float)
+    external fun pointerReach(cx: Float, cy: Float, rx: Float, ry: Float)
+    external fun onPicture(x: Float, y: Float): FloatArray?
     external fun saveRam(): ByteArray?
     external fun takeSaveRam(bytes: ByteArray): Boolean
     external fun raInit()

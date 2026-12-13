@@ -251,7 +251,7 @@ object PhonePads {
                         "aim" -> {
                             val x = message.real("x") ?: continue
                             val y = message.real("y") ?: continue
-                            main { if (App.playing?.system == GameSystem.Wii && Pads.player(id) == 1) Native.aim(x, y) }
+                            main { if (App.playing?.system == GameSystem.Wii && Pads.player(id) == 1 && Session.liningUp == null) Native.aim(x, y) }
                         }
                         "bye" -> return
                     }

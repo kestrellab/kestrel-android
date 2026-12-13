@@ -1,3 +1,4 @@
+- Wii: "Line up the pointer" in the pause menu, for games where a tap doesn't land where the pointer goes. The game shows its pointer in two places, you tap where it is each time, and that game remembers it.
 - Online play for PlayStation games, with friends on Android or PC. The host's memory card comes along for the match, and friends' devices never keep it. Rooms use the emulator's built-in startup program, so nobody needs a BIOS file.
 - Online play for MSX games, with friends on Android, iPhone or PC (controllers only; the keyboard stays on your device).
 - PSP, Wii, Wii U and Vita games: export their saves to a zip from the game page, laid out the way PPSSPP, Dolphin, Cemu and Vita3K keep them, and import them back.

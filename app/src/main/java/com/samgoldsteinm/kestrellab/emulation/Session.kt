@@ -268,8 +268,54 @@ object Session {
         // Three minutes where states are small, with a picture a second; half a minute elsewhere.
         val long = game.system in LONG_REWIND
         Native.remember(if (!Prefs.rewind || !game.system.states || game.system.bigStates) 0 else if (long) 720 else 120, if (long) 4 else 1)
+        if (game.system == GameSystem.Wii) (own.pointer ?: WII_POINTER).let { Native.pointerReach(it[0], it[1], it[2], it[3]) }
         Pads.use(game.system, Mappings.active(game), own.hold)
         applyArea()
+    }
+
+    /** Lining up the Wii's pointer: which of the two places is shown, or null. */
+    var liningUp by mutableStateOf<Int?>(null)
+        private set
+    private val lined = FloatArray(4)
+
+    /** The emulator's pointer goes to the first of two places, and the game runs so that the player sees where it is. */
+    fun lineUpPointer() {
+        if (App.playing?.system != GameSystem.Wii || stage != Stage.Playing) return
+        liningUp = 0
+        Native.aimRaw(LINE_UP[0], LINE_UP[1])
+        resume()
+    }
+
+    /** The player tapped where the pointer is (screen pixels), or gave up (null). */
+    fun linedUp(x: Float, y: Float) {
+        val step = liningUp ?: return
+        val game = App.playing ?: return
+        val at = Native.onPicture(x, y) ?: return
+        lined[step * 2] = at[0]
+        lined[step * 2 + 1] = at[1]
+        if (step == 0) {
+            liningUp = 1
+            Native.aimRaw(LINE_UP[2], LINE_UP[3])
+            return
+        }
+        liningUp = null
+        // The pointer lands at centre + reach × the emulator's pointer, on each axis: two places give both.
+        val rx = (lined[2] - lined[0]) / (LINE_UP[2] - LINE_UP[0])
+        val ry = (lined[3] - lined[1]) / (LINE_UP[3] - LINE_UP[1])
+        if (rx !in 0.15f..4f || ry !in 0.15f..4f) {
+            App.notice = "That didn't line up. Try again, tapping where the pointer shows."
+            applySettings()
+            return
+        }
+        val line = listOf(lined[0] - rx * LINE_UP[0], lined[1] - ry * LINE_UP[1], rx, ry)
+        GameSettings.change(game) { copy(pointer = line) }
+        App.notice = "The pointer is lined up for this game."
+    }
+
+    fun stopLiningUp(usual: Boolean = false) {
+        val game = App.playing
+        liningUp = null
+        if (usual && game != null) GameSettings.change(game) { copy(pointer = null) } else applySettings()
     }
 
     fun resume() {
@@ -357,6 +403,10 @@ object Session {
 
     // ---- Rewind ----------------------------------------------------------------------------------------------------
 
+    /** The Wii's pointer unless a game was lined up: measured on one game's menu (the host starts with the same). */
+    private val WII_POINTER = listOf(0.5f, 0.76f, 0.66f, 0.87f)
+    /** Where the pointer is put to line it up, from -1 to 1: across and down for the first place, then the second. */
+    private val LINE_UP = floatArrayOf(-0.4f, -0.6f, 0.4f, 0f)
     private val LONG_REWIND = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance, GameSystem.Genesis)
 
     /** The moments this game can go back to, the oldest first and now last, in seconds before now. */

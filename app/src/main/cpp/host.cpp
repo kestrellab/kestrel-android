@@ -2185,6 +2185,36 @@ JNI(void, pointer)(JNIEnv *, jobject, jfloat x, jfloat y, jboolean down) {
     host->pointing = down;
 }
 
+// Lining up the Wii's pointer: the emulator's own pointer at (x, y), from -1 to 1, with nothing pressed.
+JNI(void, aimRaw)(JNIEnv *, jobject, jfloat x, jfloat y) {
+    auto host = game();
+    if (!host) return;
+    host->pointX = int16_t(std::clamp(x, -1.0f, 1.0f) * 32767);
+    host->pointY = int16_t(std::clamp(y, -1.0f, 1.0f) * 32767);
+    host->pointing = false;
+}
+// Where the emulator centres its pointer on the picture and how far half its range reaches, from 0 to 1 of the picture:
+// a game's own, as the player lined it up. Below 0 is the emulator's usual.
+JNI(void, pointerReach)(JNIEnv *, jobject, jfloat cx, jfloat cy, jfloat rx, jfloat ry) {
+    auto host = game();
+    if (!host || rx <= 0 || ry <= 0) return;
+    host->centreX = cx;
+    host->centreY = cy;
+    host->reachX = rx;
+    host->reachY = ry;
+}
+// A point on the screen as a share of the picture's width and height; null before a picture is placed.
+JNI(jfloatArray, onPicture)(JNIEnv *env, jobject, jfloat x, jfloat y) {
+    auto host = game();
+    if (!host) return nullptr;
+    const auto &p = host->picture.placed;
+    if (p[2] <= 0 || p[3] <= 0) return nullptr;
+    const jfloat at[2] = {(x - p[0]) / float(p[2]), (y - p[1]) / float(p[3])};
+    jfloatArray result = env->NewFloatArray(2);
+    if (result) env->SetFloatArrayRegion(result, 0, 2, at);
+    return result;
+}
+
 // Where a phone points, from 0 to 1 across the picture and down it: the Wii's pointer, with nothing touched.
 JNI(void, aim)(JNIEnv *, jobject, jfloat x, jfloat y) {
     auto host = game();

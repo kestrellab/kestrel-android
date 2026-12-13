@@ -156,6 +156,8 @@ data class GameChoices(
     /** PlayStation 2: the community's patches for this game, where there are any. */
     val widescreen: Boolean = false,
     val sharper: Boolean = false,
+    /** Wii: where the game's pointer sits, as the player lined it up: centre across, centre down, half its reach each way. */
+    val pointer: List<Float>? = null,
 ) {
     fun patches(system: GameSystem): Map<String, String> = if (system != Ps2) emptyMap() else
         mapOf("armsx2_widescreen_patches" to if (widescreen) "enabled" else "disabled", "armsx2_no_interlacing_patches" to if (sharper) "enabled" else "disabled")
@@ -180,6 +182,7 @@ data class GameChoices(
         wii?.let { put("wii", it.name) }
         if (widescreen) put("widescreen", true)
         if (sharper) put("sharper", true)
+        pointer?.let { put("pointer", it.joinToString(",")) }
     }
 
     companion object {
@@ -188,7 +191,8 @@ data class GameChoices(
         fun read(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick<TouchPicture>("touchPicture"),
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),
             from.pick<GameLanguage>("language"), from.optInt("hold"), from.optBoolean("rumble", true), from.optString("mapping").ifEmpty { null },
-            from.optString("resolution").ifEmpty { null }, from.pick<WiiController>("wii"), from.optBoolean("widescreen"), from.optBoolean("sharper"))
+            from.optString("resolution").ifEmpty { null }, from.pick<WiiController>("wii"), from.optBoolean("widescreen"), from.optBoolean("sharper"),
+            from.optString("pointer").split(',').mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 4 })
     }
 }
 

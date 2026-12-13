@@ -1,5 +1,9 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.rounded.AdsClick
 import androidx.compose.ui.geometry.Offset
 import android.app.Activity
 import android.graphics.Rect
@@ -204,9 +208,35 @@ fun Player(game: Game) {
         AnimatedVisibility(Session.stage == Session.Stage.Loading, enter = fadeIn(tween(0)), exit = fadeOut(tween(220))) { Loading(game) }
         if (Session.stage == Session.Stage.Failed) Failed(game)
         AnimatedVisibility(Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) { RewindView(game) }
+        if (Session.liningUp != null && Session.stage == Session.Stage.Playing && !Session.paused) LiningUp()
         AnimatedVisibility(Session.paused && !Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { Session.resume() }, Alignment.Center) {
                 PauseCard(game)
+            }
+        }
+    }
+}
+
+/**
+ * Lining up the Wii's pointer: the game runs with its pointer put in one place, then another, and the player taps where it
+ * shows each time. Taps reach nothing else meanwhile.
+ */
+@Composable
+private fun LiningUp() {
+    val step = Session.liningUp ?: return
+    BackHandler { Session.stopLiningUp() }
+    Box(Modifier.fillMaxSize().pointerInput(step) {
+        detectTapGestures { Session.linedUp(it.x, it.y) }
+    }) {
+        Column(Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp, start = 16.dp, end = 16.dp)
+            .glass(16.dp, 0.55f).padding(horizontal = 16.dp, vertical = 12.dp),
+            Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+            Txt("Tap where the pointer is · ${step + 1} of 2", 15f, weight = 700, lines = 2)
+            Txt("The game's own pointer, wherever it shows. Tap carefully: this sets where your taps land in this game.", 12f, weight = 500,
+                colour = Wafer.copy(alpha = 0.7f), lines = 3)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Txt("Cancel", 13f, weight = 600, modifier = Modifier.tap(10.dp) { Session.stopLiningUp() }.padding(horizontal = 12.dp, vertical = 8.dp))
+                Txt("Back to the usual", 13f, weight = 600, modifier = Modifier.tap(10.dp) { Session.stopLiningUp(usual = true) }.padding(horizontal = 12.dp, vertical = 8.dp))
             }
         }
     }
@@ -342,6 +372,9 @@ private fun PauseCard(game: Game) {
                         if (com.samgoldsteinm.kestrellab.emulation.Achievements.game != null)
                             Action(Icons.Rounded.EmojiEvents, "Achievements", Modifier.weight(1f)) { panel = Panel.Achievements }
                         Action(Icons.Rounded.Refresh, "Restart", Modifier.weight(1f), enabled = !room) { Session.restart() }
+                    }
+                    if (game.system == GameSystem.Wii) ActionRow {
+                        Action(Icons.Rounded.AdsClick, "Line up the pointer", Modifier.weight(1f)) { Session.lineUpPointer() }
                     }
                     if (!game.system.states) Txt("This console's emulator can't keep save states. Saves made inside a game still work.", 12f, weight = 500,
                         colour = Wafer.copy(alpha = 0.6f))
