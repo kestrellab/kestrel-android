@@ -242,8 +242,9 @@ object SelfTest {
         check("a folder's games are found, with zips and folders inside it", Library.games.size == TestFolder.expected, "${Library.games.size} of ${TestFolder.expected}")
         check("the player's own system files are kept", SystemFiles.has("colecovision.rom") && SystemFiles.has("o2rom.bin"))
         check("a zipped game is found", Library.games.any { it.entry != null })
-        // There is no program of our own for these two yet, so nothing below says whether they work.
-        val untried = setOf(GameSystem.NeoGeo, GameSystem.GameAndWatch)
+        // There is no program of our own for these yet, so nothing below says whether they work. The Neo Geo CD's disc is
+        // read by the console's own startup program, which only the player has.
+        val untried = setOf(GameSystem.NeoGeo, GameSystem.NeoGeoCd, GameSystem.GameAndWatch)
         check("every console is recognised", Library.systems.toSet() == GameSystem.entries.toSet() - untried, GameSystem.entries.toSet() - untried - Library.systems.toSet())
         check("a text file and a disc track are not taken for games", Library.games.none { it.title == "notes" || it.title == "track" })
         TestFolder.opened.clear()

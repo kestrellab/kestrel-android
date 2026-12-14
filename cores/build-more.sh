@@ -144,7 +144,7 @@ for lib in pthread rt; do "$tools/llvm-ar" rcs "$stubs/lib$lib.a"; done
 link="-static-libstdc++ -L$stubs -Wl,-z,max-page-size=16384"
 # Emulators that open discs themselves get cores/files.c, which lets them read the player's folder without a copy.
 files=
-case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin|azahar|armsx2|vita3k|cemu|hakux)
+case "$core" in pcsx_rearmed|mednafen_saturn|flycast|ppsspp|dolphin|azahar|armsx2|vita3k|cemu|hakux|geolith)
   "$tools/aarch64-linux-android$api-clang" -O2 -fPIC -c "$root/cores/files.c" -o "$root/build/files.o"
   files="$root/build/files.o"
   for call in fopen fopen64 open open64 __open_2 stat stat64 lstat access; do files="$files -Wl,--wrap=$call"; done ;;
@@ -367,10 +367,11 @@ case "$build" in
     built=$(find "$work/libs" -name '*.so' ! -name 'libc++*' | head -1) ;;
   make)
     [[ -n $makefile ]] && args=(-f "$makefile" ${args[@]+"${args[@]}"})
-    # The link settings ride with the compilers: LDFLAGS on make's command line would replace the makefile's own.
+    # The link settings ride with the compilers: LDFLAGS on make's command line would replace the makefile's own. So
+    # does files.c, for the disc consoles built this way.
     make -C "$src/$dir" -j"$jobs" platform=unix ARCH=arm64 \
-      CC="$tools/aarch64-linux-android$api-clang -Qunused-arguments ${cflags:-} $link" \
-      CXX="$tools/aarch64-linux-android$api-clang++ -Qunused-arguments ${cflags:-} $link" \
+      CC="$tools/aarch64-linux-android$api-clang -Qunused-arguments ${cflags:-} $link $files" \
+      CXX="$tools/aarch64-linux-android$api-clang++ -Qunused-arguments ${cflags:-} $link $files" \
       AR="$tools/llvm-ar" ${args[@]+"${args[@]}"}
     built=$(find "$src/$dir" -maxdepth 2 -name '*libretro*.so' | head -1) ;;
   cmake)

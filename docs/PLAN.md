@@ -11,7 +11,7 @@ and how far the work is. It is kept up to date with each build.
 | 1 | This plan, the rules (CLAUDE.md), cores built in CI | Done |
 | 2 | First APK: home screen, games from a folder, touch buttons, controllers, save states, six consoles with sound | Written. The self-test starts, saves and continues a game on each console. Not yet tried on a real device or with a real controller |
 | 3 | The rest of the design | Home layouts, tiles, themes, icons, game page, settings written; list below |
-| 4 | More consoles | Written: 37 more that need no graphics chip or disc, among them Master System, PC Engine, Atari 2600 to Jaguar, Neo Geo, WonderSwan, Virtual Boy, DS and the fantasy consoles. PlayStation, Nintendo 64, Saturn, Dreamcast and PSP are written: cores/files.c lets an emulator read a disc in the player's folder without a copy, the host gives 3D emulators an OpenGL ES context of their own, and their resolution can be chosen. None has been played on a real device. Discs on several .cue files are listed one by one; changing disc mid-game is to do. GameCube, Wii and 3DS are written. So is PlayStation 2 (ARMSX2): the self-test runs it with a startup program of our own, so a real game with a real BIOS has not been tried, nor its speed. To do for it: more than one disc, an old save's memory cards from the iPhone, texture packs. Neo Geo and Game & Watch have no test program of ours |
+| 4 | More consoles | Written: 37 more that need no graphics chip or disc, among them Master System, PC Engine, Atari 2600 to Jaguar, Neo Geo, WonderSwan, Virtual Boy, DS and the fantasy consoles. PlayStation, Nintendo 64, Saturn, Dreamcast and PSP are written: cores/files.c lets an emulator read a disc in the player's folder without a copy, the host gives 3D emulators an OpenGL ES context of their own, and their resolution can be chosen. None has been played on a real device. Discs on several .cue files are listed one by one; changing disc mid-game is to do. GameCube, Wii and 3DS are written. So is PlayStation 2 (ARMSX2): the self-test runs it with a startup program of our own, so a real game with a real BIOS has not been tried, nor its speed. To do for it: more than one disc, an old save's memory cards from the iPhone, texture packs. Neo Geo CD is written (Geolith, as the CDZ: discs as .cue or .chd read in place, with the player's own neocdz.zip). Neo Geo, Neo Geo CD and Game & Watch have no test program of ours |
 | 5 | Extras | Fast-forward written; the rest not started |
 | 6 | The heaviest consoles, original Xbox first | Xbox written (hakuX, GPL-3.0-or-later): one game each time the app runs, no save states; not run anywhere yet, as the CI's emulator has no Vulkan. The two others come last. They go inside the main app, not as add-ons. Check each licence against GPL-3.0 before building |
 
@@ -77,7 +77,7 @@ and how far the work is. It is kept up to date with each build.
    Neo Geo Pocket, WonderSwan, ColecoVision, Intellivision, Pokémon Mini and the other small systems.
 3. Recompilers and the graphics chip: PlayStation, Nintendo 64, DS, PSP, Dreamcast, Saturn.
 4. Heavy: GameCube, Wii, 3DS, PlayStation 2.
-5. Arcade, Neo Geo, home computers, fantasy consoles, game engines.
+5. Arcade, Neo Geo, Neo Geo CD, home computers, fantasy consoles, game engines.
 
 Each needs: a pinned build, a test program of our own, its row in `GameSystem`, its touch buttons, a check that its
 states load, and the player's own system files where it needs any.
