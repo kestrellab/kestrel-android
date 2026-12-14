@@ -216,14 +216,17 @@ object SelfTest {
             val found = withContext(Dispatchers.Default) { Native.recorded(pads, players) }.orEmpty()
             val core = Native.coreName()
             withContext(Dispatchers.IO) { Native.stop() }
-            check("${console.label} plays the recording through", found.size == frames / 120 * 2, found.size)
+            // The SHA-1s of every check, then the first check's state and memory themselves.
+            val checks = frames / 120
+            check("${console.label} plays the recording through", found.size == checks * 2 + 2, found.size)
+            if (found.size != checks * 2 + 2) continue
             // With the state's size: an emulator whose states are laid out differently on another kind of device can't share one.
-            say("NET ${console.id} $core:android-arm64 state ${found.firstOrNull()?.size ?: 0}")
-            fun sha(data: ByteArray) = if (data.isEmpty()) "-" else java.security.MessageDigest.getInstance("SHA-1").digest(data).joinToString("") { "%02x".format(it) }
-            for (i in 0 until found.size / 2) say("NET ${console.id} ${(i + 1) * 120} ${sha(found[i * 2])} ${sha(found[i * 2 + 1])}")
+            say("NET ${console.id} $core:android-arm64 state ${found[checks * 2].size}")
+            fun hex(data: ByteArray) = if (data.isEmpty()) "-" else data.joinToString("") { "%02x".format(it) }
+            for (i in 0 until checks) say("NET ${console.id} ${(i + 1) * 120} ${hex(found[i * 2])} ${hex(found[i * 2 + 1])}")
             // The first check's state and memory as files, for comparing byte by byte with another app's (tools/selftest.sh takes them).
             KestrelApp.context.getExternalFilesDir("netdump")?.let { dump ->
-                if (found.size >= 2) { File(dump, "${console.id}-00120.state").writeBytes(found[0]); File(dump, "${console.id}-00120.ram").writeBytes(found[1]) }
+                File(dump, "${console.id}-00120.state").writeBytes(found[checks * 2]); File(dump, "${console.id}-00120.ram").writeBytes(found[checks * 2 + 1])
             }
         }
     }
