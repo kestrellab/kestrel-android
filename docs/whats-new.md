@@ -1,3 +1,4 @@
+- Fixed: MSX could crash when a second MSX game was started, most often after an online room ended.
 - Fixed: Atari 2600 could crash when a second game was started, most often when opening an online room.
 - Console looks: the Dreamcast's own look has red A, blue B, yellow X and green Y; the Virtual Boy's SELECT and START sit under the left pad; the WonderSwan's Y buttons form a small second pad above the X pad; and the Xbox pad's cross and right stick sit low and inboard, all as on the real controllers.
 - Console looks: checked against the original controllers. The Game Boy Color's B and A sit on its own gentler slant, and the PlayStation pad's sticks sit low and inboard, as on the DualShock.
