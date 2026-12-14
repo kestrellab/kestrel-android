@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import com.samgoldsteinm.kestrellab.emulation.Pad
+import com.samgoldsteinm.kestrellab.emulation.WiiController
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import kotlin.math.max
 import kotlin.math.min
@@ -27,7 +28,7 @@ enum class PadLook(val label: String, val detail: String) {
 fun lookOptions() = PadLook.entries.map { Option(it, it.label, it.detail) }
 
 enum class SkinPart { Dpad, Stick, Face, Key, Menu }
-enum class SkinGroup { Dpad, LeftStick, RightStick, Faces, Keys, LeftShoulders, RightShoulders }
+enum class SkinGroup { Dpad, LeftStick, RightStick, Faces, Keys, LeftShoulders, RightShoulders, Keypad }
 enum class SkinSymbol { Triangle, Circle, Cross, Square, Up, Down, Left, Right }
 
 /** A face button: libretro's button, its name, where it sits from the middle of its cluster, its size and own colours. */
@@ -38,7 +39,13 @@ class SkinKey(val button: Int, val label: String)
 
 /** Which buttons a console's skin has. */
 class SkinSpec(val faces: List<SkinFace>, val leftShoulders: List<SkinKey>, val rightShoulders: List<SkinKey>, val keys: List<SkinKey>,
-               val leftStick: Boolean = false, val rightStick: Boolean = false)
+               val leftStick: Boolean = false, val rightStick: Boolean = false,
+               /** A keypad drawn on the housing, three keys to a row as on the real controllers. */
+               val keypad: List<SkinKey> = emptyList(),
+               /** The second stick in its own colour (the GameCube's yellow C stick). */
+               val rightStickColour: Int? = null,
+               /** Which Wii controller the skin shows. */
+               val wii: WiiController = WiiController.Nunchuk)
 
 class SkinControl(val part: SkinPart, val group: SkinGroup?, val frame: Rect, val button: Int = 0, val label: String = "",
                   val face: SkinFace? = null, val stick: Int = 0)
@@ -59,13 +66,15 @@ class SkinLayout(
     val vScale: Float,
     /** The 3DS upright: the dark bezel runs the full width beside the touch screen, where L and R sit. */
     val fullWidthBezel: Boolean = false,
+    /** The second stick in its own colour, if it has one. */
+    val rightStickColour: Int? = null,
 ) {
     /** The DS, 3DS and Game Boy Advance SP upright: a lid above the hinge, the buttons below. */
     val folding get() = !wide && (kind == SkinKind.Ds || kind == SkinKind.N3ds || kind == SkinKind.Gba)
 }
 
 /** The iPhone's skins, grouped by the layout each console borrows. */
-enum class SkinKind { Ds, N3ds, Gba, Gb, Gbc, Nes, Snes, SixButton, N64, Ps, Vita, Psp, Dreamcast, NeoGeo, Generic }
+enum class SkinKind { Ds, N3ds, Gba, Gb, Gbc, Nes, Snes, SixButton, N64, Ps, Vita, Psp, Dreamcast, NeoGeo, GameCube, Wii, WiiU, Xbox, Keypad, Generic }
 
 private fun kindOf(system: GameSystem) = when (system) {
     GameSystem.Ds -> SkinKind.Ds
@@ -82,13 +91,19 @@ private fun kindOf(system: GameSystem) = when (system) {
     GameSystem.Psp -> SkinKind.Psp
     GameSystem.Dreamcast -> SkinKind.Dreamcast
     GameSystem.NeoGeo -> SkinKind.NeoGeo
+    GameSystem.GameCube -> SkinKind.GameCube
+    GameSystem.Wii -> SkinKind.Wii
+    GameSystem.WiiU -> SkinKind.WiiU
+    GameSystem.Xbox -> SkinKind.Xbox
+    GameSystem.Atari5200, GameSystem.ColecoVision, GameSystem.Intellivision, GameSystem.Jaguar, GameSystem.Odyssey2, GameSystem.Chip8,
+    GameSystem.MyVision, GameSystem.GameAndWatch -> SkinKind.Keypad
     else -> SkinKind.Generic
 }
 
 // ---- Which buttons --------------------------------------------------------------------------------------------------
 
-/** Consoles whose keypads or second controllers don't fit a skin yet: they keep the glass buttons. */
-private val glassOnly = setOf(GameSystem.GameCube, GameSystem.Wii, GameSystem.WiiU, GameSystem.Xbox, GameSystem.IphoneOs)
+/** iPhone OS games play in touchHLE's own window, where these buttons never show. */
+private val glassOnly = setOf(GameSystem.IphoneOs)
 
 private fun diamond(main: List<Pair<Int, String>>, size: Float, spread: Float, colours: List<Int?> = listOf(null, null, null, null),
                     inks: List<Int?> = listOf(null, null, null, null), symbols: List<SkinSymbol?> = listOf(null, null, null, null),
@@ -107,13 +122,14 @@ private val twoRows = listOf(Triple(-54f, 28f, 48f), Triple(0f, 16f, 48f), Tripl
     Triple(-54f, -28f, 38f), Triple(0f, -40f, 38f), Triple(54f, -52f, 38f))
 
 /** The skin's buttons, from the same buttons and names as the glass ones (`faces`), placed as the iPhone places them. */
-internal fun skinSpec(system: GameSystem): SkinSpec? {
+internal fun skinSpec(system: GameSystem, wii: WiiController? = null): SkinSpec? {
     if (system in glassOnly) return null
-    val f = faces(system)
-    // Keypads and other extra keys (the Jaguar, the ColecoVision...) need room the skins don't have.
-    if (f.extra.isNotEmpty() && system !in setOf(GameSystem.N64, GameSystem.VirtualBoy, GameSystem.WonderSwan)) return null
-    if (f.stick != Stick.None && system !in setOf(GameSystem.N3ds, GameSystem.N64, GameSystem.Dreamcast, GameSystem.Ps1, GameSystem.Ps2,
-            GameSystem.Psp, GameSystem.Vita)) return null
+    val f = faces(system, wii)
+    val controller = wii ?: WiiController.Nunchuk
+    // The N64's C buttons, the Virtual Boy's second pad and the WonderSwan's Y pad are drawn as buttons of their own.
+    val keypad = if (system in setOf(GameSystem.N64, GameSystem.VirtualBoy, GameSystem.WonderSwan)) emptyList()
+        else f.extra.map { SkinKey(it.first, it.second) }
+    var rightStickColour: Int? = null
     val keys = listOfNotNull(f.select?.let { SkinKey(Pad.SELECT, it) }, f.start?.let { SkinKey(Pad.START, it) }).toMutableList()
     var left = listOfNotNull(f.left, f.left2).map { SkinKey(it.first, it.second) }
     var right = listOfNotNull(f.right2, f.right).map { SkinKey(it.first, it.second) }
@@ -161,8 +177,66 @@ internal fun skinSpec(system: GameSystem): SkinSpec? {
             placed(main, listOf(Triple(-34f, 18f, 56f), Triple(34f, -18f, 56f)))
         }
         GameSystem.Lynx, GameSystem.NeoGeoPocket -> placed(main, listOf(Triple(-34f, 18f, 56f), Triple(34f, -18f, 56f)))
-        GameSystem.PcEngine, GameSystem.SuperGrafx, GameSystem.Sg1000, GameSystem.MasterSystem, GameSystem.Atari7800 ->
+        GameSystem.PcEngine, GameSystem.SuperGrafx, GameSystem.Sg1000, GameSystem.MasterSystem, GameSystem.Atari7800, GameSystem.ColecoVision ->
             placed(main, listOf(Triple(-38f, 0f, 60f), Triple(38f, 0f, 60f)))
+        GameSystem.GameCube -> {
+            // The big green A, the red B, the grey X and Y beans; the layout puts them round A.
+            rightStickColour = 0xFFF2C230.toInt()
+            val grey = 0xFFC9CBD3.toInt()
+            val ink = 0xFF3E3496.toInt()
+            main.map { (button, label) ->
+                when (label) {
+                    "A" -> SkinFace(button, label, 4f, 12f, 74f, 0xFF19A974.toInt())
+                    "B" -> SkinFace(button, label, -56f, 48f, 44f, 0xFFD7373F.toInt())
+                    "X" -> SkinFace(button, label, 66f, 2f, 44f, grey, ink)
+                    else -> SkinFace(button, label, -6f, -54f, 44f, grey, ink)
+                }
+            }
+        }
+        GameSystem.Wii -> when (controller) {
+            WiiController.Sideways -> {
+                // Held like an old pad: 1 and 2 under the right thumb with A and B beside them. The Remote's own A and B
+                // are on the glass buttons' shoulders; here they join the cluster.
+                left = listOfNotNull(f.right2).map { SkinKey(it.first, it.second) }
+                right = emptyList()
+                val spots = mapOf("1" to (0f to -54f), "2" to (-54f to 0f), "A" to (54f to 0f), "B" to (0f to 54f))
+                (main + listOfNotNull(f.left, f.right)).map { (button, label) ->
+                    val spot = spots[label] ?: (0f to 0f)
+                    SkinFace(button, label, spot.first, spot.second, 56f)
+                }
+            }
+            WiiController.Classic -> diamond(main, 44f, 44f)
+            WiiController.Nunchuk -> {
+                // Minus and plus beside HOME, 1 and 2 low on the Remote; Swing and Shake on the shoulders.
+                keys.clear()
+                listOfNotNull(f.left, f.start?.let { Pad.START to it }, f.select?.let { Pad.SELECT to it }, f.right)
+                    .forEach { keys += SkinKey(it.first, it.second) }
+                left = listOfNotNull(f.left2).map { SkinKey(it.first, it.second) }
+                right = listOfNotNull(f.right2).map { SkinKey(it.first, it.second) }
+                main.map { (button, label) -> SkinFace(button, label, 0f, 0f, 50f) }
+            }
+        }
+        GameSystem.WiiU -> diamond(main, 44f, 42f)
+        GameSystem.Xbox -> {
+            // The four coloured buttons, with White and Black under them as on the first pad.
+            val colours = listOf(0xFF3FA34D, 0xFFD8343A, 0xFF2F6FDE, 0xFFF2C230).map { it.toInt() }
+            val inks = listOf(0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF1E1E22).map { it.toInt() }
+            val small = listOfNotNull(f.left?.let { SkinFace(it.first, it.second, -26f, 82f, 30f, 0xFFEDEDF0.toInt(), 0xFF2A2A2E.toInt()) },
+                f.right?.let { SkinFace(it.first, it.second, 26f, 82f, 30f, 0xFF1C1C1F.toInt(), 0xFFD9DADF.toInt()) })
+            left = listOfNotNull(f.left2).map { SkinKey(it.first, it.second) }
+            right = listOfNotNull(f.right2).map { SkinKey(it.first, it.second) }
+            diamond(main, 52f, 50f, colours, inks) + small
+        }
+        GameSystem.Intellivision -> main.map { (button, label) ->
+            // The three side action buttons, as the iPhone has them.
+            when (label) {
+                "TOP" -> SkinFace(button, label, 0f, -40f, 52f)
+                "L" -> SkinFace(button, label, -40f, 22f, 52f)
+                else -> SkinFace(button, label, 40f, 22f, 52f)
+            }
+        }
+        GameSystem.Chip8 -> diamond(main, 46f, 44f)
+        GameSystem.MyVision -> diamond(main, 48f, 44f)
         else -> when {
             main.size == 1 -> placed(main, listOf(Triple(0f, 0f, 72f)))
             main.size == 2 -> placed(main, listOf(Triple(-38f, 14f, 58f), Triple(38f, -14f, 58f)))
@@ -177,7 +251,8 @@ internal fun skinSpec(system: GameSystem): SkinSpec? {
         f.right?.let { keys.add(0, SkinKey(it.first, it.second)) }
         right = emptyList()
     }
-    return SkinSpec(faces, left, right, keys, leftStick = f.stick != Stick.None, rightStick = f.second)
+    return SkinSpec(faces, left, right, keys, leftStick = f.stick != Stick.None, rightStick = f.second, keypad = keypad,
+        rightStickColour = rightStickColour, wii = controller)
 }
 
 // ---- Colours --------------------------------------------------------------------------------------------------------
@@ -258,6 +333,24 @@ private fun original(system: GameSystem): SkinStyle = when (system) {
     GameSystem.Wasm4 -> make(0xE0F8CF, 0x86C06C, dpad = 0x306850, face = 0x306850, faceText = 0xE0F8CF, key = 0x306850, label = 0x071821)
     GameSystem.LowResNx -> make(0x2E2A4F, 0x17142E, dpad = 0x4B4580, face = 0xF2B544, faceText = 0x17142E, key = 0x4B4580, label = 0xF2EFE6)
     GameSystem.Arduboy -> make(0xEDEDEF, 0xCFD0D5, dpad = 0x2A2B2F, face = 0x2A2B2F, faceText = 0xEDEDF0, key = 0x2A2B2F, label = 0x2A2B2F)
+    GameSystem.GameCube -> make(0x5E52C8, 0x3E3496, dpad = 0xCDCED6, face = 0x19A974, key = 0x8D8FA0, label = 0xFFFFFF, stick = 0xD2D3DA)
+    GameSystem.Wii -> make(0xF8F8FA, 0xE1E2E8, dpad = 0xF1F2F5, face = 0xF4F5F8, faceText = 0x8E9198, key = 0xF4F5F8, keyText = 0x8E9198,
+        label = 0x8A90A0, stick = 0xF6F7F9)
+    GameSystem.WiiU -> make(0x1C1D21, 0x050506, dpad = 0x17181B, face = 0x141518, faceText = 0xB4B6BD, key = 0x17181B, keyText = 0xC8CAD0,
+        label = 0xC8CAD0, stick = 0x2A2B30)
+    // The iPhone has no Xbox skin: a dark charcoal pad with the four coloured buttons.
+    GameSystem.Xbox -> make(0x34363B, 0x16171A, dpad = 0x2A2B30, face = 0x2A2B30, key = 0x45474E, keyText = 0xE6E7EB, label = 0xC9CACF,
+        stick = 0x2E3035)
+    GameSystem.Intellivision -> make(0x3A2E24, 0x1C150F, dpad = 0xB8923F, face = 0x1C1C1F, faceText = 0xE0C27A, key = 0x2A2A2E, keyText = 0xE0C27A,
+        label = 0xE0C27A)
+    GameSystem.ColecoVision -> make(0x2A2A2E, 0x111113, dpad = 0x1C1C1F, face = 0xC8312B, key = 0x8E8F95, keyText = 0x1E1E22, label = 0xD9DADF)
+    GameSystem.Atari5200 -> make(0x2A2A2E, 0x0F0F11, dpad = 0x1C1C1F, face = 0xC8312B, key = 0x9C9DA3, keyText = 0x1E1E22, label = 0xC9CACF)
+    GameSystem.Jaguar -> make(0x26262A, 0x0D0D0F, dpad = 0x1C1C1F, face = 0x1F1F22, faceText = 0xD9DADF, key = 0x5A5B61, keyText = 0xEDEDF0,
+        label = 0xD8392F)
+    GameSystem.Odyssey2 -> make(0x2A2A2E, 0x111113, dpad = 0x1C1C1F, face = 0xC8312B, key = 0x55565C, label = 0xC9CACF)
+    GameSystem.GameAndWatch -> make(0xD9D9DC, 0xB4B5BA, dpad = 0x2A2A2E, face = 0xE2622A, key = 0xD4553A, label = 0x2A2A2E)
+    GameSystem.Chip8 -> make(0xD9D3C2, 0xB9B2A0, dpad = 0x2A2A2E, face = 0x2A2A2E, key = 0x2A2A2E, label = 0x2A2A2E)
+    GameSystem.MyVision -> make(0xE6E2D8, 0xC9C3B5, dpad = 0x2A2A2E, face = 0x2A2A2E, faceText = 0xEDEDF0, key = 0x55565C, label = 0x2A2A2E)
     GameSystem.Uzebox -> make(0xD3CFD8, 0xB7B2BF, dpad = 0x55565D, face = 0x4B3FA8, key = 0x5A5A63, label = 0x6E6A7A)
     GameSystem.CreatiVision -> make(0x2C2C30, 0x121214, dpad = 0x1C1C1F, face = 0xC8312B, key = 0x3A3A3F, label = 0xE9E9EC)
     GameSystem.Vmu -> make(0xF2F2F4, 0xD5D6DA, dpad = 0x8E9096, face = 0x8E9096, faceText = 0xFFFFFF, key = 0xB4B5BA, label = 0x2A2A2E)
@@ -267,7 +360,7 @@ private fun original(system: GameSystem): SkinStyle = when (system) {
 }
 
 /** One of Kestrel's palettes laid over the console's own controller, as the iPhone's `PadStyle.themed` does. */
-fun skinStyle(system: GameSystem, look: PadLook): SkinStyle {
+fun skinStyle(system: GameSystem, look: PadLook, wii: WiiController? = null): SkinStyle {
     val own = original(system)
     class Palette(val shell: Long, val deep: Long, val dpad: Long, val face: Long, val text: Long, val key: Long, val label: Long, val stick: Long)
     val p = when (look) {
@@ -279,7 +372,7 @@ fun skinStyle(system: GameSystem, look: PadLook): SkinStyle {
     }
     val fill = mutableMapOf<String, Int>()
     val ink = mutableMapOf<String, Int>()
-    for (face in skinSpec(system)?.faces.orEmpty()) {
+    for (face in skinSpec(system, wii)?.faces.orEmpty()) {
         fill[face.label] = c(p.face)
         ink[face.label] = c(p.text)
     }
@@ -329,7 +422,7 @@ private fun defaultAspect(system: GameSystem, wide: Boolean): Float = when (syst
     GameSystem.Vectrex -> 330f / 410
     GameSystem.Tic80 -> 240f / 136
     GameSystem.Arduboy, GameSystem.Chip8 -> 2f
-    GameSystem.Psp -> 16f / 9
+    GameSystem.Psp, GameSystem.WiiU -> 16f / 9
     GameSystem.Vita -> 960f / 544
     // Android's DS emulator shows the two screens one above the other, upright and sideways.
     GameSystem.Ds -> 2f / 3
@@ -342,8 +435,8 @@ private fun defaultAspect(system: GameSystem, wide: Boolean): Float = when (syst
  * The skin for `system` in a space of `fill` (any unit: only its shape counts). `aspect` is the game's own picture shape
  * when the player chose one. Null when the console keeps the glass buttons.
  */
-fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = null): SkinLayout? {
-    val spec = skinSpec(system) ?: return null
+fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = null, wii: WiiController? = null): SkinLayout? {
+    val spec = skinSpec(system, wii) ?: return null
     val kind = kindOf(system)
     val wideAdvance = wide && kind == SkinKind.Gba
     val wideDS = wide && (kind == SkinKind.Ds || kind == SkinKind.N3ds)
@@ -352,7 +445,7 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
         SkinKind.Gb, SkinKind.Gbc -> 366f
         SkinKind.Gba -> 310f
         SkinKind.Ds, SkinKind.N3ds -> 462f
-        SkinKind.Psp, SkinKind.Vita -> 258f
+        SkinKind.Psp, SkinKind.Vita, SkinKind.WiiU -> 258f
         else -> 308f
     }
     val shape = if (twoScreens) defaultAspect(system, wide) else aspect?.takeIf { it.isFinite() && it > 0f } ?: defaultAspect(system, wide)
@@ -383,6 +476,8 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             kind == SkinKind.Ds -> box(140f, 14f, 560f, 300f)
             wideDS -> box(140f, 16f, 560f, 282f)
             kind == SkinKind.Snes -> box(222f, 23f, 396f, 275f)
+            // The Wii keeps HOME, minus and plus beside the screen, so the screen takes the full height.
+            kind == SkinKind.Wii -> box(180f, 20f, 480f, 320f)
             else -> box(180f, 23f, 480f, 275f)
         }
         box(base.left, base.top * stretch, base.width, base.height * stretch).fitting(shape)
@@ -428,8 +523,21 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                 button = face.button, label = face.label, face = face)
         }
     }
-    fun faceAt(label: String, x: Float, cy: Float, w: Float) {
-        spec.faces.firstOrNull { it.label == label }?.let { add(SkinPart.Face, SkinGroup.Faces, x, cy, w, w, button = it.button, label = it.label, face = it) }
+    fun faceAt(label: String, x: Float, cy: Float, w: Float, h: Float = w, raw: Boolean = false) {
+        spec.faces.firstOrNull { it.label == label }?.let { add(SkinPart.Face, SkinGroup.Faces, x, cy, w, h, raw, button = it.button, label = it.label, face = it) }
+    }
+    /** A cluster's centre on a housing stretched taller than designed: it moves with the housing, spreading by at most 12%. */
+    fun mid(cy: Float) = if (wide) 180 * kv + (cy - 180) * min(kv, 1.12f) else cy * kv
+    fun keyAt(label: String, group: SkinGroup, x: Float, cy: Float, w: Float, h: Float, raw: Boolean = false) {
+        (spec.keys + spec.leftShoulders + spec.rightShoulders).firstOrNull { it.label == label }?.let { key(it, group, x, cy, w, h, raw) }
+    }
+    /** The keypad, three to a row, its last row at `bottom`. */
+    fun keypad(centre: Float, bottom: Float, w: Float, h: Float, stepX: Float, stepY: Float) {
+        val rows = spec.keypad.chunked(3)
+        rows.forEachIndexed { r, row ->
+            val cy = bottom - (rows.size - 1 - r) * stepY
+            row.forEachIndexed { i, k -> key(k, SkinGroup.Keypad, centre + (i - 1) * stepX, cy, w, h) }
+        }
     }
     fun shoulders(keys: List<SkinKey>, right: Boolean, cy: Float, centre: Float? = null, single: Float = 66f) {
         val group = if (right) SkinGroup.RightShoulders else SkinGroup.LeftShoulders
@@ -445,6 +553,146 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
     val select = { k: SkinKey -> k.button == Pad.SELECT }
     val stamp: Offset
     when {
+        kind == SkinKind.GameCube -> {
+            // Main stick and d-pad on the left; the big green A ringed by B and the X and Y beans, the yellow C stick below
+            // them, a small round START, Z beside the shoulders.
+            val a = if (wide) Triple(752f, 162f, 60f) else Triple(276f, 186f, 70f)
+            faceAt("A", a.first, a.second, a.third)
+            if (wide) faceAt("B", 694f, 210f, 36f) else faceAt("B", 212f, 206f, 42f)
+            for (label in listOf("X", "Y")) {
+                // Beans round A: Y wide above it a little to the left, X tall to its right.
+                val r = a.third / 2
+                val reach = r * 1.85f
+                val angle = Math.toRadians(if (label == "Y") -106.0 else -13.0)
+                val long = r * 2.4f
+                val short = r * 1.32f
+                faceAt(label, a.first + reach * kotlin.math.cos(angle).toFloat(), a.second + reach * kotlin.math.sin(angle).toFloat() / kv,
+                    if (label == "Y") long else short, if (label == "Y") short else long)
+            }
+            if (wide) {
+                for (k in spec.leftShoulders) key(k, SkinGroup.LeftShoulders, 76f, 53f, 66f, 28f)
+                for (k in spec.rightShoulders) key(k, SkinGroup.RightShoulders, if (k.label == "Z") 690f else 764f, 53f, if (k.label == "Z") 56f else 66f, 28f)
+                stick(0, 88f, 150f, 100f)
+                dpad(88f, 262f, 80f)
+                stick(1, 760f, 268f, 64f)
+                for (k in spec.keys) key(k, SkinGroup.Keys, 690f, 256f, 30f, 30f)
+            } else {
+                for (k in spec.leftShoulders) key(k, SkinGroup.LeftShoulders, 80f, 92f, 84f, 28f)
+                for (k in spec.rightShoulders) key(k, SkinGroup.RightShoulders, 330f, if (k.label == "Z") 26f else 90f, if (k.label == "Z") 70f else 84f, 28f)
+                stick(0, 80f, 170f, 96f)
+                dpad(140f, 272f, 104f)
+                stick(1, 252f, 278f, 76f)
+                for (k in spec.keys) key(k, SkinGroup.Keys, 52f, 30f, 34f, 34f)
+            }
+            menu(if (wide) 88f else 195f, if (wide) 322f else 45f, if (wide) 66f else 58f, 27f)
+            stamp = point(if (wide) 420f else 200f, if (wide) 338f else 62f)
+        }
+        kind == SkinKind.Wii && spec.wii == WiiController.Sideways -> {
+            // The Remote held sideways: a big cross on the left, 1 above, 2 left of, A right of and B below the centre.
+            val centre = if (wide) Offset(740f, 170f) else Offset(296f, 150f)
+            for (face in spec.faces) add(SkinPart.Face, SkinGroup.Faces, centre.x + face.x, mid(centre.y) + face.y, face.size, raw = true,
+                button = face.button, label = face.label, face = face)
+            spec.leftShoulders.firstOrNull()?.let { key(it, SkinGroup.LeftShoulders, if (wide) 88f else 60f, 40f, 66f, 26f) }
+            dpad(if (wide) 100f else 98f, mid(if (wide) 170f else 152f), if (wide) 140f else 136f, raw = true)
+            for (k in spec.keys) {
+                val minus = k.button == Pad.SELECT
+                if (wide) key(k, SkinGroup.Keys, if (minus) 156f else 684f, 322f, 44f, 44f) else key(k, SkinGroup.Keys, if (minus) 134f else 256f, 40f, 44f, 44f)
+            }
+            menu(if (wide) 156f else 195f, 40f, 44f, 44f)
+            stamp = point(if (wide) 760f else 296f, if (wide) 318f else 268f)
+        }
+        kind == SkinKind.Wii && spec.wii == WiiController.Classic -> {
+            // L and ZL, R and ZR along the top, the cross and the four buttons either side, two sticks low in the middle,
+            // minus, HOME and plus between.
+            spec.leftShoulders.forEachIndexed { i, k -> key(k, SkinGroup.LeftShoulders, if (wide) 88f else 56f, (if (wide) 34f else 28f) + i * 34, if (i == 0) 76f else 60f, 26f) }
+            spec.rightShoulders.forEachIndexed { i, k ->
+                key(k, SkinGroup.RightShoulders, if (wide) 752f else 334f, (if (wide) 34f else 28f) + (1 - i) * 34, if (i == 1) 76f else 60f, 26f)
+            }
+            dpad(if (wide) 88f else 84f, mid(if (wide) 154f else 148f), if (wide) 104f else 108f, raw = true)
+            val centre = if (wide) Offset(752f, 154f) else Offset(306f, 150f)
+            for (face in spec.faces) add(SkinPart.Face, SkinGroup.Faces, centre.x + face.x, mid(centre.y) + face.y, face.size, raw = true,
+                button = face.button, label = face.label, face = face)
+            stick(0, if (wide) 88f else 136f, mid(if (wide) 284f else 268f), if (wide) 84f else 88f, raw = true)
+            stick(1, if (wide) 752f else 244f, mid(if (wide) 284f else 268f), if (wide) 84f else 88f, raw = true)
+            for (k in spec.keys) {
+                val minus = k.button == Pad.SELECT
+                if (wide) key(k, SkinGroup.Keys, if (minus) 156f else 684f, 322f, 44f, 44f) else key(k, SkinGroup.Keys, if (minus) 146f else 244f, 52f, 40f, 40f)
+            }
+            if (wide) menu(156f, 40f, 44f, 44f) else menu(195f, 52f, 40f, 40f)
+            stamp = point(if (wide) 88f else 195f, if (wide) 344f else 96f)
+        }
+        kind == SkinKind.Wii -> {
+            // The Remote and Nunchuk: the stick for the Nunchuk, C and Z its buttons, A and B the Remote's.
+            val spots = if (wide) mapOf("C" to Triple(708f, 70f, 40f), "Z" to Triple(772f, 70f, 40f), "A" to Triple(772f, 138f, 60f), "B" to Triple(701f, 148f, 48f))
+                else mapOf("C" to Triple(252f, 112f, 42f), "Z" to Triple(330f, 112f, 42f), "A" to Triple(323f, 175f, 58f), "B" to Triple(248f, 175f, 48f))
+            val cluster = if (wide) 110f else 145f
+            for ((label, spot) in spots) faceAt(label, spot.first, mid(cluster) + spot.second - cluster, spot.third, raw = true)
+            spec.leftShoulders.firstOrNull()?.let { key(it, SkinGroup.LeftShoulders, if (wide) 88f else 60f, 40f, 66f, 26f) }
+            spec.rightShoulders.firstOrNull()?.let { key(it, SkinGroup.RightShoulders, if (wide) 752f else 330f, 40f, 66f, 26f) }
+            // Measured on the Remote: the cross spans 1.7 times A's diameter.
+            dpad(if (wide) 88f else 92f, mid(132f), 116f, raw = true)
+            stick(0, if (wide) 88f else 92f, mid(if (wide) 255f else 250f), if (wide) 100f else 104f, raw = true)
+            for (k in spec.keys) {
+                when {
+                    k.label == "−" -> if (wide) key(k, SkinGroup.Keys, 156f, 322f, 44f, 44f) else key(k, SkinGroup.Keys, 134f, 40f, 44f, 44f)
+                    k.label == "+" -> if (wide) key(k, SkinGroup.Keys, 684f, 322f, 44f, 44f) else key(k, SkinGroup.Keys, 256f, 40f, 44f, 44f)
+                    k.label == "1" -> if (wide) key(k, SkinGroup.Keys, 738f, 318f, 40f, 40f) else key(k, SkinGroup.Keys, 177f, 287f, 38f, 38f)
+                    else -> if (wide) key(k, SkinGroup.Keys, 794f, 318f, 40f, 40f) else key(k, SkinGroup.Keys, 229f, 287f, 38f, 38f)
+                }
+            }
+            menu(if (wide) 156f else 195f, 40f, 44f, 44f)
+            stamp = point(if (wide) 88f else 195f, if (wide) 336f else 92f)
+        }
+        kind == SkinKind.WiiU -> {
+            // After the GamePad: ZL and L joined in the top left corner, R and ZR in the top right, the sticks above the
+            // cross and the four buttons, minus, HOME and plus along the bottom.
+            val tab = if (wide) 76f else 80f
+            val tabY = if (wide) 24f else 26f
+            val tabH = if (wide) 32f else 34f
+            val leftEdge = if (wide) 32f else 4f
+            val rightEdge = if (wide) 808f else 386f
+            keyAt("ZL", SkinGroup.LeftShoulders, leftEdge + tab / 2, tabY, tab, tabH)
+            keyAt("L", SkinGroup.LeftShoulders, leftEdge + tab * 1.5f - (if (wide) 4f else 0f), tabY, if (wide) tab - 8 else tab, tabH)
+            keyAt("R", SkinGroup.RightShoulders, rightEdge - tab * 1.5f + (if (wide) 4f else 0f), tabY, if (wide) tab - 8 else tab, tabH)
+            keyAt("ZR", SkinGroup.RightShoulders, rightEdge - tab / 2, tabY, tab, tabH)
+            stick(0, if (wide) 88f else 80f, mid(100f), 80f, raw = true)
+            if (spec.rightStick) stick(1, if (wide) 752f else 310f, mid(100f), 80f, raw = true)
+            dpad(if (wide) 92f else 86f, mid(if (wide) 220f else 210f), if (wide) 100f else 118f, raw = true)
+            val centre = if (wide) Offset(752f, 226f) else Offset(306f, 208f)
+            for (face in spec.faces) add(SkinPart.Face, SkinGroup.Faces, centre.x + face.x, mid(centre.y) + face.y, face.size, raw = true,
+                button = face.button, label = face.label, face = face)
+            for (k in spec.keys) {
+                val minus = k.button == Pad.SELECT
+                key(k, SkinGroup.Keys, if (wide) (if (minus) 52f else 788f) else (if (minus) 150f else 240f), if (wide) 322f else 296f, 40f, 40f)
+            }
+            if (wide) menu(420f, 330f, 44f, 44f) else menu(195f, 296f, 44f, 44f)
+            stamp = if (wide) Offset(88f, y + mid(160f)) else point(195f, 100f)
+        }
+        kind == SkinKind.Keypad -> {
+            // The controller's own keypad drawn on the housing, under the buttons; the console's switches beside it.
+            if (wide) {
+                shoulders(spec.leftShoulders, false, 44f)
+                shoulders(spec.rightShoulders, true, 44f)
+                dpad(88f, 150f, 110f)
+                faces(750f, 130f, 0.8f)
+                keypad(750f, 326f, 40f, 28f, 46f, 34f)
+                spec.keys.forEachIndexed { i, k -> key(k, SkinGroup.Keys, 88f, 252f + i * 36, 66f, 26f) }
+                menu(88f, 330f, 60f, 26f)
+                stamp = point(420f, 338f)
+            } else {
+                shoulders(spec.leftShoulders, false, 30f)
+                shoulders(spec.rightShoulders, true, 30f)
+                dpad(78f, 104f, 104f)
+                faces(306f, 104f, 0.85f)
+                keypad(195f, 286f, 54f, 28f, 60f, 32f)
+                spec.keys.forEachIndexed { i, k ->
+                    // SELECT left of the keypad, START right of it, any more under them.
+                    key(k, SkinGroup.Keys, if (i % 2 == 0) 50f else 340f, 220f + (i / 2) * 36, 70f, 26f)
+                }
+                menu(if (spec.keys.size > 2) 340f else 50f, 286f, 64f, 27f)
+                stamp = point(195f, 30f)
+            }
+        }
         kind == SkinKind.Dreamcast -> {
             shoulders(spec.leftShoulders, false, 44f, if (wide) 82f else 72f)
             shoulders(spec.rightShoulders, true, 44f, if (wide) 758f else 318f)
@@ -525,15 +773,18 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             for (k in spec.keys) key(k, SkinGroup.Keys, 116f, if (select(k)) 310f else 268f, 96f, 32f)
             menu(716f, 96f, 91f, 33f)
         }
-        wide && kind == SkinKind.Ps -> {
+        wide && (kind == SkinKind.Ps || kind == SkinKind.Xbox) -> {
             stamp = point(420f, 340f)
             spec.leftShoulders.forEachIndexed { i, k -> key(k, SkinGroup.LeftShoulders, if (i == 0) 62f else 138f, 32f, if (i == 0) 84f else 52f, 28f) }
-            spec.rightShoulders.forEachIndexed { i, k -> key(k, SkinGroup.RightShoulders, if (i == 0) 702f else 778f, 32f, if (i == 0) 52f else 84f, 28f) }
+            spec.rightShoulders.forEachIndexed { i, k ->
+                val outer = i == spec.rightShoulders.size - 1
+                key(k, SkinGroup.RightShoulders, if (outer) 778f else 702f, 32f, if (outer) 84f else 52f, 28f)
+            }
             dpad(90f, 142f, 104f)
             faces(750f, 142f, 0.8f)
             stick(0, 92f, 262f, 82f)
-            stick(1, 748f, 262f, 82f)
-            for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 238f else 602f, 332f, 50f, 36f)
+            if (spec.rightStick) stick(1, 748f, 262f, 82f)
+            for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 238f else 602f, 332f, if (kind == SkinKind.Xbox) 58f else 50f, if (kind == SkinKind.Xbox) 26f else 36f)
             menu(92f, 336f, 60f, 24f)
         }
         wide && kind == SkinKind.Nes -> {
@@ -591,7 +842,7 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             if (psp) menu(134f, 320f, 62f, 28f) else menu(88f, 318f, 66f, 28f)
         }
         else -> {
-            val homePad = kind == SkinKind.Nes || kind == SkinKind.Snes || kind == SkinKind.Ps
+            val homePad = kind == SkinKind.Nes || kind == SkinKind.Snes || kind == SkinKind.Ps || kind == SkinKind.Xbox
             stamp = if (kind == SkinKind.Nes) point(298f, 88f) else point(195f, if (homePad) 80f else 52f)
             val snes = kind == SkinKind.Snes
             if (sideShortcuts && screens.size == 2) {
@@ -605,12 +856,19 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                 shoulders(spec.rightShoulders, true, if (snes) 40f else if (homePad) 45f else 46f, if (snes) 312f else null, if (snes) 118f else 66f)
             }
             when (kind) {
-                SkinKind.Ps, SkinKind.Vita -> {
-                    dpad(76f, 133f, 100f)
-                    faces(311f, 133f, 0.78f)
-                    stick(0, 77f, 243f, 75f)
+                SkinKind.Ps, SkinKind.Vita, SkinKind.Xbox -> {
+                    val xbox = kind == SkinKind.Xbox
+                    // The Xbox pad has its left stick where the others have the cross, as on the real one.
+                    if (xbox) {
+                        stick(0, 76f, 133f, 84f)
+                        dpad(77f, 243f, 80f)
+                    } else {
+                        dpad(76f, 133f, 100f)
+                        stick(0, 77f, 243f, 75f)
+                    }
+                    faces(311f, if (xbox) 120f else 133f, 0.78f)
                     if (spec.rightStick) stick(1, 313f, 243f, 75f)
-                    for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 170f else 220f, 146f, 48f, 36f)
+                    for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 170f else 220f, 146f, if (xbox) 50f else 48f, if (xbox) 26f else 36f)
                     menu(195f, 202f, 56f, 25f)
                 }
                 SkinKind.Psp, SkinKind.N3ds -> {
@@ -691,5 +949,6 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
         val half = min(full.center.x - left, right - full.center.x) - 9
         if (half * 2 < full.width) win = Rect(full.center.x - half, full.top, full.center.x + half, full.bottom).fitting(full.width / full.height)
     }
-    return SkinLayout(system, kind, wide, size, deck, win, screens, stamp, result, kv, fullWidthBezel = sideShortcuts && screens.size == 2)
+    return SkinLayout(system, kind, wide, size, deck, win, screens, stamp, result, kv, fullWidthBezel = sideShortcuts && screens.size == 2,
+        rightStickColour = spec.rightStickColour)
 }

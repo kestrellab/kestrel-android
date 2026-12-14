@@ -22,6 +22,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.R
 import com.samgoldsteinm.kestrellab.emulation.Pad
+import com.samgoldsteinm.kestrellab.emulation.WiiController
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -58,7 +59,11 @@ class SkinPlacement(val layout: SkinLayout, val style: SkinStyle, val scale: Flo
         for (control in layout.controls) {
             val f = px(control.frame)
             when (control.part) {
-                SkinPart.Face -> keys += TouchKey(control.button, control.label, f.center.x, f.center.y, max(f.width / 2, 22 * scale))
+                SkinPart.Face -> keys += if (control.frame.width == control.frame.height)
+                    TouchKey(control.button, control.label, f.center.x, f.center.y, max(f.width / 2, 22 * scale))
+                    // The GameCube's beans: their own long shape, a little larger.
+                    else TouchKey(control.button, control.label, f.center.x, f.center.y, f.height / 2,
+                        box = Rect(f.left - 5 * scale, f.top - 5 * scale, f.right + 5 * scale, f.bottom + 5 * scale))
                 SkinPart.Key -> {
                     // Small keys get a finger-sized area, centred on them.
                     val grow = max(6f, (40 - control.frame.height) / 2) * scale
@@ -80,15 +85,16 @@ class SkinPlacement(val layout: SkinLayout, val style: SkinStyle, val scale: Flo
  * The skin for this console on a screen of `size` pixels, inside the part clear of the camera cutout. Null when the console
  * keeps the glass buttons.
  */
-fun skinPlacement(system: GameSystem, look: PadLook, size: Size, left: Float, right: Float, top: Float, aspect: Float?): SkinPlacement? {
+fun skinPlacement(system: GameSystem, look: PadLook, size: Size, left: Float, right: Float, top: Float, aspect: Float?,
+                  wii: WiiController? = null): SkinPlacement? {
     if (look == PadLook.Glass || size.width <= 0 || size.height <= 0) return null
     val wide = size.width > size.height
     val safe = Rect(left, top, size.width - right, size.height)
-    val layout = skinLayout(system, wide, safe.size, aspect) ?: return null
+    val layout = skinLayout(system, wide, safe.size, aspect, wii) ?: return null
     val scale = min(safe.width / layout.size.width, safe.height / layout.size.height)
     val ox = safe.left + (safe.width - layout.size.width * scale) / 2
     val oy = safe.top + (safe.height - layout.size.height * scale) / 2
-    return SkinPlacement(layout, skinStyle(system, look), scale, ox, oy, size.width.toInt(), size.height.toInt())
+    return SkinPlacement(layout, skinStyle(system, look, wii), scale, ox, oy, size.width.toInt(), size.height.toInt())
 }
 
 class Sprite(val image: ImageBitmap, val x: Float, val y: Float)
@@ -345,7 +351,14 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
                 val cs = faces.filter { it.face?.symbol != null }.map { it.frame }.reduceOrNull { a, b -> a.join(b) }
                 cs?.let { circlePlate(c, it.center.x, it.center.y, max(it.width, it.height) / 2 + 6, darker(shell, 0.12f)) }
             }
-            SkinKind.Ps, SkinKind.Dreamcast -> facesBox?.let {
+            SkinKind.Keypad -> l.controls.filter { it.group == SkinGroup.Keypad }.map { it.frame }.reduceOrNull { a, b -> a.join(b) }?.let {
+                // The keypad's own panel, a little sunk into the housing.
+                plateAt(c, RectF(it.left - 9, it.top - 9, it.right + 9, it.bottom + 9), 10f, darker(shell, 0.2f))
+            }
+            SkinKind.GameCube -> facesBox?.let {
+                circlePlate(c, it.center.x, it.center.y, max(it.width, it.height) / 2 + 4, darker(shell, 0.12f))
+            }
+            SkinKind.Ps, SkinKind.Dreamcast, SkinKind.Xbox -> facesBox?.let {
                 circlePlate(c, it.center.x, it.center.y, max(it.width, it.height) / 2 + 6, darker(shell, 0.08f))
             }
             else -> {}
@@ -465,7 +478,7 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         return Path().apply {
             when {
                 control.part == SkinPart.Dpad -> addCircle(f.center.x, f.center.y, f.width * 0.54f, Path.Direction.CW)
-                control.part == SkinPart.Face -> addCircle(f.center.x, f.center.y, f.width / 2 + 3.5f, Path.Direction.CW)
+                control.part == SkinPart.Face -> addOval(RectF(f.left - 3.5f, f.top - 3.5f, f.right + 3.5f, f.bottom + 3.5f), Path.Direction.CW)
                 else -> {
                     val cap = keyCap(control)
                     val r = RectF(cap.rect.left - 3, cap.rect.top - 3, cap.rect.right + 3, cap.rect.bottom + 3)
@@ -477,6 +490,7 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
     }
 
     fun dpad(c: Canvas, frame: Rect, mask: Int) {
+        if (l.system == GameSystem.Intellivision) return disc(c, frame, mask)
         val w = frame.width
         val cx = frame.center.x
         val cy = frame.center.y
@@ -531,32 +545,72 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         c.drawCircle(cx, cy, arm * 0.3f, dimple)
     }
 
-    private fun cap(c: Canvas, cx: Float, cy: Float, d: Float, colour: Int, pressed: Boolean) {
+    /** The Intellivision's disc: sixteen directions on the real one, eight here, pressed at its edge. */
+    private fun disc(c: Canvas, frame: Rect, mask: Int) {
+        val cx = frame.center.x
+        val cy = frame.center.y
+        val r = frame.width * 0.48f
+        val colour = st.dpad
+        val path = Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }
+        shadow(c, path, 3f, if (mask != 0) 1.2f else 2.4f, 0.5f)
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(cx - r * 0.3f, cy - r * 0.35f, r * 1.5f, intArrayOf(lighter(colour, 0.3f), colour, darker(colour, 0.3f)),
+                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        })
+        // Rings pressed into the metal, and a mark at each of the sixteen points.
+        for (k in listOf(0.78f, 0.5f)) c.drawCircle(cx, cy, r * k, stroke(darker(colour, 0.28f), 0.9f))
+        for (i in 0 until 16) {
+            val a = Math.toRadians(i * 22.5)
+            c.drawCircle(cx + r * 0.9f * cos(a).toFloat(), cy + r * 0.9f * sin(a).toFloat(), 1.4f, fill(darker(colour, 0.35f)))
+        }
+        if (mask != 0) {
+            // Pressed towards the edge that is held: a shadow on that side.
+            var dx = 0f
+            var dy = 0f
+            if (mask and UP != 0) dy -= 1f
+            if (mask and DOWN != 0) dy += 1f
+            if (mask and LEFT != 0) dx -= 1f
+            if (mask and RIGHT != 0) dx += 1f
+            val len = kotlin.math.hypot(dx, dy)
+            c.save()
+            c.clipPath(path)
+            c.drawCircle(cx + dx / len * r, cy + dy / len * r, r * 0.8f, fill(faded(BLACK, 0.28f)).apply { maskFilter = BlurMaskFilter(r * 0.25f, BlurMaskFilter.Blur.NORMAL) })
+            c.restore()
+        }
+        c.drawPath(path, stroke(darker(colour, 0.4f), 0.8f))
+    }
+
+    private fun cap(c: Canvas, frame: Rect, colour: Int, pressed: Boolean) {
+        val cx = frame.center.x
+        val cy = frame.center.y
+        val d = min(frame.width, frame.height)
         val r = d / 2
+        val oval = rectF(frame)
         // The hole in the housing it stands in.
-        c.drawCircle(cx, cy, r + 2.2f, fill(faded(hollow, 0.75f)))
+        c.drawOval(RectF(oval.left - 2.2f, oval.top - 2.2f, oval.right + 2.2f, oval.bottom + 2.2f), fill(faded(hollow, 0.75f)))
         val dy = if (pressed) 1.2f else 0f
         val body = if (pressed) darker(colour, 0.16f) else colour
-        if (!pressed) shadow(c, Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }, 2.4f, 2.2f, 0.5f)
+        if (!pressed) shadow(c, Path().apply { addOval(oval, Path.Direction.CW) }, 2.4f, 2.2f, 0.5f)
         val dome = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(cx - d * 0.18f, cy - d * 0.22f + dy, d * 0.78f, intArrayOf(lighter(body, 0.3f), body, darker(body, 0.24f)),
-                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            shader = RadialGradient(cx - frame.width * 0.18f, cy - frame.height * 0.22f + dy, max(frame.width, frame.height) * 0.78f,
+                intArrayOf(lighter(body, 0.3f), body, darker(body, 0.24f)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         }
-        c.drawCircle(cx, cy + dy, r, dome)
-        c.drawCircle(cx, cy + dy, r - 0.4f, stroke(darker(body, 0.38f), 0.8f))
-        val glint = RectF(cx - d * 0.22f, cy + dy - r * 0.86f, cx + d * 0.22f, cy + dy - r * 0.34f)
+        oval.offset(0f, dy)
+        c.drawOval(oval, dome)
+        c.drawOval(RectF(oval.left + 0.4f, oval.top + 0.4f, oval.right - 0.4f, oval.bottom - 0.4f), stroke(darker(body, 0.38f), 0.8f))
+        val glint = RectF(cx - frame.width * 0.22f, cy + dy - frame.height / 2 * 0.86f, cx + frame.width * 0.22f, cy + dy - frame.height / 2 * 0.34f)
         c.drawOval(glint, vertical(glint.top, glint.bottom, faded(WHITE, if (pressed) 0.12f else 0.3f), faded(WHITE, 0f)))
     }
 
     private fun face(c: Canvas, control: SkinControl, pressed: Boolean, print: Boolean) {
         val face = control.face ?: return
         val f = control.frame
-        val d = f.width
+        val d = min(f.width, f.height)
         val cx = f.center.x
         val cy = f.center.y
         val outside = st.outside && face.symbol == null
         if (print && outside) text(c, face.label, cx + d * 0.5f, cy + d * 0.68f, 11f, st.label)
-        cap(c, cx, cy, d, st.fill(face), pressed)
+        cap(c, f, st.fill(face), pressed)
         val dy = if (pressed) 1.2f else 0f
         val ink = st.ink(face)
         val symbol = face.symbol
@@ -621,6 +675,7 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
             shoulder && f.width == f.height -> Cap(at(f.width - 6, f.height - 6), (f.width - 6) / 2, 0f, true)
             shoulder && l.kind == SkinKind.Gba && l.wide -> Cap(at(f.width * 0.8f, 30f, y = f.top + 26), 14f, 0f, false)
             shoulder -> Cap(at(f.width - 4, f.height - 4), min(10f, (f.height - 4) / 2), 0f, false)
+            control.group == SkinGroup.Keypad -> Cap(at(f.width - 4, f.height - 4), 6f, 0f, false)
             keys && f.width == f.height -> Cap(at(f.width - 4, f.height - 4), (f.width - 4) / 2, 0f, true)
             keys && l.kind == SkinKind.Ds -> {
                 val d = min(f.height * 0.8f, 20f)
@@ -679,7 +734,9 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         val f = control.frame
         val r = RectF(f.left + 2, f.top + 2, f.right - 2, f.bottom - 2)
         val square = f.width == f.height
-        val radius = if (square) 8f else r.height() / 2
+        // The Wii and Wii U have a round HOME button.
+        val round = square && (l.kind == SkinKind.Wii || l.kind == SkinKind.WiiU)
+        val radius = if (round) r.width() / 2 else if (square) 8f else r.height() / 2
         val path = Path().apply { addRoundRect(r, radius, radius, Path.Direction.CW) }
         val body = 0xFF40434C.toInt()
         c.drawRoundRect(RectF(r.left - 2, r.top - 2, r.right + 2, r.bottom + 2), radius + 2, radius + 2, fill(faded(hollow, 0.6f)))
@@ -720,7 +777,7 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         val flat = l.kind == SkinKind.Psp || l.kind == SkinKind.N3ds
         val d = f.width * if (flat) 0.7f else 0.64f
         val r = d / 2
-        val colour = st.stick
+        val colour = if (control.stick == 1 && st.original) l.rightStickColour ?: st.stick else st.stick
         shadow(c, Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }, 3f, 3f, 0.55f)
         val top = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(cx - d * 0.2f, cy - d * 0.24f, d * 0.8f, intArrayOf(lighter(colour, 0.26f), colour, darker(colour, 0.26f)),

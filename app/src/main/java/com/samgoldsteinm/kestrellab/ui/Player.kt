@@ -140,9 +140,9 @@ fun Player(game: Game) {
         val tv = TvScreen.display?.takeIf { TvScreen.suits(game.system) }
         // The console's own housing around the picture, unless the player chose the glass buttons.
         val shape = GameSettings[game].shape.ratio
-        val skin = remember(game.system, size, left, right, top, touch, tv == null, Prefs.padLook, shape) {
+        val skin = remember(game.system, size, left, right, top, touch, tv == null, Prefs.padLook, shape, Session.wii) {
             if (touch && tv == null) skinPlacement(game.system, Prefs.padLook, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()),
-                left.toFloat(), right.toFloat(), if (upright) top.toFloat() else 0f, shape.takeIf { it > 0f }) else null
+                left.toFloat(), right.toFloat(), if (upright) top.toFloat() else 0f, shape.takeIf { it > 0f }, Session.wii) else null
         }
         val skinArt by produceState<SkinArt?>(null, skin) {
             value = null
