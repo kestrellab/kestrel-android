@@ -240,6 +240,7 @@ object SelfTest {
         wait(60) { Library.progress == null }
         check("games already here aren't opened again", TestFolder.opened.none { name -> Library.games.any { it.entry == null && it.fileName == name } }, TestFolder.opened.toList())
         cloud()
+        nativeCallbacks()
         Library.games.take(9).forEach { Library.markPlayed(it.id); delay(5) }
         val known = Library.games.first { it.title == "Micro Mages" }
         // Covers are looked up as they come into view: the last game played is the first on the screen.
@@ -1080,6 +1081,21 @@ object SelfTest {
     }
 
     /** The same folder as if it were in the cloud, where a file is only opened when its name doesn't say enough. */
+    /**
+     * What native code calls by name survives shrinking: RetroAchievements' answers and old iPhone games' SDL window.
+     * Then a sign-in with an account that doesn't exist gets the server's answer, or a network one, but always one.
+     */
+    private suspend fun nativeCallbacks() {
+        val ra = runCatching { Class.forName("com.samgoldsteinm.kestrellab.emulation.Achievements").declaredMethods.map { it.name }.toSet() }.getOrDefault(emptySet())
+        check("RetroAchievements' answers keep their names", ra.containsAll(setOf("http", "event", "result")), ra.filter { it.length < 8 })
+        val sdl = runCatching { Class.forName("org.libsdl.app.SDLActivity").declaredMethods.map { it.name }.toSet() }.getOrDefault(emptySet())
+        check("old iPhone games' window keeps SDL's names", sdl.containsAll(setOf("nativeRunMain", "getContext", "setActivityTitle", "getManifestEnvironmentVariables", "isScreenKeyboardShown")), sdl.size)
+        com.samgoldsteinm.kestrellab.emulation.Achievements.signIn("kestrel-selftest-nobody", "not-a-password")
+        val answered = wait(45) { !com.samgoldsteinm.kestrellab.emulation.Achievements.signingIn }
+        val problem = com.samgoldsteinm.kestrellab.emulation.Achievements.problem
+        check("a RetroAchievements sign-in gets an answer", answered && problem != null && "kra_init" !in problem, problem)
+    }
+
     private suspend fun cloud() {
         val before = Library.games.size
         val tree = DocumentsContract.buildTreeDocumentUri("${KestrelApp.context.packageName}.testcloud", "root")
