@@ -8,7 +8,8 @@
 # Guest libraries (32-bit ARM code that the emulated CPU runs):
 #   libz, libsqlite3, libxml2: built from source by cores/build-touchhle-guest-libs.sh.
 #   libstdc++.6.0.9 and libgcc_s.1: taken as they are from the emulator's source (from Apple's iPhoneOS 4.0 SDK, GPL v2
-#   or later; they can't practically be rebuilt). The owner allowed them with their licences and a copy of their source.
+#   or later; they can't practically be rebuilt). The owner allowed them with their licences and a copy of their source,
+#   kept at github.com/kestrellab/kestrel-third-party-source.
 # Needs ANDROID_NDK_HOME, Rust and cargo-ndk.
 # Output: build/touchhle (libtouchHLE.so, libSDL2.so, libc++_shared.so, touchhle_assets.zip, sdl-java.zip, licences).
 set -euo pipefail
@@ -61,7 +62,8 @@ touchHLE as iDared 32bit $tag ships it: https://github.com/$repo/tree/$rev (MPL-
 SDL2: its vendor/SDL submodule at $(git -C "$src/vendor/SDL" rev-parse HEAD) (zlib licence)
 Guest libraries: libz, libsqlite3, libxml2 built from source here (dylibs/SOURCE-built-here.txt in the assets);
 libstdc++.6.0.9 from apple-oss-distributions/libstdcxx libstdcxx-39 and libgcc_s.1 from apple-oss-distributions/gcc
-gcc-5664 (GPL v2 or later), taken as they are; Kestrel Lab keeps a copy of both sources with its releases.
+gcc-5664 (GPL v2 or later), taken as they are; Kestrel Lab keeps a copy of both sources at
+https://github.com/kestrellab/kestrel-third-party-source/releases/tag/touchhle-guest-libs
 The iDared 32bit name, logo and icon are not used.
 SRC
 ls -la "$out"
