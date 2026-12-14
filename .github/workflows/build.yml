@@ -46,7 +46,12 @@ jobs:
       - name: Build from source
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+          # The download sometimes arrives broken: try again, from nothing, until the toolkit is whole.
+          for try in 1 2 3; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+            [ -x "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" ] && break
+            rm -rf "$ANDROID_HOME/ndk/$NDK_VERSION"
+          done
           command -v ninja || sudo apt-get install -y ninja-build
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
           case ${{ matrix.core }} in mesen|mesens|mgba|clownmdemu) script=build-core ;; *) script=build-more ;; esac
@@ -75,7 +80,12 @@ jobs:
       - name: Build
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+          # The download sometimes arrives broken: try again, from nothing, until the toolkit is whole.
+          for try in 1 2 3; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+            [ -x "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" ] && break
+            rm -rf "$ANDROID_HOME/ndk/$NDK_VERSION"
+          done
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
           rustup target add aarch64-linux-android
           cargo install cargo-ndk --version 3.5.4 --locked
