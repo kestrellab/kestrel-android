@@ -13,7 +13,7 @@ object Discs {
     val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol", "zso", "xiso") + cards
 
     /** The consoles whose games are read where they are, and that this version plays. */
-    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita, GameSystem.SegaCd, GameSystem.WiiU, GameSystem.Xbox)
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita, GameSystem.SegaCd, GameSystem.WiiU, GameSystem.Xbox, GameSystem.NeoGeoCd)
 
     sealed interface Kind
     class Plays(val system: GameSystem) : Kind
@@ -82,7 +82,8 @@ object Discs {
                 val track = firstTrack(uri) ?: return NotAGame
                 beside(uri, track)?.let { channel(it, ::sniff) } ?: named ?: Unclear
             }
-            else -> channel(uri, ::sniff) ?: named ?: NotAGame
+            // Its emulator opens a Neo Geo CD only from a .cue or a .chd, never a lone .iso.
+            else -> channel(uri, ::sniff)?.let { if (it is Plays && it.system == GameSystem.NeoGeoCd) NotAGame else it } ?: named ?: NotAGame
         }
     }
 
@@ -110,6 +111,7 @@ object Discs {
         return when {
             "playstation2" in plain || "ps2" in plain -> Plays(GameSystem.Ps2)
             "segacd" in plain || "megacd" in plain -> Plays(GameSystem.SegaCd)
+            "neogeocd" in plain || "neocd" in plain -> Plays(GameSystem.NeoGeoCd)
             "wiiu" in plain -> Plays(GameSystem.WiiU)
             "xbox360" in plain -> Later
             "xbox" in plain -> Plays(GameSystem.Xbox)
@@ -155,6 +157,19 @@ object Discs {
         return names.toString()
     }
 
+    /** Whether a folder's first sector lists a file of this name (an ISO 9660 name may end in ";1"). */
+    private fun rootHas(root: ByteArray, name: String): Boolean {
+        var at = 0
+        while (at + 33 < root.size) {
+            val length = root[at].toInt() and 255
+            if (length < 34 || at + length > root.size) return false
+            val named = root.text(at + 33, root[at + 32].toInt() and 255)
+            if (named.equals(name, true) || named.startsWith("$name;", true)) return true
+            at += length
+        }
+        return false
+    }
+
     /** What the disc's own first sectors say. Null when they say nothing known. */
     private fun sniff(file: FileChannel): Kind? {
         val head = file.part(0, 0x40)
@@ -175,8 +190,10 @@ object Discs {
             val volume = sector(16)
             if (volume.text(1, 5) != "CD001" || volume.size < 190) continue
             val system = volume.text(8, 32)
-            if ("PLAYSTATION" !in system) return if ("PSP GAME" in system) Plays(GameSystem.Psp) else NotAGame
             val root = sector(volume.int(158).toLong())
+            // A Neo Geo CD starts from IPL.TXT in its top folder, which no PlayStation disc has.
+            if (rootHas(root, "IPL.TXT")) return Plays(GameSystem.NeoGeoCd)
+            if ("PLAYSTATION" !in system) return if ("PSP GAME" in system) Plays(GameSystem.Psp) else NotAGame
             var at = 0
             while (at + 34 < root.size && root[at].toInt() != 0) {
                 if (root.text(at + 33, 10).equals("SYSTEM.CNF", true)) {

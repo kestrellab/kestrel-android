@@ -38,6 +38,8 @@ object SystemFiles {
         SystemFile("bios.gg", GameSystem.GameGear, false, "Shows the console's startup screen"),
         SystemFile("aes.zip", GameSystem.NeoGeo, false, "The home console. Either this or neogeo.zip is needed"),
         SystemFile("neogeo.zip", GameSystem.NeoGeo, false, "The arcade machine. Either this or aes.zip is needed"),
+        // Played as the CDZ, which needs only this; the first models' neocd.zip would need it as well.
+        SystemFile("neocdz.zip", GameSystem.NeoGeoCd, true, "The CDZ's startup program"),
         SystemFile("bios.min", GameSystem.PokemonMini, false, "Shows the startup screen"),
         SystemFile("bios7.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),
         SystemFile("bios9.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),

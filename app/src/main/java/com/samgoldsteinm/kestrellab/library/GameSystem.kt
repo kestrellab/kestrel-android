@@ -64,6 +64,10 @@ enum class GameSystem(
     Supervision("supervision", "Supervision", "SV", "potator", setOf("sv"), 0.78f, arc(3.583f), "Watara_-_Supervision", 1992),
     Jaguar("jaguar", "Jaguar", "JAG", "virtualjaguar", setOf("j64", "jag", "abs", "cof"), 0.71f, arc(3.375f), "Atari_-_Jaguar", 1993),
     MegaDuck("megaDuck", "Mega Duck", "DUCK", "sameduck", setOf("duck"), 0.78f, arc(3.665f), "", 1993),
+    // Its discs, played by the Neo Geo's emulator as a CDZ, with the player's own neocdz.zip. Geolith knows a disc by its
+    // ending (.cue or .chd).
+    NeoGeoCd("neoGeoCD", "Neo Geo CD", "NGCD", "geolith", emptySet(), 1f, arc(18.25f), "SNK_-_Neo_Geo_CD", 1994,
+        mapOf("geolith_aspect" to "4:3", "geolith_cd_system_type" to "cdz")),
     Ps1("ps1", "PlayStation", "PS1", "pcsx_rearmed", emptySet(), 1f, arc(5f), "Sony_-_PlayStation", 1994,
         // The player's own system file when there is one, otherwise the emulator's own stand-in.
         mapOf("pcsx_rearmed_bios" to "auto")),

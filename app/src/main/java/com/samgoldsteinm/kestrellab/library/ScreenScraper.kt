@@ -137,6 +137,7 @@ object ScreenScraper {
         GameSystem.Sg1000 -> 109
         GameSystem.Intellivision -> 115
         GameSystem.NeoGeo -> 142
+        GameSystem.NeoGeoCd -> 70
         GameSystem.Supervision -> 207
         GameSystem.PokemonMini -> 211
         GameSystem.Tic80 -> 222

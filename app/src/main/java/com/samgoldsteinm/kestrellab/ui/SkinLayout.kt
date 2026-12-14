@@ -124,7 +124,7 @@ private fun kindOf(system: GameSystem) = when (system) {
     GameSystem.Vita -> SkinKind.Vita
     GameSystem.Psp -> SkinKind.Psp
     GameSystem.Dreamcast -> SkinKind.Dreamcast
-    GameSystem.NeoGeo -> SkinKind.NeoGeo
+    GameSystem.NeoGeo, GameSystem.NeoGeoCd -> SkinKind.NeoGeo
     GameSystem.GameCube -> SkinKind.GameCube
     GameSystem.Wii -> SkinKind.Wii
     GameSystem.WiiU -> SkinKind.WiiU
@@ -195,6 +195,13 @@ internal fun skinSpec(system: GameSystem, wii: WiiController? = null): SkinSpec?
             val spots = listOf(-81f to 22f, -27f to 4f, 27f to -6f, 81f to -10f)
             main.take(4).mapIndexed { i, (button, label) ->
                 SkinFace(button, label, spots[i].first, spots[i].second, 48f, colours[i], if (i == 1) 0xFF1E1E22.toInt() else 0xFFFFFFFF.toInt())
+            }
+        }
+        GameSystem.NeoGeoCd -> {
+            // The CD pad: the Neo Geo's four coloured buttons, level in one row.
+            val colours = listOf(0xFFD8343A, 0xFFF2C230, 0xFF2FA35A, 0xFF2F6FDE).map { it.toInt() }
+            main.take(4).mapIndexed { i, (button, label) ->
+                SkinFace(button, label, -78f + 52f * i, 0f, 46f, colours[i], if (i == 1) 0xFF1E1E22.toInt() else 0xFFFFFFFF.toInt())
             }
         }
         GameSystem.VirtualBoy -> placed(main, listOf(Triple(-36f, 52f, 52f), Triple(36f, 36f, 52f))) + listOf(
@@ -398,6 +405,8 @@ internal fun originalStyle(system: GameSystem): SkinStyle = when (system) {
         label = 0x4B5568)
     GameSystem.PcEngine -> make(0xE6E6E3, 0xC9C9C5, dpad = 0x26262A, face = 0x1E1E21, faceText = 0xEDEDF0, key = 0x4A4B51, label = 0x2A2A2E)
     GameSystem.NeoGeo -> make(0x232327, 0x0B0B0D, dpad = 0x1C1C20, face = 0xD8343A, key = 0xD9DADF, keyText = 0x1E1E22, label = 0xC9CACF)
+    // The CD pad: the same black, a little lighter, with grey keys.
+    GameSystem.NeoGeoCd -> make(0x2A2A2F, 0x111114, dpad = 0x1C1C20, face = 0xD8343A, key = 0x8E8F96, keyText = 0x1E1E22, label = 0xC9CACF)
     GameSystem.Saturn -> make(0x2E2E33, 0x151517, dpad = 0x2B2B2F, face = 0x3A3A40, faceText = 0xD9DADF, key = 0x8E8F96, keyText = 0x1E1E22, label = 0xC9CACF)
     GameSystem.GameBoyAdvance -> make(0x5D58C2, 0x3B3690, dpad = 0xDCDDE6, face = 0xDCDDE6, faceText = 0x3B3690, key = 0xC4C6D4, keyText = 0x3B3690,
         label = 0xFFFFFF)

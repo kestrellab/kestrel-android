@@ -161,6 +161,8 @@ internal fun faces(system: GameSystem, wii: WiiController? = null): Faces = when
     GameSystem.NeoGeoPocket -> Faces(listOf(Pad.B to "A", Pad.A to "B"), select = null, start = "OPTION")
     GameSystem.WonderSwan -> Faces(twoKeys, select = "TURN", extra = listOf(Pad.R2 to "Y1", Pad.R to "Y2", Pad.L2 to "Y3", Pad.L to "Y4"))
     GameSystem.NeoGeo -> Faces(listOf(Pad.B to "A", Pad.A to "B", Pad.Y to "C", Pad.X to "D"), select = "COIN")
+    // The CD's own pad: A B C D in a row, with SELECT and START.
+    GameSystem.NeoGeoCd -> Faces(listOf(Pad.B to "A", Pad.A to "B", Pad.Y to "C", Pad.X to "D"), row = true)
     GameSystem.ColecoVision -> Faces(listOf(Pad.B to "L", Pad.A to "R"), select = null, start = null, extra = keypad("*", "#"))
     GameSystem.Intellivision -> Faces(listOf(Pad.A to "L", Pad.Y to "TOP", Pad.B to "R"), select = "SWAP", start = "PAUSE", extra = keypad("CLR", "ENT"))
     GameSystem.PokemonMini -> Faces(twoKeys, select = "POWER", start = null, left = Pad.L to "SHAKE", right = Pad.R to "C")

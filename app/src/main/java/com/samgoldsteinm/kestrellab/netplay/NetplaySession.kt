@@ -278,7 +278,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             }
             if (nextLocal <= frame + delay) {
                 val pad = game.pad()
-                while (nextLocal <= frame + delay) hold(slot, nextLocal++, pad.buttons and (if (game?.system == "gamecube") -1 else 0x0FFFFFFF), pad.lx, pad.ly, pad.rx, pad.ry)
+                while (nextLocal <= frame + delay) hold(slot, nextLocal++, pad.buttons and (if (this.game?.system == "gamecube") -1 else 0x0FFFFFFF), pad.lx, pad.ly, pad.rx, pad.ry)
                 if (hosting) confirm()
                 sendInputs()
             }
