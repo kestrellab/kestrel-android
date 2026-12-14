@@ -51,6 +51,9 @@ class SkinPlacement(val layout: SkinLayout, val style: SkinStyle, val scale: Flo
     /** The MENU control, in pixels: tapping it pauses the game. */
     val menu: Rect? = layout.controls.firstOrNull { it.part == SkinPart.Menu }?.let { px(it.frame) }
 
+    /** The Wii U's swap key, in pixels: tapping it shows the other screen. */
+    val swap: Rect? = layout.controls.firstOrNull { it.part == SkinPart.Swap }?.let { px(it.frame) }
+
     /** The touch areas, from the very frames the art is drawn in. */
     fun touchLayout(): TouchLayout {
         val keys = mutableListOf<TouchKey>()
@@ -59,9 +62,12 @@ class SkinPlacement(val layout: SkinLayout, val style: SkinStyle, val scale: Flo
         for (control in layout.controls) {
             val f = px(control.frame)
             when (control.part) {
-                SkinPart.Face -> keys += if (control.frame.width == control.frame.height)
+                SkinPart.Face -> keys += if (layout.bean(control)) skinBean(control.label, control.frame).let { b ->
+                    // The GameCube's beans: the curved shape itself, a little larger.
+                    TouchKey(control.button, control.label, f.center.x, f.center.y, f.height / 2,
+                        bean = SkinBean(x(b.cx), y(b.cy), b.radius * scale, b.angle, b.half, b.thickness * scale), slack = 6 * scale)
+                } else if (control.frame.width == control.frame.height)
                     TouchKey(control.button, control.label, f.center.x, f.center.y, max(f.width / 2, 22 * scale))
-                    // The GameCube's beans: their own long shape, a little larger.
                     else TouchKey(control.button, control.label, f.center.x, f.center.y, f.height / 2,
                         box = Rect(f.left - 5 * scale, f.top - 5 * scale, f.right + 5 * scale, f.bottom + 5 * scale))
                 SkinPart.Key -> {
@@ -73,7 +79,7 @@ class SkinPlacement(val layout: SkinLayout, val style: SkinStyle, val scale: Flo
                 }
                 SkinPart.Dpad -> dpad = control
                 SkinPart.Stick -> sticks[control.stick] = TouchStick(f.center.x, f.center.y, f.width / 2)
-                SkinPart.Menu -> {}
+                SkinPart.Menu, SkinPart.Swap -> {}
             }
         }
         val pad = dpad?.let { px(it.frame) }
@@ -198,7 +204,7 @@ fun renderSkin(place: SkinPlacement): SkinArt {
         }
         SkinPart.Dpad -> for (mask in directions) dpad[mask] = sprite(control.frame, 12f, art.footprint(control)) { art.dpad(it, control.frame, mask) }
         SkinPart.Stick -> caps += StickCap(control.stick, sprite(control.frame, 10f, null) { art.stickCap(it, control) }, control.frame.width * 0.2f * s)
-        SkinPart.Menu -> {}
+        SkinPart.Menu, SkinPart.Swap -> {}
     }
     bare.recycle()
     return SkinArt(base.asImageBitmap(), presses, dpad, caps)
@@ -324,7 +330,7 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
             val f = control.frame
             val radius = when (control.part) {
                 SkinPart.Dpad, SkinPart.Stick -> f.width * 0.6f
-                SkinPart.Face -> min(f.width, f.height) / 2 + 7
+                SkinPart.Face -> if (l.bean(control)) continue else min(f.width, f.height) / 2 + 7
                 else -> continue
             }
             if (bezel != null && bezel.overlaps(f.inflate(radius - f.width / 2))) continue
@@ -523,7 +529,7 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         when (control.part) {
             SkinPart.Dpad -> dpad(c, control.frame, 0)
             SkinPart.Face -> face(c, control, pressed, print)
-            SkinPart.Key -> key(c, control, pressed, print)
+            SkinPart.Key, SkinPart.Swap -> key(c, control, pressed, print)
             SkinPart.Menu -> menu(c, control)
             SkinPart.Stick -> {}
         }
@@ -535,6 +541,7 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         return Path().apply {
             when {
                 control.part == SkinPart.Dpad -> addCircle(f.center.x, f.center.y, f.width * 0.54f, Path.Direction.CW)
+                l.bean(control) -> addPath(beanPath(control, 3.5f))
                 control.part == SkinPart.Face -> addOval(RectF(f.left - 3.5f, f.top - 3.5f, f.right + 3.5f, f.bottom + 3.5f), Path.Direction.CW)
                 else -> {
                     val cap = keyCap(control)
@@ -659,6 +666,44 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         c.drawOval(glint, vertical(glint.top, glint.bottom, faded(WHITE, if (pressed) 0.12f else 0.3f), faded(WHITE, 0f)))
     }
 
+    /** A GameCube bean as a filled shape: the arc stroked thick with round ends, `grow` wider all round. */
+    private fun beanPath(control: SkinControl, grow: Float = 0f): Path {
+        val b = skinBean(control.label, control.frame)
+        val arc = Path().apply {
+            addArc(RectF(b.cx - b.radius, b.cy - b.radius, b.cx + b.radius, b.cy + b.radius), Math.toDegrees((b.angle - b.half).toDouble()).toFloat(),
+                Math.toDegrees((b.half * 2).toDouble()).toFloat())
+        }
+        val shape = Path()
+        @Suppress("DEPRECATION")
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = b.thickness + grow * 2; strokeCap = Paint.Cap.ROUND }.getFillPath(arc, shape)
+        return shape
+    }
+
+    /** A raised bean: the hole it stands in, its shadow and skirt while it stands proud, then its top lit from above. */
+    private fun beanCap(c: Canvas, control: SkinControl, colour: Int, pressed: Boolean) {
+        val shape = beanPath(control)
+        val box = RectF().also { shape.computeBounds(it, true) }
+        c.drawPath(beanPath(control, 2.2f), fill(faded(hollow, 0.75f)))
+        val body = if (pressed) darker(colour, 0.16f) else colour
+        if (!pressed) {
+            shadow(c, shape, 2.4f, 2.2f, 0.5f)
+            c.save()
+            c.translate(0f, 1.6f)
+            c.drawPath(shape, fill(darker(body, 0.38f)))
+            c.restore()
+        }
+        val top = Path(shape).apply { if (pressed) offset(0f, 0.8f) }
+        val dy = if (pressed) 0.8f else 0f
+        c.drawPath(top, vertical(box.top + dy, box.bottom + dy, lighter(body, 0.3f), body, darker(body, 0.18f)))
+        // A soft light along the upper rim.
+        c.save()
+        c.clipPath(top)
+        c.translate(0f, 1.4f)
+        c.drawPath(top, stroke(faded(WHITE, if (pressed) 0.2f else 0.45f), 1.2f))
+        c.restore()
+        c.drawPath(top, stroke(darker(body, 0.38f), 0.8f))
+    }
+
     private fun face(c: Canvas, control: SkinControl, pressed: Boolean, print: Boolean) {
         val face = control.face ?: return
         val f = control.frame
@@ -667,13 +712,15 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         val cy = f.center.y
         val outside = st.outside && face.symbol == null
         if (print && outside) text(c, face.label, cx + d * 0.5f, cy + d * 0.68f, 11f, st.label)
-        cap(c, f, st.fill(face), pressed)
+        val bean = l.bean(control)
+        if (bean) beanCap(c, control, st.fill(face), pressed) else cap(c, f, st.fill(face), pressed)
         val dy = if (pressed) 1.2f else 0f
         val ink = st.ink(face)
         val symbol = face.symbol
         if (symbol != null) drawSymbol(c, symbol, cx, cy + dy, d, ink)
         else if (!outside) {
-            val size = d * if (face.label.length > 2) 0.26f else 0.42f
+            // On the beans the letter stays upright, in the middle of the curve.
+            val size = d * if (bean) 0.5f else if (face.label.length > 2) 0.26f else 0.42f
             text(c, face.label, cx, cy + dy + 0.8f, size, faded(BLACK, 0.25f))
             text(c, face.label, cx, cy + dy, size, ink)
         }
@@ -780,11 +827,27 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         c.drawRoundRect(RectF(cap.rect.left + 1.5f, cap.rect.top + 0.8f, cap.rect.right - 1.5f, cap.rect.top + 2f), 1f, 1f,
             fill(faded(WHITE, if (pressed) 0.1f else 0.28f)))
         c.drawPath(path, stroke(darker(body, 0.36f), 0.8f))
-        if (!printed) {
+        if (control.part == SkinPart.Swap) {
+            // Two arrows, up and down: blue on a light key, light on a dark one.
+            val ink = if (luminance(body) < 0.45f) faded(WHITE, 0.8f) else 0xFF2D8FD6.toInt()
+            swapArrows(cv = c, cx = cap.rect.centerX(), cy = cap.rect.centerY(), side = cap.rect.width() * 0.5f, ink = ink)
+        } else if (!printed) {
             val size = if (cap.round) min(cap.rect.height() * 0.32f, 10f) else min(cap.rect.height() * 0.46f, 11f)
             text(c, control.label.uppercase(), cap.rect.centerX(), cap.rect.centerY(), size, faded(st.keyText, 0.92f), spacing = 0.06f)
         }
         c.restore()
+    }
+
+    private fun swapArrows(cv: Canvas, cx: Float, cy: Float, side: Float, ink: Int) {
+        val line = stroke(ink, side * 0.13f).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        val half = side / 2
+        val gap = side * 0.22f
+        val head = side * 0.24f
+        // Up on the left, down on the right.
+        cv.drawLine(cx - gap, cy + half, cx - gap, cy - half, line)
+        cv.drawPath(Path().apply { moveTo(cx - gap - head, cy - half + head); lineTo(cx - gap, cy - half); lineTo(cx - gap + head, cy - half + head) }, line)
+        cv.drawLine(cx + gap, cy - half, cx + gap, cy + half, line)
+        cv.drawPath(Path().apply { moveTo(cx + gap - head, cy + half - head); lineTo(cx + gap, cy + half); lineTo(cx + gap + head, cy + half - head) }, line)
     }
 
     private fun menu(c: Canvas, control: SkinControl) {

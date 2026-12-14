@@ -15,7 +15,8 @@ import kotlin.math.min
  * the drawing, the touch areas and the picture all come from one place.
  */
 
-enum class SkinPart { Dpad, Stick, Face, Key, Menu }
+/** Swap is the Wii U's key that shows the GamePad's screen in place of the TV's: not a pad button, the player taps it. */
+enum class SkinPart { Dpad, Stick, Face, Key, Menu, Swap }
 enum class SkinGroup { Dpad, LeftStick, RightStick, Faces, Keys, LeftShoulders, RightShoulders, Keypad }
 enum class SkinSymbol { Triangle, Circle, Cross, Square, Up, Down, Left, Right }
 
@@ -37,6 +38,33 @@ class SkinSpec(val faces: List<SkinFace>, val leftShoulders: List<SkinKey>, val 
 
 class SkinControl(val part: SkinPart, val group: SkinGroup?, val frame: Rect, val button: Int = 0, val label: String = "",
                   val face: SkinFace? = null, val stick: Int = 0)
+
+/**
+ * A GameCube X or Y bean, in layout units: a thick arc round A, as on the pad. Its middle lies the same way from A as the
+ * button's frame, so the arc's centre is A's: `radius` from it, `half` radians either side of `angle`, `thickness` across.
+ */
+class SkinBean(val cx: Float, val cy: Float, val radius: Float, val angle: Float, val half: Float, val thickness: Float) {
+    /** How far a point is from the bean's middle line, round its ends too. */
+    fun distance(x: Float, y: Float): Float {
+        var a = kotlin.math.atan2(y - cy, x - cx)
+        // The angle nearest the bean's own, then held to the arc.
+        while (a - angle > Math.PI) a -= (2 * Math.PI).toFloat()
+        while (angle - a > Math.PI) a += (2 * Math.PI).toFloat()
+        val along = a.coerceIn(angle - half, angle + half)
+        return kotlin.math.hypot(x - (cx + radius * kotlin.math.cos(along)), y - (cy + radius * kotlin.math.sin(along)))
+    }
+}
+
+/** The iPhone's bean (ConsoleControlArtwork.cubeBean): A's radius from the frame's short side, 1.85 of it out, 0.44 rad each way. */
+fun skinBean(label: String, frame: Rect): SkinBean {
+    val r = min(frame.width, frame.height) / 1.32f
+    val reach = r * 1.85f
+    val angle = Math.toRadians(if (label == "X") -13.0 else -106.0).toFloat()
+    return SkinBean(frame.center.x - reach * kotlin.math.cos(angle), frame.center.y - reach * kotlin.math.sin(angle), reach, angle, 0.44f, r * 0.74f)
+}
+
+/** True for a control drawn as a GameCube bean. */
+fun SkinLayout.bean(control: SkinControl) = kind == SkinKind.GameCube && control.part == SkinPart.Face && (control.label == "X" || control.label == "Y")
 
 /** Everything in one console's skin for one screen shape, in layout units. */
 class SkinLayout(
@@ -474,6 +502,7 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
     fun stick(index: Int, x: Float, cy: Float, w: Float, raw: Boolean = false) =
         add(SkinPart.Stick, if (index == 0) SkinGroup.LeftStick else SkinGroup.RightStick, x, cy, w, w, raw, stick = index)
     fun menu(x: Float, cy: Float, w: Float, h: Float, raw: Boolean = false) = add(SkinPart.Menu, null, x, cy, w, h, raw, label = "MENU")
+    fun swap(x: Float, cy: Float, w: Float, raw: Boolean = false) = add(SkinPart.Swap, SkinGroup.Keys, x, cy, w, w, raw, label = "SWAP")
     fun point(x: Float, cy: Float) = Offset(x, y + cy * kv)
     fun faces(x: Float, cy: Float, factor: Float, size: Float = 1f) {
         for (face in spec.faces) {
@@ -556,6 +585,8 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                 button = face.button, label = face.label, face = face)
             spec.leftShoulders.firstOrNull()?.let { key(it, SkinGroup.LeftShoulders, if (wide) 88f else 60f, 40f, 66f, 26f) }
             dpad(if (wide) 100f else 98f, mid(if (wide) 170f else 152f), if (wide) 140f else 136f, raw = true)
+            // The stick tilts the Remote (steering in kart games), as Dolphin maps the left stick for this controller.
+            if (spec.leftStick) stick(0, if (wide) 100f else 92f, mid(if (wide) 300f else 266f), if (wide) 84f else 92f, raw = true)
             for (k in spec.keys) {
                 val minus = k.button == Pad.SELECT
                 if (wide) key(k, SkinGroup.Keys, if (minus) 156f else 684f, 322f, 44f, 44f) else key(k, SkinGroup.Keys, if (minus) 134f else 256f, 40f, 44f, 44f)
@@ -594,6 +625,8 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             // Measured on the Remote: the cross spans 1.7 times A's diameter.
             dpad(if (wide) 88f else 92f, mid(132f), 116f, raw = true)
             stick(0, if (wide) 88f else 92f, mid(if (wide) 255f else 250f), if (wide) 100f else 104f, raw = true)
+            // The right stick moves the Remote (Dolphin's pointer mode leaves the pointer to a finger on the picture).
+            if (spec.rightStick) stick(1, if (wide) 747f else 309f, mid(if (wide) 236f else 261f), 76f, raw = true)
             for (k in spec.keys) {
                 when {
                     k.label == "−" -> if (wide) key(k, SkinGroup.Keys, 156f, 322f, 44f, 44f) else key(k, SkinGroup.Keys, 134f, 40f, 44f, 44f)
@@ -628,6 +661,8 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                 key(k, SkinGroup.Keys, if (wide) (if (minus) 52f else 788f) else (if (minus) 150f else 240f), if (wide) 322f else 296f, 40f, 40f)
             }
             if (wide) menu(420f, 330f, 44f, 44f) else menu(195f, 296f, 44f, 44f)
+            // The GamePad's screen in place of the TV's: beside HOME sideways, above it between the cross and the buttons upright.
+            if (wide) swap(474f, 330f, 40f) else swap(195f, 242f, 40f)
             stamp = if (wide) Offset(88f, y + mid(160f)) else point(195f, 100f)
         }
         kind == SkinKind.Keypad -> {

@@ -43,8 +43,9 @@ import kotlin.math.hypot
 
 /** One touch button, in pixels. A pill is three times as wide as it is tall. */
 class TouchKey(val button: Int, val label: String, val x: Float, val y: Float, val r: Float, val pill: Boolean = false,
-               /** A console skin's key: exactly this area, matching its drawing. */ val box: androidx.compose.ui.geometry.Rect? = null) {
-    fun holds(at: Offset) = if (box != null) box.contains(at) else if (pill) abs(at.x - x) < r * 2.1f && abs(at.y - y) < r * 1.7f else hypot(at.x - x, at.y - y) < r * 1.32f
+               /** A console skin's key: exactly this area, matching its drawing. */ val box: androidx.compose.ui.geometry.Rect? = null,
+               /** A GameCube bean, in pixels, and how far past its edge it still feels a finger. */ val bean: SkinBean? = null, val slack: Float = 0f) {
+    fun holds(at: Offset) = if (bean != null) bean.distance(at.x, at.y) < bean.thickness / 2 + slack else if (box != null) box.contains(at) else if (pill) abs(at.x - x) < r * 2.1f && abs(at.y - y) < r * 1.7f else hypot(at.x - x, at.y - y) < r * 1.32f
 }
 
 /** The thumb stick. A thumb that starts on it keeps it, however far it slides. */
@@ -112,11 +113,13 @@ internal fun faces(system: GameSystem, wii: WiiController? = null): Faces = when
     GameSystem.N3ds -> Faces(diamond, left = shoulderL, right = shoulderR, stick = Stick.First)
     GameSystem.GameCube -> Faces(diamond, select = null, left = Pad.L2 to "L", right = Pad.R2 to "R", right2 = Pad.R to "Z", stick = Stick.First, second = true)
     GameSystem.Wii -> when (wii) {
-        WiiController.Sideways -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = "−", start = "+", left = Pad.Y to "B", right = Pad.X to "A", right2 = Pad.R2 to "SHAKE")
+        // The stick tilts the Remote; the d-pad stays where the thumb rests.
+        WiiController.Sideways -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = "−", start = "+", left = Pad.Y to "B", right = Pad.X to "A", right2 = Pad.R2 to "SHAKE",
+            stick = Stick.Second)
         WiiController.Classic -> Faces(diamond, select = "−", start = "+", left = Pad.L2 to "L", right = Pad.R2 to "R", left2 = Pad.L to "ZL", right2 = Pad.R to "ZR",
             stick = Stick.First, second = true)
         else -> Faces(listOf(Pad.B to "B", Pad.A to "A", Pad.Y to "Z", Pad.X to "C"), select = "2", start = "1", left = Pad.L to "−", right = Pad.R to "+",
-            left2 = Pad.L2 to "SWING", right2 = Pad.R2 to "SHAKE", stick = Stick.First)
+            left2 = Pad.L2 to "SWING", right2 = Pad.R2 to "SHAKE", stick = Stick.First, second = true)
     }
     GameSystem.Snes, GameSystem.Uzebox, GameSystem.Ds -> Faces(diamond, left = shoulderL, right = shoulderR)
     GameSystem.Ps1 -> Faces(listOf(Pad.B to "✕", Pad.A to "○", Pad.Y to "□", Pad.X to "△"), left = Pad.L to "L1", right = Pad.R to "R1",

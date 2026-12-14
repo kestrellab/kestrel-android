@@ -132,7 +132,7 @@ object Session {
                         else GameSettings[game].wii ?: WiiController.suggested(Discs.wiiCode(Uri.parse(game.uri)))
                     withContext(Dispatchers.Main) { this@Session.wii = wii }
                     val chosen = if (guest) online!!.options else game.system.options() + GameLanguage.options(game.system, GameSettings[game].language) +
-                        Resolution.options(game.system, GameSettings[game].resolution) + GameSettings[game].patches(game.system) +
+                        Resolution.options(game.system, GameSettings[game].resolution) + GameSettings[game].patches(game.system) + GameSettings[game].view(game.system) +
                         listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() }) +
                         // The Wii's pointer: the right stick of a controller, or a finger on the picture or an iPhone that is turned.
                         (if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected && !PhonePads.aims) "1" else "2")) +
@@ -291,7 +291,16 @@ object Session {
         Native.remember(if (!Prefs.rewind || !game.system.states || game.system.bigStates) 0 else if (long) 720 else 120, if (long) 4 else 1)
         if (game.system == GameSystem.Wii) (own.pointer ?: WII_POINTER).let { Native.pointerReach(it[0], it[1], it[2], it[3]) }
         Pads.use(game.system, Mappings.active(game), own.hold)
+        // The Wii U's screen, which the swap key changes while playing.
+        own.view(game.system).forEach { (key, value) -> Native.option(key, value) }
         applyArea()
+    }
+
+    /** The Wii U: shows the GamePad's screen in place of the TV's, or back, and remembers it for this game. */
+    fun swapScreens() {
+        val game = App.playing ?: return
+        if (game.system != GameSystem.WiiU || stage != Stage.Playing) return
+        GameSettings.change(game) { copy(padScreen = !padScreen) }
     }
 
     /** Lining up the Wii's pointer: which of the two places is shown, or null. */

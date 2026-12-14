@@ -188,6 +188,13 @@ fun Player(game: Game) {
                     Box(Modifier.offset(x = menu.left.toDp() - 6.dp, y = menu.top.toDp() - 6.dp).size(menu.width.toDp() + 12.dp, menu.height.toDp() + 12.dp)
                         .clickable(null, null) { Session.pause() })
                 }
+                // The Wii U's swap key: the GamePad's screen in place of the TV's, or back.
+                skin.swap?.let { swap ->
+                    with(density) {
+                        Box(Modifier.offset(x = swap.left.toDp() - 4.dp, y = swap.top.toDp() - 4.dp).size(swap.width.toDp() + 8.dp, swap.height.toDp() + 8.dp)
+                            .clickable(null, null) { Session.swapScreens() })
+                    }
+                }
             } else if (touch) {
                 // The menu, out of the thumbs' way: in the top corner sideways, under the picture upright.
                 val at = if (upright) with(density) { Modifier.align(Alignment.TopCenter).offset(y = picture.bottom.toDp() + 8.dp) }

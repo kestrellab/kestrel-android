@@ -1611,6 +1611,9 @@ private:
                 kra_set_memory_map(static_cast<const retro_memory_map *>(data));
                 return true;
             case RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE: {
+                // None for the Wii, as on the iPhone with its motion off: Dolphin then leaves the Remote at rest and
+                // tilts it with a stick (the left one held sideways, the right one with the Nunchuk).
+                if (h.request.core.find("dolphin") != std::string::npos) return false;
                 // The device's tilt and turn (the 3DS's motion sensor), already in the console's axes (Motion.kt).
                 auto *sensors = static_cast<retro_sensor_interface *>(data);
                 sensors->set_sensor_state = [](unsigned, retro_sensor_action, unsigned) { return true; };
