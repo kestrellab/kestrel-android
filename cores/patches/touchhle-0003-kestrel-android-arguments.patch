@@ -1,8 +1,9 @@
 Kestrel: on Android, take the game and its options from the activity (SDL main arguments) instead of always
-showing the app picker. MPL-2.0, as touchHLE.
+showing the app picker, and end when that game ends (after any OpenGL ES 2.0 restart) rather than going back to
+the picker. MPL-2.0, as touchHLE.
 
 diff --git a/src/lib.rs b/src/lib.rs
-index ea9f7dd..66b8e7a 100644
+index ea9f7dd..4164fda 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -99,13 +99,23 @@ fn install_panic_hook() {
@@ -32,3 +33,26 @@ index ea9f7dd..66b8e7a 100644
          Ok(_) => echo!("Kestrel Lab (touchHLE) finished"),
          Err(e) => echo!("Kestrel Lab (touchHLE) errored: {e:?}"),
      }
+@@ -221,6 +231,8 @@ pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
+         return Ok(());
+     }
+ 
++    #[cfg(target_os = "android")]
++    let launched_directly = bundle_path.is_some();
+     let mut relaunch_args = None;
+     loop {
+         let option_args = relaunch_args.take().unwrap_or_else(|| option_args.clone());
+@@ -262,6 +274,13 @@ pub fn main<T: Iterator<Item = String>>(mut args: T) -> Result<(), String> {
+             relaunch_args = Some(args);
+             continue;
+         }
++        // Kestrel Lab: on Android the game comes from Kestrel's own library, so when it ends, so does touchHLE,
++        // and the activity closes, rather than showing touchHLE's app picker. A crash that asks for OpenGL ES 2.0
++        // has been run again above.
++        #[cfg(target_os = "android")]
++        if launched_directly {
++            break Ok(());
++        }
+         // Show the picker on the next iteration rather than relaunching the
+         // directly-launched app.
+         bundle_path = None;
