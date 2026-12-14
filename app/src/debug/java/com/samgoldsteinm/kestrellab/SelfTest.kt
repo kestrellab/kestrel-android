@@ -153,7 +153,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -164,7 +164,8 @@ object SelfTest {
 
     /** The online test in docs/online-cores.md, with tools/make_test_roms.py --netplay: lines to set beside the iPhone's and
      *  Windows' results. It shows whether the same buttons give the same memory on every device, not that a game stays in step. */
-    private suspend fun recordings() {
+    /** `large`: only Nintendo 64 and GameCube, which the CI's emulator may not have the memory for after the others. */
+    private suspend fun recordings(large: Boolean = false) {
         val assets = KestrelApp.context.assets
         fun asset(name: String) = assets.open("netplay/$name").use { it.readBytes() }
         val record = java.nio.ByteBuffer.wrap(asset("recording.kinp")).order(java.nio.ByteOrder.LITTLE_ENDIAN)
@@ -183,7 +184,8 @@ object SelfTest {
         check("a disc of several files has the key the other apps give it", GameDescription.discKey(tracks) ==
             "disc:8f96862db5c189bde32396668534a854f544ae8c4c51a6f15578243ca6c2c8f8:209168", GameDescription.discKey(tracks))
         val consoles = listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo, GameSystem.Msx, GameSystem.Ps1, GameSystem.Saturn, GameSystem.N64, GameSystem.GameCube)
-            .map { Console(it.id, it.core, it.label) } + Console("segaCD", GameSystem.Genesis.core, "Sega CD")
+            .filter { !large || it == GameSystem.N64 || it == GameSystem.GameCube }
+            .map { Console(it.id, it.core, it.label) } + if (large) emptyList() else listOf(Console("segaCD", GameSystem.Genesis.core, "Sega CD"))
         for (console in consoles) {
             // The console's folder: its program, stir.*, and our stand-ins for the files a player would give it.
             val files = assets.list("netplay/${console.id}").orEmpty()
