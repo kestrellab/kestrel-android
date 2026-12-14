@@ -248,8 +248,10 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         if (taking >= 0) { if (large()) startMatch(game, taking) else give(game, taking) }
         if (loading != null) load(game, loading.first, loading.second)
         val starting = synchronized(lock) { restartFor.also { restartFor = null } }
-        if (starting != null && !game.restart(starting.second, starting.third) { restarted(starting.first) })
-            return end("This game can't be started again for a match")
+        if (starting != null && !game.restart(starting.second, starting.third) { restarted(starting.first) }) {
+            end("This game can't be started again for a match")
+            return alone(game)
+        }
 
         // A fingerprint of the game every 300 frames, to find one that has drifted; for consoles checked by memory, a piece of
         // the memory every frame and a fingerprint of the pieces every 120 (docs/online-cores.md, section 4, "21 memory").
