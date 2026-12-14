@@ -46,9 +46,18 @@ object Achievements {
         started = true
         onState = on
         Native.raInit()
+        signInWithSavedToken()
+    }
+
+    /** A sign-in with the token kept from last time, at launch and again before a game if that one failed (offline). */
+    @Volatile private var tokenSignIn = false
+
+    private fun signInWithSavedToken() {
+        if (tokenSignIn) return
         val name = store.getString("user", null)
         val token = store.getString("token", null)
         if (name != null && token != null) {
+            tokenSignIn = true
             signingIn = true
             Native.raLogin(name, token, true)
         }
@@ -84,7 +93,10 @@ object Achievements {
     /** Before a game starts: which console to watch for, if any. */
     fun prepare(system: GameSystem, online: Boolean) {
         game = null
-        Native.raGame(if (user != null && onState && !online) console(system) else 0)
+        // Not signed in, though a sign-in was kept: it failed at launch (no network then), so try it again. rcheevos
+        // waits for the sign-in before it loads the game.
+        if (started && user == null && onState && !online) signInWithSavedToken()
+        Native.raGame(if ((user != null || tokenSignIn) && onState && !online) console(system) else 0)
     }
 
     // ---- Called by the host ------------------------------------------------------------------------------------------
@@ -94,12 +106,20 @@ object Achievements {
     fun http(url: String, post: String?, type: String?, request: Long) {
         KestrelApp.scope.launch(Dispatchers.IO) {
             var body: ByteArray? = null
-            var status = 0
+            // -2 (RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR): the request never reached the server, so rcheevos tries
+            // again later, as on the PC. (0 isn't retried: an unlock earned offline would be lost.)
+            var status = -2
             try {
-                val link = URL(url).openConnection() as HttpURLConnection
+                // Only RetroAchievements' own server, over https; anything else is refused unsent.
+                val address = URL(url)
+                if (!allowed(address)) {
+                    Native.raDone(request, ByteArray(0), 403)
+                    return@launch
+                }
+                val link = address.openConnection() as HttpURLConnection
                 link.connectTimeout = 15_000
                 link.readTimeout = 30_000
-                link.setRequestProperty("User-Agent", "KestrelLab/${BuildConfig.VERSION_NAME} (Android)")
+                link.setRequestProperty("User-Agent", userAgent)
                 if (post != null) {
                     link.requestMethod = "POST"
                     link.doOutput = true
@@ -111,12 +131,25 @@ object Achievements {
                 link.disconnect()
             } catch (_: Exception) {
                 // No network: rcheevos tries again later. Nothing is logged, since addresses can carry the token.
-                status = 0
+                status = -2
                 body = null
             }
             Native.raDone(request, body, status)
         }
     }
+
+    /** As the PC: retroachievements.org and its subdomains (media.retroachievements.org for badges), https only. */
+    private fun allowed(url: URL): Boolean {
+        if (!url.protocol.equals("https", ignoreCase = true)) return false
+        val host = url.host.lowercase()
+        return host == "retroachievements.org" || host.endsWith(".retroachievements.org")
+    }
+
+    /** Ours, then rcheevos' own clause ("rcheevos/12.5"), which RetroAchievements asks clients to send. */
+    private val userAgent by lazy { "KestrelLab/${BuildConfig.VERSION_NAME} (Android) ${Native.raUserAgentClause()}".trimEnd() }
+
+    private const val INVALID_CREDENTIALS = -34
+    private const val EXPIRED_TOKEN = -35
 
     @JvmStatic
     fun event(kind: Int, id: Int, title: String, detail: String, badge: String, points: Int) {
@@ -137,6 +170,7 @@ object Achievements {
             when (kind) {
                 "login" -> {
                     signingIn = false
+                    tokenSignIn = false
                     if (code == 0) {
                         val lines = Native.raUser().split('\n')
                         if (lines.size >= 4) {
@@ -147,8 +181,9 @@ object Achievements {
                         problem = null
                     } else {
                         problem = message.ifEmpty { "The sign-in didn't work." }
-                        // A token the server no longer takes: sign in again.
-                        if (store.contains("token")) store.edit().remove("token").apply()
+                        // Only a token the server no longer takes is forgotten (sign in again); with no network it is
+                        // kept, and tried again before the next game.
+                        if ((code == INVALID_CREDENTIALS || code == EXPIRED_TOKEN) && store.contains("token")) store.edit().remove("token").apply()
                     }
                 }
                 "game" -> {

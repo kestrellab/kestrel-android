@@ -3,4 +3,6 @@
     <include domain="file" path="library.json" />
     <include domain="file" path="Saves/" />
     <include domain="sharedpref" path="." />
+    <!-- The RetroAchievements sign-in (its token) stays on this device: sign in again on a new one. -->
+    <exclude domain="sharedpref" path="achievements.xml" />
 </full-backup-content>

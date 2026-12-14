@@ -1330,6 +1330,8 @@ private:
         retro_system_info info{};
         core.get_system_info(&info);
         coreName = std::string(info.library_name ? info.library_name : "") + " " + (info.library_version ? info.library_version : "");
+        // The last game's memory map points into a core that is gone: drop it before this core can give its own.
+        kra_set_memory_map(nullptr);
         core.init();
         initialised = true;
         // After init, as RetroArch does: Mesen and Mesen-S only then have the objects these are kept in.
@@ -1374,14 +1376,22 @@ private:
             // The 3DS emulator opens the game only now, and speaks only when it couldn't.
             if (request.core.find("azahar") != std::string::npos && !said.empty()) return refused();
         }
-        // RetroAchievements, for a cartridge whose bytes are here; not in a room, where every device must play alike.
+        // RetroAchievements, for a cartridge; not in a room, where every device must play alike. Its bytes when they are
+        // here, else the copy an emulator that opens the file itself was given (as on the PC). Discs come later.
         const unsigned console = raConsole.exchange(0);
-        if (console && !request.room && game.data && game.size) {
-            achieving = true;
-            kra_load_game_buffer(console, request.path.c_str(), static_cast<const uint8_t *>(game.data), game.size,
-                [](unsigned id) { return current ? current->core.get_memory_data(id) : nullptr; },
-                [](unsigned id) { return current ? current->core.get_memory_size(id) : size_t(0); },
-                [](int result, const char *message, void *) { raSay("game", result, message ? message : ""); }, nullptr);
+        const bool disc = request.path.rfind("/kestrel-game/", 0) == 0;
+        if (console && !request.room && !disc) {
+            const auto memoryData = [](unsigned id) { return current ? current->core.get_memory_data(id) : nullptr; };
+            const auto memorySize = [](unsigned id) { return current ? current->core.get_memory_size(id) : size_t(0); };
+            const auto answer = [](int result, const char *message, void *) { raSay("game", result, message ? message : ""); };
+            if (game.data && game.size) {
+                achieving = true;
+                kra_load_game_buffer(console, request.path.c_str(), static_cast<const uint8_t *>(game.data), game.size,
+                    memoryData, memorySize, answer, nullptr);
+            } else if (!copied.empty()) {
+                achieving = true;
+                kra_load_game(console, copied.c_str(), memoryData, memorySize, answer, nullptr);
+            }
         }
         void *memory = core.get_memory_data(RETRO_MEMORY_SAVE_RAM);
         const size_t size = core.get_memory_size(RETRO_MEMORY_SAVE_RAM);
@@ -1927,6 +1937,12 @@ JNI(jstring, raUser)(JNIEnv *env, jobject) {
     return env->NewStringUTF((std::string(user) + "\n" + display + "\n" + token + "\n" + std::to_string(score)).c_str());
 }
 JNI(void, raGame)(JNIEnv *, jobject, jint console) { raConsole = unsigned(console); }
+// rcheevos' part of the User-Agent ("rcheevos/12.5"), which RetroAchievements asks clients to send.
+JNI(jstring, raUserAgentClause)(JNIEnv *env, jobject) {
+    char clause[64] = {};
+    kra_user_agent_clause(clause, sizeof clause);
+    return env->NewStringUTF(clause);
+}
 // The game's achievements, one a line: id, points, unlocked, title, description, badge, progress; tabs between.
 JNI(jstring, raList)(JNIEnv *env, jobject) {
     static kra_achievement list[512];
@@ -2028,7 +2044,12 @@ JNI(void, viewport)(JNIEnv *, jobject, jint left, jint top, jint right, jint bot
 }
 
 JNI(void, run)(JNIEnv *, jobject, jboolean on) { if (auto host = game()) host->run(on); }
-JNI(void, reset)(JNIEnv *, jobject) { if (auto host = game()) host->call([&host] { host->core.reset(); }); }
+JNI(void, reset)(JNIEnv *, jobject) {
+    if (auto host = game()) host->call([&host] {
+        host->core.reset();
+        if (host->achieving) kra_reset();
+    });
+}
 JNI(void, option)(JNIEnv *env, jobject, jstring key, jstring value) {
     auto host = game();
     if (!host) return;
