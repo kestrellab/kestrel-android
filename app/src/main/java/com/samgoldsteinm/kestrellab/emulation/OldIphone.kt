@@ -35,6 +35,21 @@ object OldIphone {
         return target
     }
 
+    /** touchHLE's log of the last game it ran (Log.txt beside its other files), or null when there is none. */
+    fun lastLog(): File? = File(folder, "Log.txt").takeIf { it.isFile && it.length() > 0 }
+
+    /** Shares the end of that log as text: the last 400 lines, where what went wrong is. */
+    fun shareLog(context: Context) {
+        val log = lastLog() ?: return
+        val lines = runCatching { log.readLines() }.getOrDefault(emptyList())
+        val text = "Kestrel Lab ${com.samgoldsteinm.kestrellab.BuildConfig.VERSION_NAME}, touchHLE's log" +
+            (if (lines.size > 400) " (its last 400 of ${lines.size} lines)" else "") + ":\n\n" + lines.takeLast(400).joinToString("\n")
+        runCatching {
+            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
     fun start(context: Context, file: File) {
         context.startActivity(Intent(context, OldIphoneActivity::class.java).putExtra(OldIphoneActivity.GAME, file.path)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

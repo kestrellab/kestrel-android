@@ -45,6 +45,11 @@ fun HelpScreen() {
         }
         Card("Still stuck?") {
             LinkRow("Report a problem", "An email with this device's details") { Reports.problem() }
+            // What touchHLE wrote last time, which its folder keeps out of a file manager's reach.
+            if (com.samgoldsteinm.kestrellab.emulation.OldIphone.lastLog() != null)
+                LinkRow("Share the old iPhone games' log", "What touchHLE wrote the last time a game ran, to send wherever you like") {
+                    com.samgoldsteinm.kestrellab.emulation.OldIphone.shareLog(context)
+                }
         }
     }
 }
