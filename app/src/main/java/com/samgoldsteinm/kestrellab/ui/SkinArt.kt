@@ -264,6 +264,28 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
     val lum = luminance(shell)
     /** The dark of a hole in the housing. */
     val hollow = darker(mix(shell, deep, 0.5f), 0.3f + (1 - lum) * 0.1f)
+    /** The GameCube's moulded plastic: glossier housing and buttons, unless the look picks its own finish. */
+    val glossy = l.kind == SkinKind.GameCube && !st.translucent && !st.metallic
+
+    /** A glossy part's highlight: a soft streak of light across its upper part, inside its outline. */
+    fun gloss(c: Canvas, path: Path, strength: Float = 0.3f) {
+        val box = RectF().also { path.computeBounds(it, true) }
+        val streak = RectF(box.left + box.width() * 0.16f, box.top + box.height() * 0.05f, box.right - box.width() * 0.16f,
+            box.top + box.height() * 0.42f)
+        c.save()
+        c.clipPath(path)
+        c.drawOval(streak, vertical(streak.top, streak.bottom, faded(WHITE, strength), faded(WHITE, strength * 0.35f), faded(WHITE, 0f)))
+        c.restore()
+    }
+
+    /** A small sharp spot of light, up and to the left, on a round glossy part. */
+    fun specular(c: Canvas, cx: Float, cy: Float, r: Float) {
+        val spot = RectF(cx - r * 0.5f, cy - r * 0.72f, cx - r * 0.08f, cy - r * 0.44f)
+        c.drawOval(spot, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(spot.centerX(), spot.centerY(), spot.width() * 0.6f, intArrayOf(faded(WHITE, 0.6f), faded(WHITE, 0f)), null,
+                Shader.TileMode.CLAMP)
+        })
+    }
 
     // ---- The housing ----
 
@@ -278,6 +300,15 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
             }
             c.drawRect(screen, sheen)
             if (st.metallic) brushed(c, screen)
+            if (glossy) {
+                // Moulded plastic: a soft band of light across the upper part, and deeper shading toward the edges.
+                // Satin, not a mirror: a wide, soft band.
+                val top = l.size.height * 0.02f
+                val bottom = l.size.height * 0.42f
+                c.drawRect(RectF(screen.left, top, screen.right, bottom),
+                    vertical(top, bottom, faded(WHITE, 0f), faded(WHITE, 0.08f + lum * 0.04f), faded(WHITE, 0f)))
+                c.drawRect(screen, stroke(faded(BLACK, 0.14f), 40f).apply { maskFilter = BlurMaskFilter(24f, BlurMaskFilter.Blur.NORMAL) })
+            }
         }
         // The housing rounds away at the screen's edges.
         c.drawRect(screen, stroke(faded(BLACK, 0.2f + (1 - lum) * 0.1f), 14f).apply { maskFilter = BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL) })
@@ -424,10 +455,10 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
                 plateAt(c, RectF(it.left - 9, it.top - 9, it.right + 9, it.bottom + 9), 10f, darker(shell, 0.2f))
             }
             SkinKind.GameCube -> if (faces.isNotEmpty()) {
-                // A dish hugging A, B and the beans, a little past each.
+                // A dish hugging A, B and the beans, a little past each and across the gaps between them.
                 val dish = Path()
-                for (face in faces) dish.op(if (l.bean(face)) beanPath(face, 7f) else Path().apply {
-                    addCircle(face.frame.center.x, face.frame.center.y, face.frame.width / 2 + 7, Path.Direction.CW)
+                for (face in faces) dish.op(if (l.bean(face)) beanPath(face, 9f) else Path().apply {
+                    addCircle(face.frame.center.x, face.frame.center.y, face.frame.width / 2 + 9, Path.Direction.CW)
                 }, Path.Op.UNION)
                 val box = RectF().also { dish.computeBounds(it, true) }
                 val colour = darker(shell, 0.12f)
@@ -446,7 +477,8 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         for (control in l.controls) {
             val f = control.frame
             when (control.part) {
-                SkinPart.Dpad -> if (l.kind != SkinKind.Snes) circlePlate(c, f.center.x, f.center.y, f.width * 0.58f, darker(shell, 0.08f))
+                SkinPart.Dpad -> if (l.kind == SkinKind.GameCube) circlePlate(c, f.center.x, f.center.y, f.width * 0.68f, darker(shell, 0.14f))
+                    else if (l.kind != SkinKind.Snes) circlePlate(c, f.center.x, f.center.y, f.width * 0.58f, darker(shell, 0.08f))
                 SkinPart.Stick -> {
                     stickGate(c, control)
                     if (st.rgbLights) rgbRing(c, control.frame)
@@ -621,9 +653,10 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         c.translate(0f, 1f)
         c.drawPath(cross, stroke(faded(WHITE, if (light > 0.5f) 0.35f else 0.16f), 1.4f))
         c.restore()
+        if (glossy) gloss(c, cross, 0.22f)
         c.drawPath(cross, stroke(darker(colour, 0.35f), 0.8f))
         // An arrow on each arm, and the dimple in the middle.
-        val mark = if (light > 0.5f) darker(colour, 0.32f) else lighter(colour, 0.22f)
+        val mark = if (l.kind == SkinKind.GameCube) darker(colour, 0.18f) else if (light > 0.5f) darker(colour, 0.32f) else lighter(colour, 0.22f)
         val tip = half * 0.78f
         val size = arm * 0.2f
         for (angle in listOf(0f, 90f, 180f, 270f)) {
@@ -697,7 +730,8 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         c.drawOval(oval, dome)
         c.drawOval(RectF(oval.left + 0.4f, oval.top + 0.4f, oval.right - 0.4f, oval.bottom - 0.4f), stroke(darker(body, 0.38f), 0.8f))
         val glint = RectF(cx - frame.width * 0.22f, cy + dy - frame.height / 2 * 0.86f, cx + frame.width * 0.22f, cy + dy - frame.height / 2 * 0.34f)
-        c.drawOval(glint, vertical(glint.top, glint.bottom, faded(WHITE, if (pressed) 0.12f else 0.3f), faded(WHITE, 0f)))
+        c.drawOval(glint, vertical(glint.top, glint.bottom, faded(WHITE, if (pressed) 0.12f else if (glossy) 0.42f else 0.3f), faded(WHITE, 0f)))
+        if (glossy && !pressed) specular(c, cx, cy + dy, min(frame.width, frame.height) / 2)
     }
 
     /** A GameCube bean as a filled shape: the arc stroked thick with round ends, `grow` wider all round. */
@@ -735,6 +769,7 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         c.translate(0f, 1.4f)
         c.drawPath(top, stroke(faded(WHITE, if (pressed) 0.2f else 0.45f), 1.2f))
         c.restore()
+        if (glossy) gloss(c, top, if (pressed) 0.16f else 0.32f)
         c.drawPath(top, stroke(darker(body, 0.38f), 0.8f))
     }
 
@@ -755,8 +790,14 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         else if (!outside) {
             // On the beans the letter stays upright, in the middle of the curve.
             val size = d * if (bean) 0.5f else if (face.label.length > 2) 0.26f else 0.42f
-            text(c, face.label, cx, cy + dy + 0.8f, size, faded(BLACK, 0.25f))
-            text(c, face.label, cx, cy + dy, size, ink)
+            if (l.kind == SkinKind.GameCube) {
+                // Moulded into the button in a darker tone of its own colour.
+                text(c, face.label, cx, cy + dy + 0.8f, size, faded(WHITE, 0.3f))
+                text(c, face.label, cx, cy + dy, size, darker(st.fill(face), 0.3f))
+            } else {
+                text(c, face.label, cx, cy + dy + 0.8f, size, faded(BLACK, 0.25f))
+                text(c, face.label, cx, cy + dy, size, ink)
+            }
         }
     }
 
@@ -866,6 +907,7 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         c.drawRoundRect(RectF(cap.rect.left + 1.5f, cap.rect.top + 0.8f, cap.rect.right - 1.5f, cap.rect.top + 2f), 1f, 1f,
             fill(faded(WHITE, if (pressed) 0.1f else 0.28f)))
         c.restore()
+        if (glossy) gloss(c, path, if (pressed) 0.14f else 0.28f)
         c.drawPath(path, stroke(darker(body, 0.36f), 0.8f))
         if (control.part == SkinPart.Swap) {
             // Two arrows, up and down: blue on a light key, light on a dark one.
@@ -922,9 +964,34 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         cv.drawCircle(f.center.x, f.center.y, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.6f; shader = sweep })
     }
 
+    private fun octagon(cx: Float, cy: Float, r: Float) = Path().apply {
+        for (i in 0 until 8) {
+            val a = Math.toRadians(22.5 + i * 45.0)
+            val x = cx + r * cos(a).toFloat()
+            val y = cy + r * sin(a).toFloat()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+
     private fun stickGate(c: Canvas, control: SkinControl) {
         val f = control.frame
         val r = f.width / 2
+        if (l.kind == SkinKind.GameCube) {
+            // A raised octagonal rim in the housing's colour, lit along its top, a little darker inside.
+            val rim = octagon(f.center.x, f.center.y, r)
+            val inner = octagon(f.center.x, f.center.y, r * 0.82f)
+            shadow(c, rim, 2.4f, 1.8f, 0.35f)
+            c.drawPath(rim, vertical(f.top, f.bottom, lighter(shell, 0.16f), shell, darker(shell, 0.14f)))
+            c.save()
+            c.translate(0f, 0.9f)
+            c.drawPath(rim, stroke(faded(WHITE, 0.22f + lum * 0.1f), 1f))
+            c.restore()
+            c.drawPath(inner, vertical(f.top, f.bottom, darker(shell, 0.28f), darker(shell, 0.18f), darker(shell, 0.1f)))
+            innerShade(c, inner, r)
+            c.drawPath(inner, stroke(darker(shell, 0.35f), 0.8f))
+            return
+        }
         val path = Path()
         if (l.kind == SkinKind.N64) {
             // The N64's eight-sided gate.
@@ -949,6 +1016,20 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         val d = f.width * if (flat) 0.7f else 0.64f
         val r = d / 2
         val colour = if (control.stick == 1 && st.original) l.rightStickColour ?: st.stick else st.stick
+        if (l.kind == SkinKind.GameCube && control.stick == 1) {
+            // The C stick: an eight-sided cap with a faint embossed C.
+            val cap = octagon(cx, cy, r)
+            shadow(c, cap, 3f, 3f, 0.55f)
+            c.drawPath(cap, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(cx - d * 0.2f, cy - d * 0.24f, d * 0.8f, intArrayOf(lighter(colour, 0.26f), colour, darker(colour, 0.22f)),
+                    floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+            })
+            c.drawPath(cap, stroke(darker(colour, 0.4f), 0.8f))
+            text(c, "C", cx, cy + 0.8f, d * 0.46f, faded(WHITE, 0.3f))
+            text(c, "C", cx, cy, d * 0.46f, darker(colour, 0.2f))
+            if (glossy) gloss(c, cap, 0.34f)
+            return
+        }
         shadow(c, Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }, 3f, 3f, 0.55f)
         val top = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(cx - d * 0.2f, cy - d * 0.24f, d * 0.8f, intArrayOf(lighter(colour, 0.26f), colour, darker(colour, 0.26f)),
@@ -968,6 +1049,10 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
             // A dished top for the thumb.
             c.drawCircle(cx, cy, r * 0.66f, vertical(cy - r, cy + r, darker(colour, 0.18f), lighter(colour, 0.1f)))
             c.drawCircle(cx, cy + 0.6f, r * 0.66f, stroke(faded(WHITE, 0.2f), 0.8f))
+            // The GameCube's main stick: a few faint rings on its top.
+            if (l.kind == SkinKind.GameCube) for (k in 1..3) c.drawCircle(cx, cy, r * 0.66f * k / 4, stroke(faded(darker(colour, 0.2f), 0.45f), 0.7f))
         }
+        // Gloss on the rim, above the dished top.
+        if (glossy) specular(c, cx, cy, r * 1.08f)
     }
 }

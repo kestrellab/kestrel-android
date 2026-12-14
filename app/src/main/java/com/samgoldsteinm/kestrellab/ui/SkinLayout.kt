@@ -57,15 +57,15 @@ class SkinBean(val cx: Float, val cy: Float, val radius: Float, val angle: Float
 }
 
 /**
- * How the beans sit round A, in A's radius: nearly as long as A is wide, a little under half as thick, with a third of A's
- * radius between their faces, so the holes round both still leave the housing showing between them.
+ * How the beans sit round A, in A's radius: a little shorter than A is wide, about 40% as thick, with 45% of A's radius
+ * between their faces, so the dark holes round both stay clearly apart (about 30% of A's radius between them).
  */
 internal const val BEAN_LONG = 2f
-internal const val BEAN_THICK = 0.86f
+internal const val BEAN_THICK = 0.82f
 /** The gap between the faces of A and each button round it. */
-internal const val CUBE_GAP = 0.33f
+internal const val CUBE_GAP = 0.45f
 internal const val BEAN_REACH = 1f + CUBE_GAP + BEAN_THICK / 2
-private const val BEAN_HALF = 0.3f
+private const val BEAN_HALF = 0.28f
 /** Y lies almost flat above A, a little left of its centre; X stands almost upright to its right, a little above. */
 internal fun beanAngle(label: String) = Math.toRadians(if (label == "X") -15.0 else -105.0).toFloat()
 
@@ -370,7 +370,7 @@ internal fun originalStyle(system: GameSystem): SkinStyle = when (system) {
     GameSystem.Wasm4 -> make(0xE0F8CF, 0x86C06C, dpad = 0x306850, face = 0x306850, faceText = 0xE0F8CF, key = 0x306850, label = 0x071821)
     GameSystem.LowResNx -> make(0x2E2A4F, 0x17142E, dpad = 0x4B4580, face = 0xF2B544, faceText = 0x17142E, key = 0x4B4580, label = 0xF2EFE6)
     GameSystem.Arduboy -> make(0xEDEDEF, 0xCFD0D5, dpad = 0x2A2B2F, face = 0x2A2B2F, faceText = 0xEDEDF0, key = 0x2A2B2F, label = 0x2A2B2F)
-    GameSystem.GameCube -> make(0x5E52C8, 0x3E3496, dpad = 0xCDCED6, face = 0x19A974, key = 0x8D8FA0, label = 0xFFFFFF, stick = 0xD2D3DA)
+    GameSystem.GameCube -> make(0x5E52C8, 0x3E3496, dpad = 0xCDCED6, face = 0x19A974, key = 0xC9CAD2, keyText = 0x6A6C7A, label = 0xFFFFFF, stick = 0xD2D3DA)
     GameSystem.Wii -> make(0xF8F8FA, 0xE1E2E8, dpad = 0xF1F2F5, face = 0xF4F5F8, faceText = 0x8E9198, key = 0xF4F5F8, keyText = 0x8E9198,
         label = 0x8A90A0, stick = 0xF6F7F9)
     GameSystem.WiiU -> make(0x1C1D21, 0x050506, dpad = 0x17181B, face = 0x141518, faceText = 0xB4B6BD, key = 0x17181B, keyText = 0xC8CAD0,
@@ -583,14 +583,16 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                 for (k in spec.leftShoulders) key(k, SkinGroup.LeftShoulders, 76f, 53f, 66f, 28f)
                 for (k in spec.rightShoulders) key(k, SkinGroup.RightShoulders, if (k.label == "Z") 690f else 764f, 53f, if (k.label == "Z") 56f else 66f, 28f)
                 stick(0, 88f, 150f, 100f)
-                dpad(88f, 262f, 80f)
+                dpad(88f, 262f, 70f)
                 stick(1, 760f, 268f, 64f)
                 for (k in spec.keys) key(k, SkinGroup.Keys, 690f, 256f, 30f, 30f)
             } else {
                 for (k in spec.leftShoulders) key(k, SkinGroup.LeftShoulders, 80f, 92f, 84f, 28f)
-                for (k in spec.rightShoulders) key(k, SkinGroup.RightShoulders, 330f, if (k.label == "Z") 26f else 90f, if (k.label == "Z") 70f else 84f, 28f)
+                // R a little narrower and further right, clear of the Y bean below it.
+                for (k in spec.rightShoulders) key(k, SkinGroup.RightShoulders, if (k.label == "Z") 330f else 334f, if (k.label == "Z") 26f else 90f,
+                    if (k.label == "Z") 70f else 80f, 28f)
                 stick(0, 80f, 170f, 96f)
-                dpad(140f, 272f, 104f)
+                dpad(140f, 272f, 88f)
                 stick(1, 252f, 278f, 76f)
                 for (k in spec.keys) key(k, SkinGroup.Keys, 52f, 30f, 34f, 34f)
             }
