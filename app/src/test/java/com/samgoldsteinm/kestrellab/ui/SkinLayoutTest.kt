@@ -1,0 +1,88 @@
+package com.samgoldsteinm.kestrellab.ui
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import com.samgoldsteinm.kestrellab.emulation.WiiController
+import com.samgoldsteinm.kestrellab.library.GameSystem
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.hypot
+import kotlin.math.max
+
+/**
+ * Every console skin, sideways and upright, on a phone's and a tablet's shape: no two controls touch, none runs into the
+ * screen's bezel, and none goes off the housing. Each control is measured as it is drawn: its cap and the hole or well
+ * round it.
+ */
+class SkinLayoutTest {
+    /** A drawn control's outline: a circle, or a box. */
+    private class Shape(val name: String, val circle: Boolean, val box: Rect) {
+        val r get() = box.width / 2
+        fun gap(o: Shape): Float = when {
+            circle && o.circle -> hypot(box.center.x - o.box.center.x, box.center.y - o.box.center.y) - r - o.r
+            circle -> boxGap(o.box, box.center.x, box.center.y) - r
+            o.circle -> boxGap(box, o.box.center.x, o.box.center.y) - o.r
+            else -> {
+                val dx = max(max(box.left - o.box.right, o.box.left - box.right), 0f)
+                val dy = max(max(box.top - o.box.bottom, o.box.top - box.bottom), 0f)
+                if (dx == 0f && dy == 0f) -minOf(box.right - o.box.left, o.box.right - box.left, box.bottom - o.box.top, o.box.bottom - box.top)
+                else hypot(dx, dy)
+            }
+        }
+        private fun boxGap(b: Rect, x: Float, y: Float): Float {
+            val dx = max(max(b.left - x, x - b.right), 0f)
+            val dy = max(max(b.top - y, y - b.bottom), 0f)
+            return hypot(dx, dy)
+        }
+    }
+
+    private fun shapes(l: SkinLayout): List<Shape> = l.controls.map { c ->
+        val f = c.frame
+        val name = "${c.part}${if (c.label.isNotEmpty()) " " + c.label else ""}"
+        when (c.part) {
+            // The d-pad's round well, and the stick's gate.
+            SkinPart.Dpad -> {
+                val r = f.width * if (l.kind == SkinKind.GameCube) 0.68f else 0.58f
+                Shape(name, true, Rect(f.center.x - r, f.center.y - r, f.center.x + r, f.center.y + r))
+            }
+            SkinPart.Stick -> Shape(name, true, f)
+            // A face button's hole round it.
+            SkinPart.Face -> if (f.width == f.height) Shape(name, true, f.inflate(2.2f)) else Shape(name, false, f.inflate(2.2f))
+            else -> if (f.width == f.height && (c.group == SkinGroup.Keys || c.part == SkinPart.Swap)) Shape(name, true, f)
+                else Shape(name, false, f)
+        }
+    }
+
+    @Test fun controlsKeepClear() {
+        val problems = mutableListOf<String>()
+        val screens = listOf("phone sideways" to Size(2340f, 1080f), "tablet sideways" to Size(2560f, 1600f),
+            "phone upright" to Size(1080f, 2340f), "tablet upright" to Size(1600f, 2560f))
+        for (system in GameSystem.entries) for (wii in if (system == GameSystem.Wii) WiiController.entries else listOf(null)) {
+            for ((screen, size) in screens) {
+                val l = skinLayout(system, size.width > size.height, size, null, wii) ?: continue
+                val where = "${system.name}${wii?.let { " $it" } ?: ""}, $screen"
+                val all = shapes(l)
+                for (i in all.indices) for (j in i + 1 until all.size) {
+                    val a = all[i]
+                    val b = all[j]
+                    // The GameCube's beans are measured round A by their own shape.
+                    if (l.kind == SkinKind.GameCube && a.name.startsWith("Face") && b.name.startsWith("Face")) continue
+                    val gap = a.gap(b)
+                    if (gap < 3f) problems += "$where: ${a.name} and ${b.name} ${if (gap < 0) "overlap" else "are $gap apart"}"
+                }
+                val window = l.window
+                if (window != null) {
+                    val lens = window.inflate(12f)
+                    val lensShape = Shape("screen", false, lens)
+                    for (s in all) if (s.gap(lensShape) < 2f) problems += "$where: ${s.name} runs into the screen"
+                }
+                for (s in all) {
+                    val b = s.box
+                    if (b.left < 2 || b.top < 2 || b.right > l.size.width - 2 || b.bottom > l.size.height - 2)
+                        problems += "$where: ${s.name} goes off the housing (${b.left}, ${b.top}, ${b.right}, ${b.bottom} in ${l.size})"
+                }
+            }
+        }
+        assertTrue("${problems.size} problems:\n" + problems.joinToString("\n"), problems.isEmpty())
+    }
+}
