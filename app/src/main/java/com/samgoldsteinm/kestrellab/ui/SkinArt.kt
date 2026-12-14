@@ -415,8 +415,8 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         // Glass over it: a soft highlight across the top, an edge catching the light.
         c.save()
         c.clipPath(path)
-        c.drawRect(RectF(lens.left, lens.top, lens.right, lens.top + lens.height * 0.35f),
-            vertical(lens.top, lens.top + lens.height * 0.35f, faded(WHITE, 0.07f), faded(WHITE, 0f)))
+        c.drawRect(RectF(lens.left, lens.top, lens.right, lens.top + lens.height() * 0.35f),
+            vertical(lens.top, lens.top + lens.height() * 0.35f, faded(WHITE, 0.07f), faded(WHITE, 0f)))
         c.restore()
         c.drawPath(path, stroke(faded(WHITE, 0.16f), 1f))
         // The screen sits a little below the glass.
@@ -669,7 +669,7 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
             fill(faded(WHITE, if (pressed) 0.1f else 0.28f)))
         c.drawPath(path, stroke(darker(body, 0.36f), 0.8f))
         if (!printed) {
-            val size = if (cap.round) min(cap.rect.height * 0.32f, 10f) else min(cap.rect.height * 0.46f, 11f)
+            val size = if (cap.round) min(cap.rect.height() * 0.32f, 10f) else min(cap.rect.height() * 0.46f, 11f)
             text(c, control.label.uppercase(), cap.rect.centerX(), cap.rect.centerY(), size, faded(st.keyText, 0.92f), spacing = 0.06f)
         }
         c.restore()
