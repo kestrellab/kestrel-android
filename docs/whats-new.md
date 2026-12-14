@@ -1,3 +1,4 @@
+- Console looks: the KESTREL name always sits inside the housing and clear of every button and the screen. The Wii Remote's minus, plus, 1 and 2 are bigger with larger symbols, the WonderSwan's Y buttons are bigger with readable names, and the N64's START is a small round red button with its name underneath.
 - Fixed: MSX could crash when a second MSX game was started, most often after an online room ended.
 - Fixed: Atari 2600 could crash when a second game was started, most often when opening an online room.
 - Console looks: the Dreamcast's own look has red A, blue B, yellow X and green Y; the Virtual Boy's SELECT and START sit under the left pad; the WonderSwan's Y buttons form a small second pad above the X pad; and the Xbox pad's cross and right stick sit low and inboard, all as on the real controllers.

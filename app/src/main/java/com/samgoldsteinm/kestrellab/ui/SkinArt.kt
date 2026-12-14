@@ -562,26 +562,15 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
 
     /** The Kestrel name, pressed into the housing. */
     fun stamp(c: Canvas) {
-        val size = if (l.wide) 17f else 21f
-        val y = l.stamp.y
-        val paint = fill(0).apply { typeface = Letters.heavy; textSize = size; letterSpacing = 0.16f }
+        val full = if (l.wide) 17f else 21f
+        val paint = fill(0).apply { typeface = Letters.heavy; textSize = full; letterSpacing = 0.16f }
+        val spot = l.stampSpot(paint.measureText("KESTREL") / 2, full)
+        val size = full * spot.scale
+        paint.textSize = size
         val half = paint.measureText("KESTREL") / 2
-        // Clear of every control: without the rules if they would touch one, and moved sideways if the name still would.
-        fun hits(x: Float, reach: Float) = l.controls.firstOrNull {
-            val f = it.frame.inflate(4f)
-            f.left < x + reach && f.right > x - reach && f.top < y + size * 0.55f && f.bottom > y - size * 0.55f
-        }
-        var x = l.stamp.x
-        var rules = hits(x, half + 22) == null
-        if (!rules) hits(x, half)?.let { f ->
-            val f4 = f.frame.inflate(4f)
-            x = if (f4.center.x > x) f4.left - half - 1 else f4.right + half + 1
-            x = x.coerceIn(half + 6, l.size.width - half - 6)
-            rules = hits(x, half + 22) == null
-        }
-        // Never off the housing's edge.
-        val reach = half + if (rules) 22 else 0
-        x = x.coerceIn(reach + 6, max(reach + 6, l.size.width - reach - 6))
+        val x = spot.x
+        val y = spot.y
+        val rules = spot.rules
         // Moulded: a dark edge above, a light one below, the colour between.
         text(c, "KESTREL", x, y - 0.7f, size, faded(BLACK, 0.18f), spacing = 0.16f)
         text(c, "KESTREL", x, y + 0.7f, size, faded(WHITE, 0.2f + lum * 0.15f), spacing = 0.16f)
@@ -883,8 +872,8 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         // Some keys have their names printed on the housing beside them rather than on the cap.
         val printed = keys && (l.kind == SkinKind.Ds || l.kind == SkinKind.Gba || l.kind == SkinKind.Nes || l.kind == SkinKind.Ps ||
             l.kind == SkinKind.Vita || (st.slanted && f.width != f.height) ||
-            // The GameCube's small round START: too small for its name, which goes under it.
-            (l.kind == SkinKind.GameCube && f.width == f.height))
+            // The GameCube's and the N64's small round START: too small for its name, which goes under it.
+            (l.kind == SkinKind.GameCube && f.width == f.height) || (l.kind == SkinKind.N64 && keys && f.width == f.height))
         if (print && printed) {
             val name = control.label.uppercase()
             when (l.kind) {
@@ -923,7 +912,9 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
             val ink = if (luminance(body) < 0.45f) faded(WHITE, 0.8f) else 0xFF2D8FD6.toInt()
             swapArrows(cv = c, cx = cap.rect.centerX(), cy = cap.rect.centerY(), side = cap.rect.width() * 0.5f, ink = ink)
         } else if (!printed) {
-            val size = if (cap.round) min(cap.rect.height() * 0.32f, 10f) else min(cap.rect.height() * 0.46f, 11f)
+            // Short names on round keys (minus, plus, 1, 2, Y1) are set larger, to read at a glance.
+            val size = if (cap.round) (if (control.label.length <= 2) min(cap.rect.height() * 0.42f, 15f) else min(cap.rect.height() * 0.32f, 10f))
+                else min(cap.rect.height() * 0.46f, 11f)
             text(c, control.label.uppercase(), cap.rect.centerX(), cap.rect.centerY(), size, faded(st.keyText, 0.92f), spacing = 0.06f)
         }
         c.restore()

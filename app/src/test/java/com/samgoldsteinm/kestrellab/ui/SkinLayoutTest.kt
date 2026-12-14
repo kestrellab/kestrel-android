@@ -80,6 +80,20 @@ class SkinLayoutTest {
                     for (s in all) if (s.gap(lensShape) < 2f && !(l.fullWidthBezel && s.name.startsWith("Key") && s.name.length <= 5))
                         problems += "$where: ${s.name} runs into the screen (${s.box} and ${lens})"
                 }
+                // KESTREL: on the housing, clear of its rim, the screen and every control. Its width is measured as the
+                // heavy letters set it, about three letter heights either side of its centre.
+                val spot = l.stampSpot((if (l.wide) 17f else 21f) * 3f, if (l.wide) 17f else 21f)
+                val letters = (if (l.wide) 17f else 21f) * spot.scale
+                val sx = spot.x
+                val sy = spot.y
+                val rules = spot.rules
+                val reach = letters * 3f + if (rules) 22f else 0f
+                val name = Rect(sx - reach, sy - letters * 0.55f, sx + reach, sy + letters * 0.55f)
+                if (name.left < 16 || name.right > l.size.width - 16 || name.top < 8 || name.bottom > l.size.height - 8)
+                    problems += "$where: KESTREL goes onto the housing's rim ($name in ${l.size})"
+                window?.let { if (it.inflate(12f).overlaps(name)) problems += "$where: KESTREL runs into the screen ($name and $it)" }
+                for (c in l.controls) if (c.frame.inflate(6f).overlaps(name))
+                    problems += "$where: KESTREL touches ${c.part} ${c.label} ($name and ${c.frame})"
                 for (s in all) {
                     // The 3DS's side tabs are flush with the housing's edges.
                     if (l.fullWidthBezel && s.name.startsWith("Key") && s.name.length <= 5) continue

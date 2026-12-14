@@ -292,6 +292,48 @@ internal fun skinSpec(system: GameSystem, wii: WiiController? = null): SkinSpec?
 
 // ---- Colours --------------------------------------------------------------------------------------------------------
 
+/** How far the KESTREL stamp keeps from every control, and from the housing's edge with its rounded rim. */
+internal const val STAMP_CLEAR = 10f
+internal const val STAMP_EDGE = 22f
+
+/** Where the KESTREL stamp goes: its centre, whether the rules either side fit, and its scale. */
+internal class StampSpot(val x: Float, val y: Float, val rules: Boolean, val scale: Float)
+
+/**
+ * The KESTREL stamp's place, `half` its name's half width and `size` its letters' height: the nearest spot to the layout's
+ * own that is clear of every control and the screen and inside the housing's rim, with the rules if they fit, higher or
+ * lower if nothing on its own line is free; smaller, down to 70%, only on a housing with no room for it whole.
+ */
+internal fun SkinLayout.stampSpot(half: Float, size: Float): StampSpot {
+    for (scale in listOf(1f, 0.85f, 0.7f)) stampFits(half * scale, size * scale)?.let { (x, y, rules) -> return StampSpot(x, y, rules, scale) }
+    return StampSpot(stamp.x.coerceIn(half + STAMP_EDGE, max(half + STAMP_EDGE, this.size.width - half - STAMP_EDGE)), stamp.y, false, 0.7f)
+}
+
+/** The nearest clear spot for a stamp this size, or null. */
+private fun SkinLayout.stampFits(half: Float, size: Float): Triple<Float, Float, Boolean>? {
+    val lens = window?.inflate(12f + STAMP_CLEAR)
+    fun clear(x: Float, y: Float, reach: Float): Boolean {
+        if (x - reach < STAMP_EDGE || x + reach > this.size.width - STAMP_EDGE) return false
+        if (y - size * 0.55f < 10 || y + size * 0.55f > this.size.height - 12) return false
+        val name = Rect(x - reach, y - size * 0.55f, x + reach, y + size * 0.55f)
+        if (lens != null && lens.overlaps(name)) return false
+        return controls.none { it.frame.inflate(STAMP_CLEAR).overlaps(name) }
+    }
+    // Near its own line first; on a crowded housing, wherever there is room, nearest first.
+    val rows = (1..(this.size.height / 6).toInt()).flatMap { listOf(it * 6f, -it * 6f) }
+    for (dy in listOf(0f) + rows) for (rules in listOf(true, false)) {
+        val y = stamp.y + dy
+        val reach = half + if (rules) 22 else 0
+        var step = 0f
+        while (step < this.size.width) {
+            if (clear(stamp.x + step, y, reach)) return Triple(stamp.x + step, y, rules)
+            if (step > 0 && clear(stamp.x - step, y, reach)) return Triple(stamp.x - step, y, rules)
+            step += 4
+        }
+    }
+    return null
+}
+
 /** The colours of one skin. Colours are 0xAARRGGBB. */
 data class SkinStyle(
     val shell: IntArray,
@@ -583,10 +625,11 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
     val wonder = system == GameSystem.WonderSwan
     val virtualBoy = system == GameSystem.VirtualBoy
     /** The WonderSwan's Y buttons: a second, smaller four-button pad above its X pad, Y1 at the top going round clockwise. */
-    fun yPad(cx: Float, cy: Float) {
-        val spots = mapOf("Y1" to (0f to -34f), "Y2" to (34f to 0f), "Y3" to (0f to 34f), "Y4" to (-34f to 0f))
+    fun yPad(cx: Float, cy: Float, d: Float) {
+        val spread = d + 5
+        val spots = mapOf("Y1" to (0f to -spread), "Y2" to (spread to 0f), "Y3" to (0f to spread), "Y4" to (-spread to 0f))
         for (k in spec.leftShoulders + spec.rightShoulders) spots[k.label]?.let { (dx, dy) ->
-            key(k, if (k in spec.leftShoulders) SkinGroup.LeftShoulders else SkinGroup.RightShoulders, cx + dx, cy + dy, 28f, 28f)
+            key(k, if (k in spec.leftShoulders) SkinGroup.LeftShoulders else SkinGroup.RightShoulders, cx + dx, cy + dy, d, d)
         }
     }
     val stamp: Offset
@@ -682,14 +725,15 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             if (spec.rightStick) stick(1, if (wide) 747f else 309f, mid(if (wide) 236f else 261f), 76f, raw = true)
             for (k in spec.keys) {
                 when {
-                    k.label == "−" -> if (wide) key(k, SkinGroup.Keys, 156f, 322f, 44f, 44f) else key(k, SkinGroup.Keys, 134f, 40f, 44f, 44f)
-                    k.label == "+" -> if (wide) key(k, SkinGroup.Keys, 684f, 322f, 44f, 44f) else key(k, SkinGroup.Keys, 256f, 40f, 44f, 44f)
-                    k.label == "1" -> if (wide) key(k, SkinGroup.Keys, 738f, 318f, 40f, 40f) else key(k, SkinGroup.Keys, 177f, 287f, 38f, 38f)
-                    else -> if (wide) key(k, SkinGroup.Keys, 794f, 318f, 40f, 40f) else key(k, SkinGroup.Keys, 229f, 287f, 38f, 38f)
+                    k.label == "−" -> if (wide) key(k, SkinGroup.Keys, 160f, 322f, 48f, 48f) else key(k, SkinGroup.Keys, 132f, 40f, 46f, 46f)
+                    k.label == "+" -> if (wide) key(k, SkinGroup.Keys, 682f, 322f, 48f, 48f) else key(k, SkinGroup.Keys, 258f, 40f, 46f, 46f)
+                    k.label == "1" -> if (wide) key(k, SkinGroup.Keys, 738f, 318f, 44f, 44f) else key(k, SkinGroup.Keys, 175f, 287f, 42f, 42f)
+                    else -> if (wide) key(k, SkinGroup.Keys, 794f, 318f, 44f, 44f) else key(k, SkinGroup.Keys, 231f, 287f, 42f, 42f)
                 }
             }
             menu(if (wide) 156f else 195f, 40f, 44f, 44f)
-            stamp = point(if (wide) 88f else 195f, if (wide) 336f else 92f)
+            // Sideways in the corner under the stick, beside minus.
+            stamp = point(if (wide) 75f else 195f, if (wide) 326f else 92f)
         }
         kind == SkinKind.WiiU -> {
             // After the GamePad: ZL and L joined in the top left corner, R and ZR in the top right, the sticks above the
@@ -789,7 +833,8 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             for (k in spec.rightShoulders) key(k, SkinGroup.RightShoulders, if (wide) 764f else 322f, if (wide) 53f else 45f, 66f, 28f)
             stick(0, if (wide) 88f else 92f, if (wide) 150f else 124f, if (wide) 100f else 108f)
             dpad(if (wide) 88f else 92f, if (wide) 262f else 252f, if (wide) 82f else 92f)
-            for (k in spec.keys) key(k, SkinGroup.Keys, if (wide) 700f else 195f, if (wide) 200f else 214f, 34f, 34f)
+            // START small and round, its name printed under it.
+            for (k in spec.keys) key(k, SkinGroup.Keys, if (wide) 700f else 195f, if (wide) 198f else 210f, 30f, 30f)
             menu(if (wide) 88f else 195f, if (wide) 322f else 45f, if (wide) 66f else 58f, 27f)
             stamp = point(if (wide) 420f else 195f, if (wide) 338f else 92f)
         }
@@ -881,13 +926,13 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
         wide -> {
             // MENU and the system keys live on the flanks, so nothing sits on the display's bezel.
             stamp = point(420f, 338f)
-            if (wonder) yPad(88f, 92f) else {
+            if (wonder) yPad(84f, 86f, 40f) else {
                 shoulders(spec.leftShoulders, false, 53f)
                 shoulders(spec.rightShoulders, true, 53f)
             }
             val hasStick = spec.leftStick
             val psp = kind == SkinKind.Psp
-            if (wonder) dpad(88f, 206f, 100f) else dpad(88f, if (hasStick) 143f else 164f, if (hasStick) 91f else 111f)
+            if (wonder) dpad(88f, 214f, 96f) else dpad(88f, if (hasStick) 143f else 164f, if (hasStick) 91f else 111f)
             if (hasStick) stick(0, 88f, if (psp) 240f else 243f, if (psp) 92f else 76f)
             if (spec.rightStick) stick(1, 750f, 248f, 76f)
             faces(751f, if (spec.rightStick) 143f else 166f, 0.84f)
@@ -906,7 +951,7 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                 for (k in spec.leftShoulders) key(k, SkinGroup.LeftShoulders, touch.left / 2, tabY, touch.left, 52f, raw = true)
                 for (k in spec.rightShoulders) key(k, SkinGroup.RightShoulders, (touch.right + size.width) / 2, tabY, size.width - touch.right, 52f, raw = true)
             } else if (wonder) {
-                yPad(87f, 80f)
+                yPad(87f, 78f, 34f)
             } else {
                 shoulders(spec.leftShoulders, false, if (snes) 40f else if (homePad) 45f else 46f, if (snes) 78f else null, if (snes) 118f else 66f)
                 shoulders(spec.rightShoulders, true, if (snes) 40f else if (homePad) 45f else 46f, if (snes) 312f else null, if (snes) 118f else 66f)
@@ -986,7 +1031,7 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                     menu(66f, 284f, 61f, 27f)
                 }
                 else -> {
-                    if (wonder) dpad(87f, 190f, 92f) else dpad(87f, 151f, 112f)
+                    if (wonder) dpad(87f, 192f, 90f) else dpad(87f, 151f, 112f)
                     faces(294f, 148f, 0.91f)
                     if (virtualBoy) {
                         // SELECT and START on the left grip under the left pad, as on the real controller.
