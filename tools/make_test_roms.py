@@ -1279,11 +1279,89 @@ def stir_saturn_bios() -> bytes:
     return bytes(rom)
 
 
+
+def stir_gamecube() -> bytes:
+    """GameCube, for the online test: a program (.dol) that polls both controllers through the serial interface again and
+    again and stirs them into 256 words at $80300000 with a multiplication, a 16.16 fractional multiplication and single-
+    precision fractions put together with a fused multiply-add (fmadds); gives those words to the audio DMA; shows a blue
+    picture. Not tied to the frame."""
+    import struct
+    base, picture = 0x80003100, 0x00200000
+    code, labels, fixups = [], {}, []
+
+    def w(word): code.append(word)
+    def li32(r, value): w(0x3C000000 | r << 21 | (value >> 16) & 0xFFFF); w(0x60000000 | r << 21 | r << 16 | value & 0xFFFF)  # lis; ori
+    def stw(s, d, a): w(36 << 26 | s << 21 | a << 16 | d & 0xFFFF)
+    def lwz(d, off, a): w(32 << 26 | d << 21 | a << 16 | off & 0xFFFF)
+    def sth(s, d, a): w(44 << 26 | s << 21 | a << 16 | d & 0xFFFF)
+    def lfs(f, d, a): w(48 << 26 | f << 21 | a << 16 | d & 0xFFFF)
+    def stfd(f, d, a): w(54 << 26 | f << 21 | a << 16 | d & 0xFFFF)
+    def addi(d, a, imm): w(14 << 26 | d << 21 | a << 16 | imm & 0xFFFF)
+    def x31(d, a, b, xo): w(31 << 26 | d << 21 | a << 16 | b << 11 | xo << 1)
+    def add(d, a, b): x31(d, a, b, 266)
+    def mullw(d, a, b): x31(d, a, b, 235)
+    def mulhwu(d, a, b): x31(d, a, b, 11)
+    def xor(a, s, b): x31(s, a, b, 316)
+    def orr(a, s, b): x31(s, a, b, 444)
+    def rlwinm(a, s, sh, mb, me): w(21 << 26 | s << 21 | a << 16 | sh << 11 | mb << 6 | me << 1)
+    def a59(d, a, b, c, xo): w(59 << 26 | d << 21 | a << 16 | b << 11 | c << 6 | xo << 1)
+    def label(name): labels[name] = len(code)
+    def b(name): fixups.append((len(code), name)); w(18 << 26)
+
+    li32(3, 0xCC002000)                          # the picture, as in gamecube()
+    for at, value in ((0x04, 0x476901AD), (0x08, 0x02EA5140), (0x0C, 0x00030018), (0x10, 0x00020019), (0x14, 0x410C410C), (0x18, 0x40ED40ED),
+                      (0x1C, picture), (0x24, picture + 1280), (0x48, 0x28500100), (0x00, 0x0F060001)):
+        li32(4, value); stw(4, at, 3)
+    li32(5, 0x80000000 + picture - 4); li32(6, 640 * 480 * 2 // 4); li32(4, 0x1DFF1D6B)
+    w(0x7CC903A6); w(0x94850004); w(0x4200FFFC)  # mtctr r6; stwu r4,4(r5); bdnz
+    li32(30, 0x80300000)                         # our 256 words, then both pads, then room for fractions
+    li32(4, 256); w(0x7C8903A6); li32(4, 0); addi(5, 30, -4)
+    w(0x94850004); w(0x4200FFFC)                 # cleared
+    li32(31, 0xCC006400)                         # the serial interface: both pads polled, then their answers read
+    li32(4, 0x00400300); stw(4, 0x00, 31); stw(4, 0x0C, 31)
+    li32(4, 0x001001C0); stw(4, 0x30, 31)        # poll channels 0 and 1
+    li32(4, 0x80000000); stw(4, 0x38, 31)        # copy the commands out
+    li32(29, 0xCC005000)                         # the audio DMA reads our words
+    li32(4, 0x0030); sth(4, 0x30, 29); li32(4, 0x0000); sth(4, 0x32, 29); li32(4, 0x8020); sth(4, 0x36, 29)
+    li32(4, 0x3F000000); stw(4, 0x810, 30); lfs(4, 0x810, 30)   # f4 = 0.5
+    li32(4, 0x43800000); stw(4, 0x810, 30); lfs(6, 0x810, 30)   # f6 = 256
+    li32(4, 0); stw(4, 0x810, 30); lfs(3, 0x810, 30)            # f3 = 0
+    li32(20, 0x12345678); li32(21, 0x00010000); li32(22, 0); li32(23, 0x41C64E6D); li32(24, 0x00018000); li32(25, 0x3F800000)
+    label("loop")
+    lwz(10, 0x04, 31); lwz(11, 0x10, 31)         # first and second: buttons and stick
+    stw(10, 0x400, 30); stw(11, 0x404, 30)
+    mullw(20, 20, 23); add(20, 20, 10)           # x = x * $41C64E6D + first
+    rlwinm(12, 20, 0, 16, 31); add(21, 21, 12)   # y += the low half of x, as a fraction
+    rlwinm(12, 11, 24, 8, 31); add(21, 21, 12)   # y += second / 256
+    mullw(13, 21, 24); mulhwu(14, 21, 24)        # y * 1.5 in 16.16
+    rlwinm(13, 13, 16, 16, 31); rlwinm(14, 14, 16, 0, 15); orr(15, 13, 14)
+    rlwinm(12, 20, 0, 9, 31); orr(12, 12, 25); stw(12, 0x810, 30); lfs(1, 0x810, 30)   # f1 in [1, 2) from x
+    rlwinm(12, 10, 0, 9, 31); orr(12, 12, 25); stw(12, 0x810, 30); lfs(2, 0x810, 30)   # f2 in [1, 2) from the first
+    a59(3, 3, 0, 4, 25)                          # fmuls f3 = f3 * 0.5
+    a59(3, 1, 3, 2, 29)                          # fmadds f3 = f1 * f2 + f3, rounded once
+    a59(5, 3, 0, 6, 25)                          # fmuls f5 = f3 * 256
+    w(63 << 26 | 7 << 21 | 5 << 11 | 15 << 1)    # fctiwz f7, f5
+    stfd(7, 0x818, 30); lwz(16, 0x81C, 30)       # its whole number
+    rlwinm(12, 22, 2, 22, 29); add(12, 12, 30)   # the word: (count & 255) * 4
+    lwz(17, 0, 12); add(18, 20, 15); add(18, 18, 16); xor(17, 17, 18); stw(17, 0, 12)   # word ^= x + y * 1.5 + f * 256
+    addi(22, 22, 1)
+    b("loop")
+    for at, name in fixups:
+        code[at] |= ((labels[name] - at) * 4) & 0x3FFFFFC
+    body = struct.pack(f">{len(code)}I", *code).ljust(0x800, b"\0")
+    head = bytearray(0x100)
+    struct.pack_into(">I", head, 0x00, 0x100)
+    struct.pack_into(">I", head, 0x48, base)
+    struct.pack_into(">I", head, 0x90, len(body))
+    struct.pack_into(">I", head, 0xE0, base)
+    return bytes(head) + body
+
+
 NETPLAY = {"atari2600/stir.a26": stir_a26, "colecoVision/stir.col": stir_coleco, "colecoVision/colecovision.rom": coleco_bios,
            "atari5200/stir.a52": stir_a52, "intellivision/stir.int": stir_intv, "intellivision/exec.bin": intv_exec,
            "intellivision/grom.bin": lambda: bytes(2048), "neoGeo/stir.neo": stir_neo, "neoGeo/aes.zip": neo_bios_zip,
            "segaCD/stir.iso": stir_mcd,
-           "msx/stir.rom": stir_msx, "ps1/stir.exe": stir_ps1, "n64/stir.z64": stir_n64,
+           "msx/stir.rom": stir_msx, "ps1/stir.exe": stir_ps1, "n64/stir.z64": stir_n64, "gamecube/stir.dol": stir_gamecube,
            "saturn/stir.cue": lambda: cue("stir.bin", "MODE1/2048"), "saturn/stir.bin": saturn_disc, "saturn/mpr-17933.bin": stir_saturn_bios,
            # The same program as a disc of several files, for the disc key (docs/online-cores.md): a sheet, the data track
            # and a second of an audio track.

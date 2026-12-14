@@ -112,7 +112,7 @@ object OnlinePlay {
         }
         override fun memoryPiece(index: Int, count: Int) = Native.memoryPiece(index, count)
         override fun runQuietly() = Native.runQuietly()
-        override fun savePackage(): Map<String, ByteArray> = Native.saveRam()?.takeIf { it.isNotEmpty() }?.let { mapOf("battery" to it) } ?: emptyMap()
+        override fun savePackage(): Map<String, ByteArray> = Session.matchPackage()
         override fun restart(files: Map<String, ByteArray>, clock: Long, done: () -> Unit) = Session.restartForMatch(files, clock, done)
         override fun pad(): NetPad = Pads.first.let { NetPad(it[0], it[1].toShort(), it[2].toShort(), it[3].toShort(), it[4].toShort()) }
     }
@@ -133,6 +133,14 @@ object OnlinePlay {
             "mupen64plus-rdp-plugin" to "gliden64", "mupen64plus-ThreadedRenderer" to "False",
             "mupen64plus-EnableCopyColorToRDRAM" to "Off", "mupen64plus-EnableCopyDepthToRDRAM" to "Off",
             "mupen64plus-EnableCopyAuxToRDRAM" to "False")
+        // GameCube (docs/online-cores.md, section 6, and the iPhone's Netplay): the cached interpreter on one thread, the
+        // sound chip's program read rather than run, nothing the graphics chip draws read back by the game, and nothing that
+        // lets one device run ahead of another.
+        GameSystem.GameCube -> mapOf("dolphin_cpu_core" to "5", "dolphin_main_cpu_thread" to "disabled", "dolphin_dsp_hle" to "enabled",
+            "dolphin_dsp_jit" to "disabled", "dolphin_fast_disc_speed" to "disabled", "dolphin_vi_skip" to "disabled",
+            "dolphin_cheats_enabled" to "disabled", "dolphin_gc_sp1" to "255", "dolphin_skip_gc_bios" to "enabled",
+            "dolphin_emulation_speed" to "1.0", "dolphin_efb_access_enable" to "disabled", "dolphin_bbox_enabled" to "disabled",
+            "dolphin_per_queries_enable" to "disabled", "dolphin_efb_to_texture" to "enabled", "dolphin_xfb_to_texture_enable" to "enabled")
         else -> emptyMap()
     }
 

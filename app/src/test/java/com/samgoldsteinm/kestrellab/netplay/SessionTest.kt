@@ -192,7 +192,7 @@ class SessionTest {
     /** A large console (docs/online-cores.md, section 4): no state is sent; everyone starts from cold with the host's saves. */
     @Test fun aLargeConsolesMatch() {
         val lobby = lobby()
-        val cube = GameDescription("Test", "gameCube", "ab", "crc:00000001:4", 4, "dolphin_libretro")
+        val cube = GameDescription("Test", "gamecube", "ab", "crc:00000001:4", 4, "dolphin_libretro")
         val host = host(lobby, game = cube)
         val hostGame = device(host, 1)
         val friend = join(lobby, "Friend")

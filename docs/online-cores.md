@@ -120,7 +120,7 @@ is ever sent:
 
 **20 start, exactly** (Android, 2026-12-14, `NetplaySession`; for the others to match):
 
-- Which consoles: `gameCube` for now (its states are too large to send). Saturn and Nintendo 64 are played the small way between
+- Which consoles: `gamecube` (the wire's name, as the iPhone's) for now (its states are too large to send). Saturn and Nintendo 64 are played the small way between
   devices on the same build, checked by memory.
 - 20 is reliable: type byte 20, generation, unpacked length, chunk count (int32 each), clock (int64, seconds since 1970), 21
   bytes in all, little-endian. The chunks follow as 13, exactly as a state's after 12. An empty package has length 0 and

@@ -182,7 +182,7 @@ object SelfTest {
         val tracks = listOf("stir2 (Track 1).bin", "stir2 (Track 2).bin").map { asset("segaCD/$it") }.map { data -> data.size.toLong() to { data.inputStream() as java.io.InputStream } }
         check("a disc of several files has the key the other apps give it", GameDescription.discKey(tracks) ==
             "disc:8f96862db5c189bde32396668534a854f544ae8c4c51a6f15578243ca6c2c8f8:209168", GameDescription.discKey(tracks))
-        val consoles = listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo, GameSystem.Msx, GameSystem.Ps1, GameSystem.Saturn, GameSystem.N64)
+        val consoles = listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo, GameSystem.Msx, GameSystem.Ps1, GameSystem.Saturn, GameSystem.N64, GameSystem.GameCube)
             .map { Console(it.id, it.core, it.label) } + Console("segaCD", GameSystem.Genesis.core, "Sega CD")
         for (console in consoles) {
             // The console's folder: its program, stir.*, and our stand-ins for the files a player would give it.
@@ -194,6 +194,9 @@ object SelfTest {
             val name = "${console.id}/" + (files.firstOrNull { it == "stir.cue" } ?: files.firstOrNull { it.startsWith("stir.") } ?: continue)
             val program = asset(name)
             val file = File(root, name.substringAfter('/'))
+            // A room's clock, as a match sets it, so two starts agree.
+            if (console.id == GameSystem.GameCube.id) android.system.Os.setenv("KESTREL_NETPLAY_RTC", "1000000000", true)
+            else android.system.Os.unsetenv("KESTREL_NETPLAY_RTC")
             val problem = withContext(Dispatchers.IO) {
                 // blueMSX reads its machines and C-BIOS from the files that come with the app.
                 val from = if (console.id == GameSystem.Msx.id) File(com.samgoldsteinm.kestrellab.emulation.EngineFiles.folder(GameSystem.Msx)!!, "bluemsx") else system
@@ -207,7 +210,7 @@ object SelfTest {
                         // The console's clock from no device's time.
                         GameSystem.Saturn.id -> arrayOf("beetle_saturn_autortc", "disabled")
                         // The interpreter and the options every app plays Nintendo 64 with between devices.
-                        GameSystem.N64.id -> com.samgoldsteinm.kestrellab.emulation.OnlinePlay.roomOptions(GameSystem.N64).flatMap { listOf(it.key, it.value) }.toTypedArray()
+                        GameSystem.N64.id, GameSystem.GameCube.id -> com.samgoldsteinm.kestrellab.emulation.OnlinePlay.roomOptions(GameSystem.of(console.id)!!).flatMap { listOf(it.key, it.value) }.toTypedArray()
                         else -> emptyArray()
                     }, false)
             }

@@ -46,6 +46,22 @@ object Session {
     private var ownSave: File? = null
     /** A large console's match: its save file, kept apart from the player's own. */
     private var matchSave: File? = null
+    /** The player's own save folder of the game being played; null for a guest's. */
+    private var ownFolder: File? = null
+
+    /** The GameCube's memory card folders (slot A) in a game's save folder: Dolphin's User/GC/<region>/Card A. */
+    private fun cardFolders(own: File) = File(own, "User/GC").listFiles()?.map { File(it, "Card A") }?.filter { it.isDirectory }.orEmpty()
+
+    /** The host's saves a large console's match starts from (docs/online-cores.md, section 4). */
+    fun matchPackage(): Map<String, ByteArray> {
+        val files = LinkedHashMap<String, ByteArray>()
+        Native.saveRam()?.takeIf { it.isNotEmpty() }?.let { files["battery"] = it }
+        // The GameCube: slot A's .gci files. A game's save folder is its own, so they are all this game's.
+        if (App.playing?.system == GameSystem.GameCube) ownFolder?.let(::cardFolders)?.forEach { card ->
+            card.listFiles { file -> file.isFile && file.name.endsWith(".gci", ignoreCase = true) }?.forEach { files.putIfAbsent(it.name, it.readBytes()) }
+        }
+        return files
+    }
 
     /**
      * A large console's match (docs/online-cores.md, section 4): the game starts again from cold, with only the host's saves
@@ -68,6 +84,11 @@ object Session {
                     val battery = File(folder, "battery.sav")
                     files["battery"]?.let(battery::writeBytes)
                     withContext(Dispatchers.Main) { matchSave = battery }
+                    // Dolphin's determinism patch (dolphin-0010) reads the room's clock and slot A's folder from these.
+                    if (game.system == GameSystem.GameCube) {
+                        Os.setenv("KESTREL_NETPLAY_RTC", clock.coerceAtLeast(1).toString(), true)
+                        Os.setenv("KESTREL_NETPLAY_GCI_A", saves.path, true)
+                    }
                     again(saves.path, battery.path, matchOptions(game.system, clock))
                 }
                 if (wrong != null) {
@@ -210,6 +231,9 @@ object Session {
                     if (game.system == GameSystem.Ps2) Os.setenv("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path, true)
                     // This emulator opens the disc's own file, not the .cue that names it.
                     val file = if (game.system == GameSystem.Ps2 && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
+                    // Only a large console's match sets these (restartForMatch).
+                    Os.unsetenv("KESTREL_NETPLAY_RTC")
+                    Os.unsetenv("KESTREL_NETPLAY_GCI_A")
                     Achievements.prepare(game.system, online != null)
                     // The same start, with another save folder and save file and more options: a large console's match.
                     val begin = { folder: String, battery: String, more: Array<String> ->
@@ -219,7 +243,7 @@ object Session {
                             if (game.system == GameSystem.Msx) File(system, "bluemsx").path else system.path,
                             folder, battery, content.path, options + more, online != null)
                     }
-                    withContext(Dispatchers.Main) { startAgain = begin; ownSave = if (guest) null else File(saves, "${game.id}.sav") }
+                    withContext(Dispatchers.Main) { startAgain = begin; ownSave = if (guest) null else File(saves, "${game.id}.sav"); ownFolder = if (guest) null else own }
                     begin(own.path, if (guest) "" else "${saves.path}/${game.id}.sav", emptyArray())?.let { return@withContext it }
                     val state = from ?: if (fresh || guest || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
                     if (state != null) note = open(state)
@@ -437,12 +461,19 @@ object Session {
             lock.withLock {
                 val match = matchSave
                 val own = ownSave
+                val folder = ownFolder
                 matchSave = null
                 withContext(Dispatchers.IO) {
                     if (keep && match == null) SaveStates.write(game.id, automatic = true)
                     Native.stop()
                     // A host's match ran on its own emulator, so what the match saved is its save now. A guest keeps nothing.
                     if (match != null && own != null && match.isFile) match.copyTo(own, overwrite = true)
+                    // The GameCube's: what the match wrote to slot A goes back to the host's card.
+                    if (match != null && folder != null && game.system == GameSystem.GameCube) {
+                        val card = cardFolders(folder).firstOrNull()
+                        File(match.parentFile, "saves").listFiles { file -> file.isFile && file.name.endsWith(".gci", ignoreCase = true) }
+                            ?.forEach { if (card != null) it.copyTo(File(card, it.name), overwrite = true) }
+                    }
                     File(KestrelApp.context.filesDir, "Match").deleteRecursively()
                 }
                 savesChanged++

@@ -1081,7 +1081,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
          * Consoles whose rooms start every device from cold with the host's saves rather than sending a state (docs/online-cores.md,
          * section 4, "large"): GameCube, whose states are too large to send.
          */
-        private val LARGE_SYSTEMS = setOf("gameCube")
+        private val LARGE_SYSTEMS = setOf("gamecube")
         fun isLarge(game: GameDescription) = game.system in LARGE_SYSTEMS
 
         private fun now() = System.nanoTime()
