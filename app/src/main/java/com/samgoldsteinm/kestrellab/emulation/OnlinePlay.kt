@@ -44,7 +44,11 @@ object OnlinePlay {
      * device that names its build and has this one, because an older app may have another revision or patches.
      */
     private val newer = setOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Intellivision, GameSystem.Atari5200,
-        GameSystem.NeoGeo, GameSystem.SegaCd, GameSystem.Msx, GameSystem.Ps1, GameSystem.Saturn, GameSystem.N64)
+        GameSystem.NeoGeo, GameSystem.SegaCd, GameSystem.Msx, GameSystem.Ps1, GameSystem.Saturn, GameSystem.N64,
+        // Each device starts the match from the host's saves (message 20), as its states are too large to send.
+        GameSystem.GameCube,
+        // The Neo Geo's emulator, as the CDZ, with the player's own neocdz.zip.
+        GameSystem.NeoGeoCd)
 
     val systems = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.Genesis, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance,
         GameSystem.Sg1000, GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.PcEngine, GameSystem.NeoGeoPocket, GameSystem.WonderSwan,
@@ -157,6 +161,8 @@ object OnlinePlay {
         GameSystem.GameGear -> if (options["gearsystem_bios_gg"] == "Enabled") listOf(listOf("bios.gg")) else emptyList()
         // Which of the two the emulator reads depends on the disc's region, so each one the host has must be the same.
         GameSystem.Saturn -> listOf(listOf("sega_101.bin"), listOf("mpr-17933.bin"))
+        GameSystem.NeoGeoCd -> listOf(listOf("neocdz.zip"))
+        // dolphin_skip_gc_bios is forced on in a room: no system file is read.
         else -> emptyList()
     }
 
