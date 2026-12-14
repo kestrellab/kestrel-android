@@ -21,6 +21,8 @@ android {
         targetSdk = 36
         versionCode = (System.getenv("KESTREL_BUILD") ?: "1").toInt()
         versionName = "0.1.0"
+        // The CI run's number, which is also the release tag's ("v0.1.0-build114"): the update check compares it. Empty in a build made anywhere else.
+        buildConfigField("String", "BUILD_NUMBER", "\"${System.getenv("KESTREL_BUILD").orEmpty().filter { it.isDigit() }}\"")
         // SteamGridDB's login for wide art, from CI's secrets. Without it covers are enlarged instead.
         buildConfigField("String", "STEAMGRIDDB_KEY", "\"${System.getenv("STEAMGRIDDB_KEY").orEmpty().filter { it.isLetterOrDigit() }}\"")
         // ScreenScraper's login for this program, for finding manuals. In base64, because a password may hold any sign.

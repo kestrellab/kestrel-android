@@ -76,6 +76,8 @@ import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.Manuals
 import com.samgoldsteinm.kestrellab.sync.Drive
 import com.samgoldsteinm.kestrellab.sync.Share
+import com.samgoldsteinm.kestrellab.sync.Updates
+import androidx.compose.material3.LinearProgressIndicator
 import com.samgoldsteinm.kestrellab.library.SystemFile
 import com.samgoldsteinm.kestrellab.library.SystemFiles
 import com.samgoldsteinm.kestrellab.library.VitaSystem
@@ -246,6 +248,7 @@ fun SettingsScreen() {
                 LinkRow("Report a problem") { Reports.problem() }
                 LinkRow("Send feedback", "Ideas are welcome") { Reports.feedback() }
             }
+                UpdatesCard()
                 Card("About", "Kestrel Lab is free, with no ads. It comes with no games: play the ones you own.") {
                 LinkRow("Licences and credits") { App.open(Page.Licences) }
                 LinkRow("Source code", "GPL-3.0") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE))) } }
@@ -260,6 +263,31 @@ fun SettingsScreen() {
             { removing = null }) { Library.removeFolder(folder) }
     }
 }
+
+/** Updates from inside the app, as on Windows: the check is the player's to turn on, and each install is theirs to start. */
+@Composable
+private fun UpdatesCard() {
+    val context = LocalContext.current
+    Card("Updates", "The check asks this project's GitHub releases for the newest build and sends nothing else. The download is installed only " +
+        "if it is exactly the file GitHub lists. Android asks you to confirm, closes Kestrel Lab and puts the new version in place; your games, " +
+        "saves and settings stay.") {
+        SwitchRow("Check for updates when Kestrel Lab opens", "", Prefs.checkUpdates) { Prefs.checkUpdates = it; if (it) Updates.check(quiet = true) }
+        val release = Updates.available
+        val progress = Updates.progress
+        when {
+            release == null -> LinkRow("Check now", when { Updates.checking -> "Checking…"; Updates.mine == null -> "This copy has no build number"; else -> "This is build ${Updates.mine}" }) { Updates.check(quiet = false) }
+            progress != null -> {
+                LinkRow("Cancel the download", "Downloading build ${release.build}: ${(progress * release.size / MB).toLong()} of ${release.size / MB} MB") { Updates.cancel() }
+                LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(bottom = 8.dp), color = colours.v, trackColor = Color.White.copy(alpha = 0.15f))
+            }
+            Updates.installing -> Txt("Android is installing build ${release.build}…", 15f, weight = 600, modifier = Modifier.padding(vertical = 10.dp))
+            else -> LinkRow("Download and install", "${release.title}, ${release.size / MB} MB. This is build ${Updates.mine}.") { Updates.install(context) }
+        }
+        Updates.said?.let { Txt(it, 13f, weight = 600, colour = Wafer.copy(alpha = 0.75f), modifier = Modifier.padding(vertical = 8.dp)) }
+    }
+}
+
+private const val MB = 1024 * 1024
 
 /** The code that lets a phone in, as a picture for its camera and as a number. */
 @Composable

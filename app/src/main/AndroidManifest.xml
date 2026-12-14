@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- To say that a VPN is on, which can make sharing many times slower. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Updates from inside the app (Settings, About), which Android asks the player to allow once. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
@@ -32,6 +34,9 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Android's installer's answers for an update (sync/Updates.kt). -->
+        <receiver android:name=".sync.UpdateReceiver" android:exported="false" />
 
         <!-- The app icons (ui/AppIcons.kt): one door each, and one of them open. -->
         <!-- Old iPhone games: touchHLE's SDL window, in its own process, which ends with the game. -->

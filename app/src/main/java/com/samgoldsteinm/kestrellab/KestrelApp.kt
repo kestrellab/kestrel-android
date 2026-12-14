@@ -40,7 +40,7 @@ class KestrelApp : Application() {
         context = this
         com.samgoldsteinm.kestrellab.emulation.Reports.begin()
         // Made here, before any screen: Compose state first made inside a screen can't be read elsewhere until it's done.
-        listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share, Manuals, Manuals.Batch, Art.All, Music, PhonePads, com.samgoldsteinm.kestrellab.emulation.Achievements).hashCode()
+        listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share, Manuals, Manuals.Batch, Art.All, Music, PhonePads, com.samgoldsteinm.kestrellab.emulation.Achievements, com.samgoldsteinm.kestrellab.sync.Updates).hashCode()
     }
 
     companion object {
@@ -157,6 +157,8 @@ object Prefs {
     var touchPicture by choice("touchPicture.default", TouchPicture.Fit)
     var showClock by flag("play.clock", false)
     var showRate by flag("play.frameRate", false)
+    /** Ask GitHub for a newer build each time the app opens (Settings, About). Off until the player turns it on. */
+    var checkUpdates by flag("about.checkUpdates", false)
     var latency by choice("sound.latency", SoundLatency.Automatic)
     var runAhead by choice("runAhead.frames", RunAhead.Off)
     /** Null follows the device's own language. */

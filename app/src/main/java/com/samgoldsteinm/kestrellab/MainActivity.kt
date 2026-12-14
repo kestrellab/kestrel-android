@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
             SelfTest.begin(this@MainActivity)
             com.samgoldsteinm.kestrellab.emulation.Achievements.start()
         }
+        KestrelApp.scope.launch { com.samgoldsteinm.kestrellab.sync.Updates.start(applicationContext) }
         setContent { KestrelTheme { Root() } }
     }
 
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
         Drive.foreground()
         PhonePads.foreground(this)
         Music.foreground()
+        com.samgoldsteinm.kestrellab.sync.Updates.foreground(this)
     }
 
     override fun onStop() {
@@ -134,6 +136,7 @@ class MainActivity : ComponentActivity() {
         Share.background()
         PhonePads.background()
         Music.background()
+        com.samgoldsteinm.kestrellab.sync.Updates.background()
         Manuals.Batch.stop("Stopped when Kestrel Lab left the screen. Start again to carry on.")
     }
 

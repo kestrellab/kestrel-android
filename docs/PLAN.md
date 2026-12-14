@@ -90,6 +90,9 @@ states load, and the player's own system files where it needs any.
 - The edges belong to the system: back gesture, cutouts, rounded corners. The picture uses the whole screen.
 - Screens run at 60, 90, 120 or 144 Hz. The sound paces the game, and each frame is shown on the next refresh.
 - Phones differ more than iPhones. Picture resolution for the heavy consoles starts low and is the player's to raise.
+- Updates, as on Windows (Settings, About): an opt-in check of this project's GitHub releases, then the download checked
+  against GitHub's SHA-256 and handed to Android's installer. Android asks once to allow Kestrel Lab to install apps, and
+  asks the player to confirm each update (from the second one on, Android 12 and newer may not ask again).
 
 ## What can't be done
 
