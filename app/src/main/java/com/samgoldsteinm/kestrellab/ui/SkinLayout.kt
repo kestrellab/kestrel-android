@@ -525,8 +525,8 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
     fun point(x: Float, cy: Float) = Offset(x, y + cy * kv)
     fun faces(x: Float, cy: Float, factor: Float, size: Float = 1f) {
         val flat = kind == SkinKind.Nes
-        // The Game Boy's A sits higher than B on a shallow diagonal.
-        val rise = if (kind == SkinKind.Gb) 0.63f else 1f
+        // The Game Boy's A sits higher than B on a shallow diagonal (about 22 degrees), the Color's a little steeper (about 27).
+        val rise = when (kind) { SkinKind.Gb -> 0.63f; SkinKind.Gbc -> 0.8f; else -> 1f }
         val spots = spec.faces.map { Offset(it.x * factor, if (flat) 0f else it.y * factor * rise) }
         val sizes = spec.faces.map { it.size * factor * size }
         // Neighbours keep clear of each other, holes and all: first the buttons get a little smaller (to 88%), then the
@@ -902,10 +902,13 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                         dpad(77f, 243f, 80f)
                     } else {
                         dpad(76f, 133f, 100f)
-                        stick(0, 77f, 243f, 75f)
+                        // The DualShock's sticks sit low and inboard, under the inner edges of the cross and the buttons.
+                        if (kind == SkinKind.Ps) stick(0, 112f, 243f, 75f) else stick(0, 77f, 243f, 75f)
                     }
                     faces(311f, if (xbox) 128f else 133f, 0.78f)
-                    if (spec.rightStick) { if (xbox) stick(1, 313f, 254f, 70f) else stick(1, 313f, 243f, 75f) }
+                    if (spec.rightStick) {
+                        if (xbox) stick(1, 313f, 254f, 70f) else stick(1, if (kind == SkinKind.Ps) 278f else 313f, 243f, 75f)
+                    }
                     for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) (if (xbox) 162f else 164f) else (if (xbox) 220f else 222f), 146f,
                         if (xbox) 46f else 44f, if (xbox) 26f else 36f)
                     menu(195f, 202f, 56f, 25f)
