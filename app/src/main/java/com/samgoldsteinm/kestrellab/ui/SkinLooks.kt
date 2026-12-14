@@ -163,7 +163,10 @@ private fun inkOn(cap: Int) = if (luminance(cap) > 0.55f) mix(cap, c(0x000000), 
 /** The colours of `system`'s skin in the look `id`. Null for the glass buttons. */
 fun skinStyle(system: GameSystem, id: String, wii: WiiController? = null): SkinStyle? {
     if (id == LOOK_GLASS) return null
-    val own = originalStyle(system)
+    val console = originalStyle(system)
+    if (id == LOOK_CONSOLE) return console
+    // Only the console's own look has the Dreamcast's coloured buttons; every other look keeps its own.
+    val own = if (system == GameSystem.Dreamcast) console.copy(faceFill = emptyMap(), faceInk = emptyMap()) else console
     val faces = skinSpec(system, wii)?.faces.orEmpty()
     variants(system).firstOrNull { it.first.id == id }?.let { return it.second(own) }
     if (id.startsWith("solid-") || id.startsWith("clear-")) {

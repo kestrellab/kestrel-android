@@ -339,7 +339,11 @@ internal fun originalStyle(system: GameSystem): SkinStyle = when (system) {
     GameSystem.GameBoyColor -> make(0x8257E0, 0x5631AE, dpad = 0x26232F, face = 0x26232F, faceText = 0xD9CCFF, key = 0x26232F, keyText = 0xD9CCFF,
         label = 0xE4DAFF, slanted = true)
     GameSystem.N64 -> make(0xD4D4D8, 0xB2B2B8, dpad = 0x86878E, face = 0x1C5FD6, key = 0xC8232B, label = 0x55555C, stick = 0xE6E7EC)
-    GameSystem.Dreamcast, GameSystem.Ps1 -> make(0xC6C7CD, 0xA4A6AE, dpad = 0x2B2C31, face = 0x2B2C31, key = 0x2B2C31, label = 0x4A4C55)
+    GameSystem.Ps1 -> make(0xC6C7CD, 0xA4A6AE, dpad = 0x2B2C31, face = 0x2B2C31, key = 0x2B2C31, label = 0x4A4C55)
+    // The pad's own coloured buttons: A red, B blue, X yellow, Y green.
+    GameSystem.Dreamcast -> make(0xC6C7CD, 0xA4A6AE, dpad = 0x2B2C31, face = 0x2B2C31, key = 0x2B2C31, label = 0x4A4C55).copy(
+        faceFill = mapOf("A" to c(0xD0313B), "B" to c(0x2C64C8), "X" to c(0xE9BE2E), "Y" to c(0x23934A)),
+        faceInk = mapOf("A" to c(0xFFFFFF), "B" to c(0xFFFFFF), "X" to c(0x3A2E00), "Y" to c(0xFFFFFF)))
     GameSystem.MasterSystem -> make(0x29292D, 0x111113, dpad = 0x1C1C1F, face = 0x1C1C1F, faceText = 0xEDEDF0, key = 0x3A3A3F, label = 0xD8392F)
     GameSystem.Sg1000 -> make(0x4C4D53, 0x2E2F34, dpad = 0x1E1F22, face = 0xC8312B, key = 0x2A2B2F, label = 0xE7E7EA)
     GameSystem.GameGear -> make(0x2C2C31, 0x111114, dpad = 0x1E1E22, face = 0x25263A, faceText = 0xC9D3F2, key = 0x2F57B8, label = 0x8FA6E0)
@@ -576,6 +580,15 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
         }
     }
     val select = { k: SkinKey -> k.button == Pad.SELECT }
+    val wonder = system == GameSystem.WonderSwan
+    val virtualBoy = system == GameSystem.VirtualBoy
+    /** The WonderSwan's Y buttons: a second, smaller four-button pad above its X pad, Y1 at the top going round clockwise. */
+    fun yPad(cx: Float, cy: Float) {
+        val spots = mapOf("Y1" to (0f to -34f), "Y2" to (34f to 0f), "Y3" to (0f to 34f), "Y4" to (-34f to 0f))
+        for (k in spec.leftShoulders + spec.rightShoulders) spots[k.label]?.let { (dx, dy) ->
+            key(k, if (k in spec.leftShoulders) SkinGroup.LeftShoulders else SkinGroup.RightShoulders, cx + dx, cy + dy, 28f, 28f)
+        }
+    }
     val stamp: Offset
     when {
         kind == SkinKind.GameCube -> {
@@ -868,15 +881,18 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
         wide -> {
             // MENU and the system keys live on the flanks, so nothing sits on the display's bezel.
             stamp = point(420f, 338f)
-            shoulders(spec.leftShoulders, false, 53f)
-            shoulders(spec.rightShoulders, true, 53f)
+            if (wonder) yPad(88f, 92f) else {
+                shoulders(spec.leftShoulders, false, 53f)
+                shoulders(spec.rightShoulders, true, 53f)
+            }
             val hasStick = spec.leftStick
             val psp = kind == SkinKind.Psp
-            dpad(88f, if (hasStick) 143f else 164f, if (hasStick) 91f else 111f)
+            if (wonder) dpad(88f, 206f, 100f) else dpad(88f, if (hasStick) 143f else 164f, if (hasStick) 91f else 111f)
             if (hasStick) stick(0, 88f, if (psp) 240f else 243f, if (psp) 92f else 76f)
             if (spec.rightStick) stick(1, 750f, 248f, 76f)
             faces(751f, if (spec.rightStick) 143f else 166f, 0.84f)
-            systemKeys(732f, 316f, if (psp) 68f else 56f)
+            if (virtualBoy) for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 60f else 116f, 268f, 50f, 26f)
+            else systemKeys(732f, 316f, if (psp) 68f else 56f)
             if (psp) menu(134f, 320f, 62f, 28f) else menu(88f, 318f, 66f, 28f)
         }
         else -> {
@@ -889,6 +905,8 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                 val tabY = touch.bottom - 34 - y
                 for (k in spec.leftShoulders) key(k, SkinGroup.LeftShoulders, touch.left / 2, tabY, touch.left, 52f, raw = true)
                 for (k in spec.rightShoulders) key(k, SkinGroup.RightShoulders, (touch.right + size.width) / 2, tabY, size.width - touch.right, 52f, raw = true)
+            } else if (wonder) {
+                yPad(87f, 80f)
             } else {
                 shoulders(spec.leftShoulders, false, if (snes) 40f else if (homePad) 45f else 46f, if (snes) 78f else null, if (snes) 118f else 66f)
                 shoulders(spec.rightShoulders, true, if (snes) 40f else if (homePad) 45f else 46f, if (snes) 312f else null, if (snes) 118f else 66f)
@@ -898,8 +916,9 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                     val xbox = kind == SkinKind.Xbox
                     // The Xbox pad has its left stick where the others have the cross, as on the real one.
                     if (xbox) {
+                        // The first pad's cross and right stick sit low and inboard.
                         stick(0, 76f, 133f, 84f)
-                        dpad(77f, 243f, 80f)
+                        dpad(108f, 243f, 80f)
                     } else {
                         dpad(76f, 133f, 100f)
                         // The DualShock's sticks sit low and inboard, under the inner edges of the cross and the buttons.
@@ -907,7 +926,7 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                     }
                     faces(311f, if (xbox) 128f else 133f, 0.78f)
                     if (spec.rightStick) {
-                        if (xbox) stick(1, 313f, 254f, 70f) else stick(1, if (kind == SkinKind.Ps) 278f else 313f, 243f, 75f)
+                        if (xbox) stick(1, 266f, 254f, 70f) else stick(1, if (kind == SkinKind.Ps) 278f else 313f, 243f, 75f)
                     }
                     for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) (if (xbox) 162f else 164f) else (if (xbox) 220f else 222f), 146f,
                         if (xbox) 46f else 44f, if (xbox) 26f else 36f)
@@ -967,10 +986,16 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                     menu(66f, 284f, 61f, 27f)
                 }
                 else -> {
-                    dpad(87f, 151f, 112f)
+                    if (wonder) dpad(87f, 190f, 92f) else dpad(87f, 151f, 112f)
                     faces(294f, 148f, 0.91f)
-                    if (spec.keys.size > 3) systemKeys(240f, 261f, 58f) else systemKeys(217f, 261f, 64f)
-                    menu(84f, 264f, 64f, 29f)
+                    if (virtualBoy) {
+                        // SELECT and START on the left grip under the left pad, as on the real controller.
+                        for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 58f else 116f, 248f, 50f, 26f)
+                        menu(195f, 264f, 64f, 29f)
+                    } else {
+                        if (spec.keys.size > 3) systemKeys(240f, 261f, 58f) else systemKeys(217f, 261f, 64f)
+                        menu(84f, 264f, 64f, 29f)
+                    }
                 }
             }
         }
