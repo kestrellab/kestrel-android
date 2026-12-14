@@ -1082,11 +1082,209 @@ def stir_ps1() -> bytes:
     header[0x4C:0x4C + 55] = b"Sony Computer Entertainment Inc. for North America area"
     return bytes(header) + code
 
+
+def stir_n64() -> bytes:
+    """Nintendo 64, for the online test: the cartridge's boot code, run where the console starts it, reads all four
+    controllers through the PIF again and again and stirs the first two into 256 words at $00200000 with a multiplication,
+    a 16.16 fractional multiplication and single-precision fractions (multiplied and added, rounded back to whole numbers);
+    feeds those words to the sound chip; shows a blue picture. Not tied to the frame."""
+    import struct
+    R = dict(zero=0, v0=2, v1=3, a0=4, a1=5, t0=8, t1=9, t2=10, t3=11, t4=12, t5=13, t6=14, t7=15, s0=16, s1=17, s2=18,
+             s3=19, s4=20, s5=21, s6=22, s7=23, t8=24, t9=25)
+    prog = []
+
+    def reg(x): return R[x] if isinstance(x, str) else x
+    def r(funct, rd=0, rs=0, rt=0, sh=0): prog.append(reg(rs) << 21 | reg(rt) << 16 | reg(rd) << 11 | sh << 6 | funct)
+    def i(op, rt, rs, imm): prog.append(op << 26 | reg(rs) << 21 | reg(rt) << 16 | (imm & 0xFFFF))
+    def label(name): prog.append(("label", name))
+    def branch(op, rs, rt, to): prog.append(("b", op << 26 | reg(rs) << 21 | reg(rt) << 16, to)); prog.append(0)
+    def li(rg, value): i(0x0F, rg, "zero", value >> 16); i(0x0D, rg, rg, value & 0xFFFF)
+    def addu(d, s, t): r(0x21, d, s, t)
+    def addiu(t, s, imm): i(0x09, t, s, imm)
+    def lw(t, off, base): i(0x23, t, base, off)
+    def sw(t, off, base): i(0x2B, t, base, off)
+    def nop(): prog.append(0)
+    def mtc1(t, fs): prog.append(0x44800000 | reg(t) << 16 | fs << 11)
+    def mfc1(t, fs): prog.append(0x44000000 | reg(t) << 16 | fs << 11)
+    def fop(funct, fd, fs, ft=0, fmt=0x10): prog.append(0x44000000 | fmt << 21 | ft << 16 | fs << 11 | fd << 6 | funct)
+    def fconst(fr, bits): li("t9", bits); mtc1("t9", fr)
+
+    def si_wait():  # until the serial interface is idle, at most a bounded time
+        n = len([p for p in prog if isinstance(p, tuple) and p[0] == "label"])
+        addiu("t9", "zero", 4000)
+        label(f"si{n}"); lw("v1", 0x18, "s7"); nop(); i(0x0C, "v1", "v1", 3)
+        branch(4, "v1", "zero", f"sd{n}")
+        addiu("t9", "t9", -1)
+        branch(5, "t9", "zero", f"si{n}")
+        label(f"sd{n}")
+
+    prog.append(0x44C0F800)                                    # ctc1 zero, fcr31: round to nearest, no traps
+    li("s0", 0xA0200000)                                       # our 256 words, then both pads
+    li("s1", 0xA0300000)                                       # the PIF's commands, then its answers
+    li("s7", 0xA4800000)                                       # the serial interface
+    addiu("t0", "zero", 256); addu("t1", "s0", "zero")
+    label("clear"); sw("zero", 0, "t1"); addiu("t0", "t0", -1); prog.append(("b", 5 << 26 | R["t0"] << 21, "clear")); addiu("t1", "t1", 4)
+    # Read four controllers: (FF 01 04 01, 4 bytes of answer) each, then the end, and the PIF's "go" in its last byte.
+    for at, value in enumerate([0xFF010401, 0xFFFFFFFF] * 4 + [0xFE000000, 0, 0, 0, 0, 0, 0, 1]):
+        li("t1", value); sw("t1", at * 4, "s1")
+    # The picture: a 320x240 16-bit framebuffer at $00100000, blue.
+    li("t0", 0xA0100000); li("t1", 0x003F003F); li("t2", 0x9600)
+    label("fill"); sw("t1", 0, "t0"); addiu("t2", "t2", -1); prog.append(("b", 5 << 26 | R["t2"] << 21, "fill")); addiu("t0", "t0", 4)
+    li("t3", 0xA4400000)
+    for register, value in [(0x00, 0x00003202), (0x04, 0x00100000), (0x08, 320), (0x0C, 2), (0x14, 0x03E52239), (0x18, 0x20D),
+                            (0x1C, 0x00000C15), (0x20, 0x0C150C15), (0x24, 0x006C02EC), (0x28, 0x002501FF), (0x2C, 0x000E0204),
+                            (0x30, 0x200), (0x34, 0x400)]:
+        li("t1", value); sw("t1", register, "t3")
+    li("s6", 0xA4500000)                                       # the sound interface: 32 kHz, 16-bit
+    addiu("t1", "zero", 1520); sw("t1", 0x10, "s6"); addiu("t1", "zero", 15); sw("t1", 0x14, "s6"); addiu("t1", "zero", 1); sw("t1", 0x08, "s6")
+    li("s2", 0x12345678); addu("s3", "zero", "zero"); li("s4", 0x00010000)
+    mtc1("zero", 6); fop(0x20, 6, 6, fmt=0x14)                 # the running fraction: 0.0
+    fconst(8, 0x3F000000); fconst(10, 0x3A83126F); fconst(12, 0x3E800000); fconst(14, 0x43800000)  # 0.5, 0.001, 0.25, 256
+    label("loop")
+    si_wait(); li("t1", 0x00300000); sw("t1", 0, "s7"); li("t1", 0x1FC007C0); sw("t1", 0x10, "s7")   # commands to the PIF
+    si_wait(); li("t1", 0x00300040); sw("t1", 0, "s7"); li("t1", 0x1FC007C0); sw("t1", 0x04, "s7")   # its answers back
+    si_wait(); sw("zero", 0x18, "s7")                          # (and its interrupt cleared)
+    lw("s5", 0x44, "s1"); lw("s6", 0x4C, "s1")                 # first and second: buttons, stick x and y
+    sw("s5", 0x400, "s0"); sw("s6", 0x404, "s0")
+    li("t0", 0x41C64E6D); r(0x19, rs="s2", rt="t0"); r(0x12, "t1"); nop(); nop()     # multu, mflo
+    addu("s2", "t1", "s5")                                     # x = x * $41C64E6D + first
+    i(0x0C, "t2", "s2", 0xFFFF); addu("s4", "s4", "t2")        # y += the low half of x, as a fraction
+    r(0x02, "t3", rt="s6", sh=8); addu("s4", "s4", "t3")       # y += second / 256
+    li("t4", 0x00018000); r(0x19, rs="s4", rt="t4"); r(0x12, "t5"); r(0x10, "t6")  # y * 1.5 in 16.16
+    r(0x02, "t5", rt="t5", sh=16); r(0x00, "t6", rt="t6", sh=16); r(0x25, "t7", "t5", "t6")
+    i(0x0C, "t1", "s5", 0xFFFF); mtc1("t1", 0); fop(0x20, 0, 0, fmt=0x14)       # f0 = the first's buttons
+    mtc1("t2", 2); fop(0x20, 2, 2, fmt=0x14)                   # f2 = the low half of x
+    fop(0x02, 6, 6, 8); fop(0x02, 4, 0, 10); fop(0x00, 6, 6, 4)  # f = f * 0.5 + buttons * 0.001
+    fop(0x02, 4, 2, 12); fop(0x00, 6, 6, 4)                    #     + low half * 0.25
+    fop(0x02, 4, 6, 14); fop(0x0D, 4, 4); mfc1("t1", 4)        # whole number of f * 256
+    addu("t7", "t7", "t1")
+    i(0x0C, "t8", "s3", 0xFF); r(0x00, "t8", rt="t8", sh=2); addu("t8", "t8", "s0")
+    lw("t9", 0, "t8"); addu("t0", "s2", "t7"); r(0x26, "t9", "t9", "t0"); sw("t9", 0, "t8")  # word ^= x + y * 1.5 + f * 256
+    li("t0", 0xA4500000); lw("t1", 0x0C, "t0"); nop()        # the sound chip takes the words while it has room
+    r(0x02, "t1", rt="t1", sh=31)
+    branch(5, "t1", "zero", "full")
+    li("t1", 0x00200000); sw("t1", 0, "t0"); addiu("t1", "zero", 0x400); sw("t1", 4, "t0")
+    label("full")
+    addiu("s3", "s3", 1)
+    branch(4, "zero", "zero", "loop")
+
+    base, labels, at = 0xA4000040, {}, 0
+    for item in prog:
+        if isinstance(item, tuple) and item[0] == "label": labels[item[1]] = base + at * 4
+        else: at += 1
+    words, at = [], 0
+    for item in prog:
+        if isinstance(item, tuple) and item[0] == "label": continue
+        here = base + at * 4
+        if isinstance(item, tuple):
+            item = item[1] | (((labels[item[2]] - here - 4) >> 2) & 0xFFFF)
+        words.append(item); at += 1
+    assert len(words) * 4 <= 0xFC0, "the boot code must fit in the first 4 KB"
+    rom = bytearray(0x100000)
+    struct.pack_into(">IIII", rom, 0, 0x80371240, 0x0000000F, 0x80000400, 0x00001444)
+    rom[0x20:0x34] = b"KESTREL ONLINE TEST".ljust(20)
+    rom[0x3B:0x3F] = b"NKOE"
+    for n, word in enumerate(words):
+        struct.pack_into(">I", rom, 0x40 + n * 4, word)
+    return bytes(rom)
+
+
+def stir_saturn_bios() -> bytes:
+    """Saturn, for the online test: stands in for the console's startup program (as saturn_bios) and is the program. SH-2
+    code that asks the SMPC for both pads again and again (INTBACK, peripherals only) and stirs them into 256 words at
+    $06004000 with a multiplication and a 16.16 fractional multiplication (DMULS.L); plays the mix as the first sound
+    slot's pitch; shows a blue back screen. The disc beside it is the self-test's, and is never read."""
+    prog = []  # halfwords, ("lit", n, value), ("label", name), ("bf"/"bt"/"bra", name)
+    pool = []
+
+    def op(word): prog.append(word)
+    def lit(n, value):
+        if value not in pool: pool.append(value)
+        prog.append(("lit", n, pool.index(value)))
+    def label(name): prog.append(("label", name))
+    def mov(m, n): op(0x6003 | n << 8 | m << 4)
+    def movi(n, imm): op(0xE000 | n << 8 | (imm & 0xFF))
+    def stb(m, n): op(0x2000 | n << 8 | m << 4)       # MOV.B Rm,@Rn
+    def stw(m, n): op(0x2001 | n << 8 | m << 4)
+    def stl(m, n): op(0x2002 | n << 8 | m << 4)
+    def ldb(m, n): op(0x6000 | n << 8 | m << 4)       # MOV.B @Rm,Rn
+    def ldl(m, n): op(0x6002 | n << 8 | m << 4)
+    def add(m, n): op(0x300C | n << 8 | m << 4)
+    def addi(n, imm): op(0x7000 | n << 8 | (imm & 0xFF))
+    def poke(address, value, size):
+        lit(1, address); lit(0, value) if not -128 <= value < 128 else movi(0, value)
+        {1: stb, 2: stw, 4: stl}[size](0, 1)
+    def wait_sf(name):
+        lit(1, 0x20100063); label(name); ldb(1, 0); op(0xC801)   # TST #1,R0
+        op(("bf", name))
+
+    vdp2 = 0x25F80000
+    for address, value, size in ((vdp2 + 0x20, 0, 2), (vdp2 + 0xAC, 0, 2), (vdp2 + 0xAE, 0, 2), (0x25E00000, 0x7C00, 2), (vdp2, 0x8000, 2)):
+        poke(address, value, size)
+    slot = 0x25B00000                                   # the sound chip's first slot, looping 256 samples
+    for address, value in ((0x25B00400, 0x000F), (slot + 0x04, 0), (slot + 0x06, 0x0100), (slot + 0x0A, 0x001F), (slot + 0x0C, 0),
+                           (slot + 0x16, 0xE000), (slot, 0x1820)):
+        poke(address, value, 2)
+    lit(8, 0x26004000)                                  # our 256 words
+    lit(9, 0x20100000)                                  # the SMPC
+    mov(8, 1); movi(2, 0); lit(3, 256)
+    label("clear"); stl(2, 1); addi(1, 4); op(0x4310)   # DT R3
+    op(("bf", "clear"))
+    lit(10, 0x12345678); movi(12, 0); lit(11, 0x00010000); lit(14, 0x41C64E6D); lit(7, 0x00018000)
+    label("loop")
+    wait_sf("sf1")
+    movi(0, 1); stb(0, 1)                               # SF set: a command follows
+    poke(0x20100001, 0x00, 1); poke(0x20100003, 0x0A, 1); poke(0x20100005, 0xF0, 1)   # pads only, 15-byte mode, no wait
+    poke(0x2010001F, 0x10, 1)                           # INTBACK
+    wait_sf("sf2")
+    lit(1, 0x20100025); ldb(1, 4); op(0x644C)           # EXTU.B R4,R4: the first's high byte
+    lit(1, 0x20100027); ldb(1, 2); op(0x622C); op(0x4418); add(2, 4)   # << 8, + low byte: R4 the first
+    lit(1, 0x2010002D); ldb(1, 5); op(0x655C)
+    lit(1, 0x2010002F); ldb(1, 2); op(0x622C); op(0x4518); add(2, 5)   # R5 the second
+    lit(1, 0x26004400); stl(4, 1); addi(1, 4); stl(5, 1)
+    op(0x0007 | 10 << 8 | 14 << 4); op(0x001A | 10 << 8); add(4, 10)   # x = x * $41C64E6D + first
+    op(0x600D | 1 << 8 | 10 << 4); add(1, 11)          # y += the low half of x, as a fraction
+    mov(5, 1); op(0x4118); add(1, 11)                   # y += second * 256
+    op(0x300D | 11 << 8 | 7 << 4); op(0x000A | 1 << 8); op(0x001A | 2 << 8); op(0x200D | 2 << 8 | 1 << 4)  # y * 1.5 in 16.16
+    mov(12, 0); op(0xC9FF); op(0x4008); add(8, 0)       # the word: count & 255, times 4
+    ldl(0, 3); mov(10, 6); add(2, 6); op(0x200A | 3 << 8 | 6 << 4); stl(3, 0)   # word ^= x + y * 1.5
+    mov(10, 0); op(0x4029); op(0x4009); lit(1, slot + 0x10); stw(0, 1)  # the mix as the slot's pitch
+    addi(12, 1)
+    op(("bra", "loop")); op(0x0009)
+
+    labels, at = {}, 0
+    for item in prog:
+        if isinstance(item, tuple) and item[0] == "label": labels[item[1]] = at
+        else: at += 1
+    start = (at + 1) // 2 * 2
+    out, at = bytearray(), 0
+    for item in prog:
+        if isinstance(item, tuple):
+            kind = item[0]
+            if kind == "label": continue
+            if kind == "lit":
+                disp = ((start + item[2] * 2) * 2 - (at * 2 & ~3) - 4) // 4
+                assert 0 <= disp < 256
+                item = 0xD000 | item[1] << 8 | disp
+            else:
+                disp = labels[item[1]] - at - 2
+                if kind == "bra": assert -2048 <= disp < 2048; item = 0xA000 | (disp & 0xFFF)
+                else: assert -128 <= disp < 128; item = (0x8B00 if kind == "bf" else 0x8900) | (disp & 0xFF)
+        out += item.to_bytes(2, "big"); at += 1
+    code = bytes(out.ljust(start * 2, b"\0")) + b"".join(word.to_bytes(4, "big") for word in pool)
+    rom = bytearray(0x80000)
+    for where, value in ((0, 0x200), (4, 0x06002000), (8, 0x200), (12, 0x06002000)):
+        rom[where:where + 4] = value.to_bytes(4, "big")
+    rom[0x200:0x200 + len(code)] = code
+    return bytes(rom)
+
+
 NETPLAY = {"atari2600/stir.a26": stir_a26, "colecoVision/stir.col": stir_coleco, "colecoVision/colecovision.rom": coleco_bios,
            "atari5200/stir.a52": stir_a52, "intellivision/stir.int": stir_intv, "intellivision/exec.bin": intv_exec,
            "intellivision/grom.bin": lambda: bytes(2048), "neoGeo/stir.neo": stir_neo, "neoGeo/aes.zip": neo_bios_zip,
            "segaCD/stir.iso": stir_mcd,
-           "msx/stir.rom": stir_msx, "ps1/stir.exe": stir_ps1,
+           "msx/stir.rom": stir_msx, "ps1/stir.exe": stir_ps1, "n64/stir.z64": stir_n64,
+           "saturn/stir.cue": lambda: cue("stir.bin", "MODE1/2048"), "saturn/stir.bin": saturn_disc, "saturn/mpr-17933.bin": stir_saturn_bios,
            # The same program as a disc of several files, for the disc key (docs/online-cores.md): a sheet, the data track
            # and a second of an audio track.
            "segaCD/stir2.cue": lambda: b'FILE "stir2 (Track 1).bin" BINARY\r\n  TRACK 01 MODE1/2048\r\n    INDEX 01 00:00:00\r\n'

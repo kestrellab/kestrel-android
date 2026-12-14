@@ -125,6 +125,12 @@ object OnlinePlay {
      */
     fun roomOptions(system: GameSystem): Map<String, String> = when (system) {
         GameSystem.Ps1 -> mapOf("pcsx_rearmed_drc" to "disabled", "pcsx_rearmed_bios" to "HLE")
+        // Nintendo 64 (docs/online-cores.md, section 6): the cached interpreter, the sound and graphics programs read
+        // rather than run, one thread, and nothing the graphics chip draws copied back into the console's memory.
+        GameSystem.N64 -> mapOf("mupen64plus-cpucore" to "cached_interpreter", "mupen64plus-rsp-plugin" to "hle",
+            "mupen64plus-rdp-plugin" to "gliden64", "mupen64plus-ThreadedRenderer" to "False",
+            "mupen64plus-EnableCopyColorToRDRAM" to "Off", "mupen64plus-EnableCopyDepthToRDRAM" to "Off",
+            "mupen64plus-EnableCopyAuxToRDRAM" to "False")
         else -> emptyMap()
     }
 

@@ -50,10 +50,10 @@ run() { # <what> <seconds>
 
 # One part only, for a quick look (the workflow's "only" input).
 take_dumps() { timeout 60 adb pull /sdcard/Android/data/$package/files/netdump "$out/netdump" > /dev/null 2>&1 || true; }
-if [ -n "${ONLY:-}" ]; then run "$ONLY" 600; take_dumps; exit 0; fi
+if [ -n "${ONLY:-}" ]; then run "$ONLY" 1200; take_dumps; exit 0; fi
 run all 2500
 # The online test's recordings: lines starting NET, for docs/online-cores.md.
-run netplay 300
+run netplay 900
 take_dumps
 # The same library on an upright phone.
 device shell wm size 1080x2340; device shell wm density 420; sleep 4
