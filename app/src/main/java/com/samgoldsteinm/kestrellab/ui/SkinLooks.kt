@@ -18,24 +18,24 @@ const val LOOK_GLASS = "glass"
 class LookChoice(val id: String, val name: String, val detail: String)
 
 /** The colours one look lays over a console's own controller. */
-private class Palette(val shell: Long, val deep: Long, val dpad: Long, val face: Long, val text: Long, val key: Long, val label: Long,
+private class LookPalette(val shell: Long, val deep: Long, val dpad: Long, val face: Long, val text: Long, val key: Long, val label: Long,
                       val stick: Long, val clear: Boolean = false)
 
 /** The older themes. The iPhone's teal-on-black one is named after its old app; here it is Teal Night. */
 private val older = listOf(
-    Triple("duo", "Graphite", Palette(0x2C4152, 0x111B25, 0x425768, 0x9BD8E6, 0x11232C, 0x405361, 0xD7E6EE, 0x425768)),
-    Triple("teal-night", "Teal Night", Palette(0x1B1C22, 0x060608, 0x2E3038, 0x59D0CA, 0x0D2B2A, 0x2E3038, 0xC9CBD3, 0x2E3038)),
-    Triple("midnight", "Midnight", Palette(0x1E2231, 0x07080D, 0x2B3044, 0x5B5BF0, 0xFFFFFF, 0x2B3044, 0xC5C9DC, 0x2B3044)),
-    Triple("clear", "Clear", Palette(0x7A7F8A, 0x2F323A, 0x2E2C34, 0x2E2C34, 0xE6E1EE, 0x2E2C34, 0xEEE8F8, 0x3A3842, clear = true)),
-    Triple("sorbet", "Sorbet", Palette(0xFF8FB6, 0xE2588E, 0x0E5F68, 0x17A5A8, 0xFFFFFF, 0x0E5F68, 0xFFFFFF, 0x0E5F68)),
+    Triple("duo", "Graphite", LookPalette(0x2C4152, 0x111B25, 0x425768, 0x9BD8E6, 0x11232C, 0x405361, 0xD7E6EE, 0x425768)),
+    Triple("teal-night", "Teal Night", LookPalette(0x1B1C22, 0x060608, 0x2E3038, 0x59D0CA, 0x0D2B2A, 0x2E3038, 0xC9CBD3, 0x2E3038)),
+    Triple("midnight", "Midnight", LookPalette(0x1E2231, 0x07080D, 0x2B3044, 0x5B5BF0, 0xFFFFFF, 0x2B3044, 0xC5C9DC, 0x2B3044)),
+    Triple("clear", "Clear", LookPalette(0x7A7F8A, 0x2F323A, 0x2E2C34, 0x2E2C34, 0xE6E1EE, 0x2E2C34, 0xEEE8F8, 0x3A3842, clear = true)),
+    Triple("sorbet", "Sorbet", LookPalette(0xFF8FB6, 0xE2588E, 0x0E5F68, 0x17A5A8, 0xFFFFFF, 0x0E5F68, 0xFFFFFF, 0x0E5F68)),
 )
 
 /** Kestrel's four palettes. */
 private val palettes = listOf(
-    Triple("ember", "Ember", Palette(0xD9482B, 0x7A1A12, 0x2A0E0B, 0xFFC46B, 0x4A1406, 0x2A0E0B, 0xFFE9D6, 0x2A0E0B)),
-    Triple("glacier", "Glacier", Palette(0xDCEFFA, 0x9CC6E4, 0x2D4A63, 0x2D4A63, 0xDCEFFA, 0x3A5A75, 0x1E3448, 0x2D4A63)),
-    Triple("plum", "Plum", Palette(0x7B2D6B, 0x3A0F35, 0x24081F, 0xF2A7D8, 0x4A1240, 0x24081F, 0xF7DDF0, 0x24081F)),
-    Triple("moss", "Moss", Palette(0x6E7B3A, 0x3B4420, 0x1E2310, 0xE3D9A6, 0x3B4420, 0x1E2310, 0xF0ECD2, 0x262C15)),
+    Triple("ember", "Ember", LookPalette(0xD9482B, 0x7A1A12, 0x2A0E0B, 0xFFC46B, 0x4A1406, 0x2A0E0B, 0xFFE9D6, 0x2A0E0B)),
+    Triple("glacier", "Glacier", LookPalette(0xDCEFFA, 0x9CC6E4, 0x2D4A63, 0x2D4A63, 0xDCEFFA, 0x3A5A75, 0x1E3448, 0x2D4A63)),
+    Triple("plum", "Plum", LookPalette(0x7B2D6B, 0x3A0F35, 0x24081F, 0xF2A7D8, 0x4A1240, 0x24081F, 0xF7DDF0, 0x24081F)),
+    Triple("moss", "Moss", LookPalette(0x6E7B3A, 0x3B4420, 0x1E2310, 0xE3D9A6, 0x3B4420, 0x1E2310, 0xF0ECD2, 0x262C15)),
 )
 
 /** Kestrel's colours: gradients, neon, metals and translucent plastics. */
