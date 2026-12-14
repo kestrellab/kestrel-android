@@ -1,3 +1,4 @@
+- Old iPhone games: iPhone OS 2 to 4 games (2008 to 2011) from your own unencrypted .ipa files play in touchHLE. No system files are needed.
 - HD texture packs for GameCube, Wii, PSP, 3DS and Nintendo 64: turn on HD textures in a game's settings to use its pack from Texture Packs.
 - Sync brings texture packs and manuals from your other devices, through Google Drive and Share with iPhone, and lists this device's for them. A file that is already here, or already in the sync folder, is never sent or kept twice. Texture packs are off at first (they can be large); manuals are on.
 - Google Drive: your BIOS, system files and firmware now come by themselves with every sync, without picking them. Only what this device doesn't have yet; nothing is replaced. One you take back from the list stays back until you pick it again.

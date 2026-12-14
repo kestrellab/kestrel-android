@@ -34,6 +34,16 @@
             android:windowSoftInputMode="adjustResize" />
 
         <!-- The app icons (ui/AppIcons.kt): one door each, and one of them open. -->
+        <!-- Old iPhone games: touchHLE's SDL window, in its own process, which ends with the game. -->
+        <activity
+            android:name=".emulation.OldIphoneActivity"
+            android:process=":touchhle"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:alwaysRetainTaskState="true"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:preferMinimalPostProcessing="true"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
         <activity-alias
             android:name=".IconKestrel"
             android:enabled="true"

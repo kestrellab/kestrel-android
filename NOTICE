@@ -60,6 +60,12 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
     source, OpenSSL (Apache-2.0), Boost (BSL-1.0), fmt, pugixml, RapidJSON and glm (MIT), zstd and libzip (BSD-3-Clause),
     libpng (libpng-2.0), glslang (BSD-3-Clause, MIT, Apache-2.0, GPL-3.0 with the Bison exception) and curl (curl licence),
     with every network protocol left out.
+  touchHLE (old iPhone games), as iDared 32bit v1.6.0 ships it: https://github.com/iDared32bit-emu/iDared32bit at
+    343b16d, MPL-2.0, by touchHLE's contributors and iDared 32bit's; with SDL 2.26.4 (Zlib) and the Rust crates its
+    licence files list (Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, Unicode-3.0). Its guest libraries libz, libsqlite3 and
+    libxml2 are built from source; libstdc++.6.0.9 and libgcc_s.1 come from Apple's iPhone OS 4.0 SDK as they are, under
+    GPL-2.0-or-later, with their source (apple-oss-distributions libstdcxx-39 and gcc-5664) kept with Kestrel Lab's
+    releases. The iDared 32bit name, logo and icon are not used.
   hakuX (Xbox): https://github.com/rfandango/hakuX, GPL-3.0-or-later, with its own fork of FEX (MIT) and xemu's MCPX APU
     (LGPL-2.1-or-later, GPL-2.0-or-later and others, each file as its header says); built from source with volk (MIT),
     glslang (BSD-3-Clause, MIT, Apache-2.0, GPL-3.0 with the Bison exception), SPIRV-Reflect (Apache-2.0), Vulkan Memory

@@ -1,0 +1,65 @@
+package com.samgoldsteinm.kestrellab.emulation
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import com.samgoldsteinm.kestrellab.KestrelApp
+import com.samgoldsteinm.kestrellab.library.Game
+import com.samgoldsteinm.kestrellab.library.Library
+import java.io.File
+import org.libsdl.app.SDLActivity
+
+/**
+ * Old iPhone games (iPhone OS 2 to 4) in touchHLE, as iDared 32bit v1.6.0 ships it: not a libretro core but its own
+ * SDL program, so it runs in its own activity, in its own process, and that process ends with the game.
+ *
+ * touchHLE keeps everything under SDL's external storage path, this app's external files folder: `Games/` (the
+ * games it is given, copied there once), `Saves/<bundle id>/` (each game's own data) and `Options.txt`.
+ */
+object OldIphone {
+    val folder: File get() = KestrelApp.context.getExternalFilesDir(null) ?: KestrelApp.context.filesDir
+
+    /** Puts the game where touchHLE reads it, then starts it. Off the main thread for the copy. */
+    fun prepare(game: Game): File {
+        val games = File(folder, "Games").apply { mkdirs() }
+        val name = game.fileName.map { if (it in "/\\:*?\"<>|") '-' else it }.joinToString("")
+        val target = File(games, name)
+        if (!target.isFile || target.length() != game.size) {
+            if (game.size > games.usableSpace - (200L shl 20)) throw java.io.IOException("no space")
+            val part = File(target.path + ".part")
+            Library.stream(game).use { input -> part.outputStream().use { input.copyTo(it, 1 shl 18) } }
+            check(part.renameTo(target))
+        }
+        return target
+    }
+
+    fun start(context: Context, file: File) {
+        context.startActivity(Intent(context, OldIphoneActivity::class.java).putExtra(OldIphoneActivity.GAME, file.path)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+/** touchHLE's window. The game and its options are its arguments, as on the command line (patch touchhle-0003). */
+class OldIphoneActivity : SDLActivity() {
+    override fun getLibraries() = arrayOf("SDL2", "touchHLE")
+
+    override fun getArguments(): Array<String> {
+        val game = intent?.getStringExtra(GAME) ?: return emptyArray()
+        return arrayOf(game)
+    }
+
+    // SDL 2.26's HIDDeviceManager registers a receiver without saying whether others may send to it, which throws on
+    // Android 14 and newer. USB broadcasts come from the system, so it is exported (as iDared's own activity does).
+    override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter): Intent? =
+        if (Build.VERSION.SDK_INT >= 33) super.registerReceiver(receiver, filter, RECEIVER_EXPORTED) else super.registerReceiver(receiver, filter)
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // touchHLE can't start a second game in the same process: its process ends with the game.
+        if (isFinishing) Runtime.getRuntime().exit(0)
+    }
+
+    companion object { const val GAME = "game" }
+}

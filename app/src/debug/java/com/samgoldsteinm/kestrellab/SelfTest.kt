@@ -319,6 +319,7 @@ object SelfTest {
             if ((system == GameSystem.Ps2 || system == GameSystem.Vita || system == GameSystem.WiiU) && android.os.Build.SUPPORTED_ABIS.firstOrNull()?.startsWith("x86") == true) {
                 say("${system.label} was not tried: this emulator translates ARM code, and the translation can't run it"); continue
             }
+            if (system == GameSystem.IphoneOs) { say("iPhone OS was not tried: there is no game of our own for it, and touchHLE has its own window"); continue }
             if (system == GameSystem.Xbox) { say("Xbox was not tried: its emulator needs Vulkan, which this emulator lacks, and there is no program of our own for it"); continue }
             val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") }
             if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)

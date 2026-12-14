@@ -88,7 +88,7 @@ jobs:
 
   app:
     name: app
-    needs: cores
+    needs: [cores, touchhle]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -104,6 +104,22 @@ jobs:
           pattern: core-*
           path: cores-built
           merge-multiple: true
+      # Old iPhone games: touchHLE and SDL2, with the guest libraries and fonts it reads through SDL's asset API.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: touchhle-android
+          path: touchhle-built
+      - name: Put touchHLE in place
+        run: |
+          [ -f touchhle-built/libtouchHLE.so ] || { echo "touchHLE wasn't built: old iPhone games are left out"; exit 0; }
+          mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/assets/licenses
+          cp touchhle-built/libtouchHLE.so touchhle-built/libSDL2.so touchhle-built/libc++_shared.so app/src/main/jniLibs/arm64-v8a/
+          unzip -q -o touchhle-built/touchhle_assets.zip -d app/src/main/assets
+          cp touchhle-built/touchhle.LICENSE.txt app/src/main/assets/licenses/touchHLE.txt
+          cp touchhle-built/SDL2.LICENSE.txt app/src/main/assets/licenses/SDL2.txt
+          cp touchhle-built/SOURCE.txt app/src/main/assets/licenses/touchHLE_source.txt
+          for text in touchhle-built/licenses/*.txt; do cp "$text" "app/src/main/assets/licenses/touchHLE_$(basename "$text")"; done
       - name: Put the cores and their licences in place
         run: |
           mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/assets/licenses

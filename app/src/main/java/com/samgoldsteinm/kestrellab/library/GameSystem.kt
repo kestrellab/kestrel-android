@@ -108,6 +108,8 @@ enum class GameSystem(
     // Disc images and packages, read where they are; disc images need the player's own keys.txt. It can't keep a place yet.
     WiiU("wiiu", "Wii U", "WII U", "cemu", setOf("wua", "wux", "wud", "rpx"), 0.71f, arc(12f), "Nintendo_-_Wii_U", 2012,
         mapOf("cemu_screen_size" to "1920x1080", "cemu_view" to "TV screen"), states = false),
+    // Old iPhone games (iPhone OS 2 to 4) from the player's own unencrypted .ipa files, in touchHLE's own window.
+    IphoneOs("iphoneOS", "iPhone OS", "IOS", "touchhle", setOf("ipa"), 1f, arc(10.5f), "", 2008, states = false),
     Vita("vita", "PlayStation Vita", "VITA", "vita3k", setOf("vpk"), 0.71f, arc(11.5f), "Sony_-_PlayStation_Vita", 2011,
         mapOf("vita3k_resolution" to "1x (960x544)", "vita3k_touch" to "Front screen", "vita3k_confirm" to "Cross"), states = false),
 

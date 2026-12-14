@@ -694,6 +694,8 @@ MORE = {
     "Sega CD/selftest.iso": lambda: stir_mcd(), "MSX/selftest.rom": lambda: stir_msx(),
     # Only found, not played: the CI's emulator can't run these two consoles' emulators (an empty package, an empty archive).
     "selftest.vpk": lambda: b"PK\x05\x06" + bytes(18), "selftest.wua": lambda: bytes(4096),
+    # An empty archive, only to be found: touchHLE needs a real game, and there is none of our own.
+    "selftest.ipa": lambda: b"PK\x05\x06" + bytes(18),
     "selftest.xiso": lambda: bytes(0x10000) + b"MICROSOFT*XBOX*MEDIA" + bytes(0x7EC) + b"MICROSOFT*XBOX*MEDIA", "PS2/selftest.iso": ps2_disc, "PS2/our-own-ps2.bin": ps2_bios,
     "Discs/selftest.cue": lambda: cue("track01.bin", "MODE1/2048"), "Discs/track01.bin": saturn_disc, "mpr-17933.bin": saturn_bios,
     "GD/selftest.gdi": lambda: b"3\n1 0 4 2048 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.bin 0\n",

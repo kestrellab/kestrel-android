@@ -83,6 +83,15 @@ object Session {
             online?.failed?.invoke("Kestrel Lab has to restart before another Xbox game")
             return
         }
+        if (game.system == GameSystem.IphoneOs) {
+            if (online != null) return online.failed("Old iPhone games can't be played online")
+            KestrelApp.scope.launch {
+                val file = withContext(Dispatchers.IO) { runCatching { OldIphone.prepare(game) }.getOrNull() }
+                if (file == null) App.notice = "This game couldn't be copied to where its emulator reads it. Check the free space."
+                else { Library.markPlayed(game.id); OldIphone.start(KestrelApp.context, file) }
+            }
+            return
+        }
         this.online = online
         guest = online != null && !online.host
         val guest = guest
