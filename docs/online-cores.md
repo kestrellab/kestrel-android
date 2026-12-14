@@ -118,6 +118,26 @@ is ever sent:
    the core. The test sets it to 1. Patches for Stella's Random and Gearcoleco's first, then geolith, blueMSX, mupen.
 4. A player who leaves becomes a controller nobody touches, still plugged in, from a frame the host names. The others go on. Nobody can join until the host starts again.
 
+**20 start, exactly** (Android, 2026-12-14, `NetplaySession`; for the others to match):
+
+- Which consoles: `gameCube` for now (its states are too large to send). Saturn and Nintendo 64 are played the small way between
+  devices on the same build, checked by memory.
+- 20 is reliable: type byte 20, generation, unpacked length, chunk count (int32 each), clock (int64, seconds since 1970), 21
+  bytes in all, little-endian. The chunks follow as 13, exactly as a state's after 12. An empty package has length 0 and
+  no chunks. More than 16 MB unpacked, or a bad name, ends the session.
+- The package's names: `battery` is the emulator's save memory (`RETRO_MEMORY_SAVE_RAM`, what a .srm holds: Saturn's backup
+  RAM, Nintendo 64's whole `saved_memory`); every other name is a file of the console's save folder (GameCube: slot A's
+  .gci files).
+- The host starts a match when a friend's 10 hello arrives (so far there is no Start key: the first friend starts it).
+  From then the room is closed: a newcomer gets `{"kind":"full","why":"The match has begun. Ask the host to start again to join."}`.
+- Every device, the host too, starts its game again from cold with only those saves and the room's options plus
+  `kestrel_seed` 1 and the clock: `kestrel_rtc` for Saturn (mednafen_saturn-0001), `dolphin_netplay_rtc` for GameCube. It
+  sends 14 ready (a joiner) or counts itself ready (the host) once the new game waits before frame 0; 15 go as today.
+- Checked by memory (21). A difference ends the match for everyone; so does a player leaving (for now: the frame the host
+  names for a player who leaves is to come). Each device plays on alone.
+- A guest's saves are never opened or written. The host's match saves go to a folder of their own and become its save
+  when its game ends.
+
 ### Checks
 
 - Small: as today, the SHA-1 of the state every 300 frames. Where a core's states differ while the game doesn't (the four
