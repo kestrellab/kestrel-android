@@ -57,8 +57,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun CoversScreen(id: String) {
     val game = Library.game(id) ?: return
-    var name by remember { mutableStateOf(game.title) }
-    var asked by remember { mutableStateOf(game.title) }
+    // Looked up without a version or a second ending, which the places asked don't know.
+    var name by remember { mutableStateOf(Library.searchName(game.title)) }
+    var asked by remember { mutableStateOf(Library.searchName(game.title)) }
     var round by remember { mutableIntStateOf(0) }
     var kind by remember { mutableStateOf(if (Art.catalog) ArtKind.Wide else ArtKind.Box) }
     var found by remember { mutableStateOf<Art.Choices?>(null) }

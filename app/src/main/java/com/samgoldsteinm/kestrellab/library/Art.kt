@@ -257,7 +257,7 @@ object Art {
         KestrelApp.scope.launch {
             val found = fetching.withPermit {
                 withContext(Dispatchers.IO) {
-                    val none = File(folder, "${game.id}.nohero")
+                    val none = File(folder, "${game.id}.nohero2")
                     if (removed(game.id).exists()) return@withContext false
                     if (none.exists() && System.currentTimeMillis() - none.lastModified() < 7 * DAY) return@withContext false
                     try {
@@ -295,7 +295,8 @@ object Art {
         return part.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 92, it) } && part.renameTo(heroFile(id))
     }
 
-    private fun wideArt(title: String): ByteArray? {
+    private fun wideArt(name: String): ByteArray? {
+        val title = Library.searchName(name)
         val wanted = key(title)
         if (wanted.isEmpty()) return null
         val game = ask("search/autocomplete/" + URLEncoder.encode(title, "UTF-8").replace("+", "%20"))
@@ -418,7 +419,7 @@ object Art {
 
     private fun clear(id: String) {
         ArtKind.entries.forEach { file(id, it).delete() }
-        for (mark in listOf("nohero", "nowide", "noportrait")) File(folder, "$id.$mark").delete()
+        for (mark in listOf("nohero2", "nowide2", "noportrait2")) File(folder, "$id.$mark").delete()
     }
 
     private fun forget(id: String) {
@@ -439,7 +440,7 @@ object Art {
         KestrelApp.scope.launch {
             val found = fetching.withPermit {
                 withContext(Dispatchers.IO) {
-                    val none = File(folder, "${game.id}.no${kind.ending}")
+                    val none = File(folder, "${game.id}.no${kind.ending}2")
                     if (file(game.id, kind).exists() || removed(game.id).exists()) return@withContext false
                     if (none.exists() && System.currentTimeMillis() - none.lastModified() < 7 * DAY) return@withContext false
                     try {
@@ -575,7 +576,8 @@ object Art {
     }
 
     /** SteamGridDB's favourite, for a game it knows by exactly this name. */
-    private fun catalogCover(title: String, kind: ArtKind = ArtKind.Box): ByteArray? {
+    private fun catalogCover(name: String, kind: ArtKind = ArtKind.Box): ByteArray? {
+        val title = Library.searchName(name)
         val wanted = key(title)
         if (!catalog || wanted.isEmpty()) return null
         val game = ask("search/autocomplete/" + path(title)).firstOrNull { key(it.word("name").orEmpty()) == wanted } ?: return null
@@ -668,7 +670,7 @@ object Art {
             val found = fetching.withPermit {
                 withContext(Dispatchers.IO) {
                     // Another mark once there is a second place to ask, so games without one are looked up there too.
-                    val none = File(folder, game.id + if (catalog) ".none2" else ".none")
+                    val none = File(folder, game.id + if (catalog) ".none3" else ".none")
                     if (removed(game.id).exists()) return@withContext false
                     // Not found last time: ask again after a week, not at every start.
                     if (none.exists() && System.currentTimeMillis() - none.lastModified() < 7 * DAY) return@withContext false

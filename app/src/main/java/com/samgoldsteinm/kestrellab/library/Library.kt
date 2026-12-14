@@ -115,7 +115,8 @@ object Library {
                 LibraryData()
             }
         }
-        data = read
+        // Titles made before a second ending was dropped ("Curious George.xiso" from Curious George (USA).xiso.iso).
+        data = if (read.games.none { inner(it.title) != it.title }) read else read.copy(games = read.games.map { it.copy(title = inner(it.title)) })
         Manuals.load()
         loaded = true
         // New games in the folders turn up by themselves.
@@ -481,9 +482,24 @@ object Library {
 
     /** "Legend of Kestrel, The (USA) (Rev 1).sfc" becomes "The Legend of Kestrel". */
     fun titleOf(name: String): String {
-        val plain = name.substringBeforeLast('.').replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").replace('_', ' ').trim()
+        val plain = inner(name.substringBeforeLast('.')).replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").replace('_', ' ').trim()
         val swapped = Regex("""^(.*?), (The|A|An)\b(.*)$""").find(plain)?.destructured?.let { (start, article, rest) -> "$article $start$rest" } ?: plain
         return swapped.ifEmpty { name }
+    }
+
+    /** Endings a disc image is often given twice ("game.xiso.iso"): the inner one isn't part of the name. */
+    private val SECOND_ENDING = Regex("""\.(xiso|nkit|iso|cso|gcm|wbfs)$""", RegexOption.IGNORE_CASE)
+    private fun inner(title: String) = title.replace(SECOND_ENDING, "").ifEmpty { title }
+    private val VERSION = Regex("""[\s_-]+(v|ver\.?|version\s?|rev\s?)\d+(\.\d+)*[a-z]?$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * The name to look a game up by elsewhere: without region tags, a version ("Flappy Bird v1.1") or a second ending,
+     * as the PC app does (f5e6c6f).
+     */
+    fun searchName(title: String): String {
+        val untagged = title.replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").trim()
+        val plain = inner(untagged).replace(VERSION, "").trim()
+        return plain.ifEmpty { title }
     }
 
     // ---- Reading games --------------------------------------------------------------------------------------------

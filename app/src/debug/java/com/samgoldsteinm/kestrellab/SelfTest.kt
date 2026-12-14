@@ -241,6 +241,9 @@ object SelfTest {
         check("games already here aren't opened again", TestFolder.opened.none { name -> Library.games.any { it.entry == null && it.fileName == name } }, TestFolder.opened.toList())
         cloud()
         nativeCallbacks()
+        val names = listOf(Library.titleOf("Curious George (USA).xiso.iso"), Library.searchName("Flappy Bird v1.1"),
+            Library.searchName("Mario Kart World v1.9.0"), Library.searchName("Legend of Kestrel (USA) (Rev 1)"), Library.searchName("Kestrel 2"))
+        check("games are looked up without versions or second endings", names == listOf("Curious George", "Flappy Bird", "Mario Kart World", "Legend of Kestrel", "Kestrel 2"), names)
         Library.games.take(9).forEach { Library.markPlayed(it.id); delay(5) }
         val known = Library.games.first { it.title == "Micro Mages" }
         // Covers are looked up as they come into view: the last game played is the first on the screen.
