@@ -56,11 +56,16 @@ class SkinBean(val cx: Float, val cy: Float, val radius: Float, val angle: Float
     }
 }
 
-/** How the beans sit round A, in A's radius: about as long as A is wide, half as thick, a narrow gap from A's edge. */
+/**
+ * How the beans sit round A, in A's radius: nearly as long as A is wide, a little under half as thick, with a third of A's
+ * radius between their faces, so the holes round both still leave the housing showing between them.
+ */
 internal const val BEAN_LONG = 2f
-internal const val BEAN_THICK = 0.94f
-internal const val BEAN_REACH = 1.55f
-private const val BEAN_HALF = 0.36f
+internal const val BEAN_THICK = 0.86f
+/** The gap between the faces of A and each button round it. */
+internal const val CUBE_GAP = 0.33f
+internal const val BEAN_REACH = 1f + CUBE_GAP + BEAN_THICK / 2
+private const val BEAN_HALF = 0.3f
 /** Y lies almost flat above A, a little left of its centre; X stands almost upright to its right, a little above. */
 internal fun beanAngle(label: String) = Math.toRadians(if (label == "X") -15.0 else -105.0).toFloat()
 
@@ -560,13 +565,13 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             val a = if (wide) Triple(752f, 162f, 60f) else Triple(276f, 186f, 70f)
             val r = a.third / 2
             faceAt("A", a.first, a.second, a.third)
-            // B: about half A's size, down and to the left, almost touching it. Offsets from A stay true on taller housings.
+            // B: about half A's size, down and to the left, close to it. Offsets from A stay true on taller housings.
             val b = r * 1.1f
-            val toB = Math.toRadians(150.0)
-            val bReach = r + b / 2 + 4
+            val toB = Math.toRadians(if (wide) 150.0 else 160.0)
+            val bReach = r + b / 2 + r * CUBE_GAP
             faceAt("B", a.first + bReach * kotlin.math.cos(toB).toFloat(), a.second + bReach * kotlin.math.sin(toB).toFloat() / kv, b)
             for (label in listOf("X", "Y")) {
-                // Beans hugging A: Y lying above it, X standing to its right.
+                // Beans round A: Y lying above it, X standing to its right.
                 val reach = r * BEAN_REACH
                 val angle = beanAngle(label)
                 val long = r * BEAN_LONG

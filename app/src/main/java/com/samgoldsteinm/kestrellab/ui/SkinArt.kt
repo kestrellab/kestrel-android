@@ -62,7 +62,7 @@ class SkinPlacement(val layout: SkinLayout, val style: SkinStyle, val scale: Flo
         // The GameCube's A: its own area reaches halfway across the narrow gaps, and B and the beans keep out of it.
         val a = layout.controls.firstOrNull { layout.kind == SkinKind.GameCube && it.part == SkinPart.Face && it.label == "A" }
         val aCentre = a?.let { px(it.frame).center }
-        val aReach = (a?.frame?.width ?: 0f) / 2 * 1.06f * scale
+        val aReach = (a?.frame?.width ?: 0f) / 2 * (1 + CUBE_GAP / 2) * scale
         for (control in layout.controls) {
             val f = px(control.frame)
             when (control.part) {
