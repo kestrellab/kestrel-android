@@ -167,8 +167,20 @@ object Prefs {
     var padOpacity by number("touch.opacity", 0.75f)
     var padSize by number("touch.size", 1f)
     var padTint by choice("touch.tint", com.samgoldsteinm.kestrellab.ui.PadTint.Clear)
-    /** The touch buttons drawn as each console's own housing (the default), in one of Kestrel's colours, or as glass. */
-    var padLook by choice("touch.look", com.samgoldsteinm.kestrellab.ui.PadLook.Console)
+    /** How every console's touch buttons look, unless a game's settings chose for its console: a look's id (ui/SkinLooks.kt). */
+    var padLook by word("touch.look", com.samgoldsteinm.kestrellab.ui.LOOK_CONSOLE)
+    private val consoleLooks = androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** The look chosen for one console in a game's settings, or null to follow Settings. */
+    fun consoleLook(system: com.samgoldsteinm.kestrellab.library.GameSystem): String? {
+        consoleLooks.intValue
+        return store.getString("touch.look.${system.name}", null)
+    }
+
+    fun setConsoleLook(system: com.samgoldsteinm.kestrellab.library.GameSystem, id: String?) {
+        store.edit { if (id == null) remove("touch.look.${system.name}") else putString("touch.look.${system.name}", id) }
+        consoleLooks.intValue++
+    }
     var vibration by flag("touch.vibration", true)
     var playerName by text("online.name")
     var resumeGames by flag("play.resume", true)

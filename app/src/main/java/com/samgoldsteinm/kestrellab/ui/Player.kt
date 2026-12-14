@@ -140,8 +140,9 @@ fun Player(game: Game) {
         val tv = TvScreen.display?.takeIf { TvScreen.suits(game.system) }
         // The console's own housing around the picture, unless the player chose the glass buttons.
         val shape = GameSettings[game].shape.ratio
-        val skin = remember(game.system, size, left, right, top, touch, tv == null, Prefs.padLook, shape, Session.wii) {
-            if (touch && tv == null) skinPlacement(game.system, Prefs.padLook, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()),
+        val look = lookFor(game.system)
+        val skin = remember(game.system, size, left, right, top, touch, tv == null, look, shape, Session.wii) {
+            if (touch && tv == null) skinPlacement(game.system, look, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()),
                 left.toFloat(), right.toFloat(), if (upright) top.toFloat() else 0f, shape.takeIf { it > 0f }, Session.wii) else null
         }
         val skinArt by produceState<SkinArt?>(null, skin) {
@@ -475,7 +476,10 @@ private fun SettingsPanel(game: Game, back: () -> Unit) {
     PanelHeading("Game settings", back)
     GameSettingsRows(game)
     Txt("For every game", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(top = 10.dp))
-    PickRow("Touch buttons' look", lookOptions(), Prefs.padLook) { Prefs.padLook = it }
+    // This console's own choices, its other colours among them; or whatever Settings has.
+    val following = lookChoices(null).firstOrNull { it.id == Prefs.padLook.lowercase() }?.name ?: "The console's own"
+    PickRow("Touch buttons' look", listOf(Option<String?>(null, "As in Settings", following)) + lookOptions(game.system),
+        Prefs.consoleLook(game.system)?.lowercase(), "For every ${game.system.label} game") { Prefs.setConsoleLook(game.system, it) }
     SwitchRow("Vibration", "A small tap for each touch button.", Prefs.vibration) { Prefs.vibration = it }
     SliderRow("Touch buttons", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
     SliderRow("Touch button size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }

@@ -85,16 +85,17 @@ class SkinPlacement(val layout: SkinLayout, val style: SkinStyle, val scale: Flo
  * The skin for this console on a screen of `size` pixels, inside the part clear of the camera cutout. Null when the console
  * keeps the glass buttons.
  */
-fun skinPlacement(system: GameSystem, look: PadLook, size: Size, left: Float, right: Float, top: Float, aspect: Float?,
+fun skinPlacement(system: GameSystem, look: String, size: Size, left: Float, right: Float, top: Float, aspect: Float?,
                   wii: WiiController? = null): SkinPlacement? {
-    if (look == PadLook.Glass || size.width <= 0 || size.height <= 0) return null
+    if (size.width <= 0 || size.height <= 0) return null
+    val style = skinStyle(system, look, wii) ?: return null
     val wide = size.width > size.height
     val safe = Rect(left, top, size.width - right, size.height)
     val layout = skinLayout(system, wide, safe.size, aspect, wii) ?: return null
     val scale = min(safe.width / layout.size.width, safe.height / layout.size.height)
     val ox = safe.left + (safe.width - layout.size.width * scale) / 2
     val oy = safe.top + (safe.height - layout.size.height * scale) / 2
-    return SkinPlacement(layout, skinStyle(system, look, wii), scale, ox, oy, size.width.toInt(), size.height.toInt())
+    return SkinPlacement(layout, style, scale, ox, oy, size.width.toInt(), size.height.toInt())
 }
 
 class Sprite(val image: ImageBitmap, val x: Float, val y: Float)
@@ -253,17 +254,21 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
     // ---- The housing ----
 
     fun shell(c: Canvas, screen: RectF) {
-        c.drawRect(screen, vertical(screen.top, screen.bottom, lighter(shell, 0.05f), mix(shell, deep, 0.45f), deep))
-        // A broad sheen from the upper left, as from a lamp over the player's shoulder.
-        val sheen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(l.size.width * 0.28f, l.size.height * 0.1f, max(l.size.width, l.size.height) * 0.9f,
-                intArrayOf(faded(WHITE, 0.14f + lum * 0.06f), faded(WHITE, 0f)), null, Shader.TileMode.CLAMP)
+        if (st.translucent) resin(c, screen)
+        else {
+            c.drawRect(screen, vertical(screen.top, screen.bottom, lighter(shell, 0.05f), mix(shell, deep, 0.45f), deep))
+            // A broad sheen from the upper left, as from a lamp over the player's shoulder.
+            val sheen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(l.size.width * 0.28f, l.size.height * 0.1f, max(l.size.width, l.size.height) * 0.9f,
+                    intArrayOf(faded(WHITE, if (st.metallic) 0.2f else 0.14f + lum * 0.06f), faded(WHITE, 0f)), null, Shader.TileMode.CLAMP)
+            }
+            c.drawRect(screen, sheen)
+            if (st.metallic) brushed(c, screen)
         }
-        c.drawRect(screen, sheen)
         // The housing rounds away at the screen's edges.
         c.drawRect(screen, stroke(faded(BLACK, 0.2f + (1 - lum) * 0.1f), 14f).apply { maskFilter = BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL) })
         if (l.folding) hinge(c, screen)
-        else if (!l.wide) {
+        else if (!l.wide && !st.translucent) {
             // A moulding seam where a pad's face meets its top.
             val y = l.deck.top + 2
             c.drawLine(screen.left, y, screen.right, y, stroke(faded(BLACK, 0.12f), 1.2f))
@@ -276,6 +281,55 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
                 speakerDots(c, l.size.width - 40, l.size.height - 22)
             }
             else -> {}
+        }
+    }
+
+    /** Brushed metal: a fine horizontal grain, and the light caught as a soft band with a faint dark one below it. */
+    private fun brushed(c: Canvas, screen: RectF) {
+        val random = java.util.Random(7)
+        var y = screen.top
+        val line = Paint()
+        while (y < screen.bottom) {
+            line.color = if (random.nextBoolean()) faded(WHITE, 0.02f + random.nextFloat() * 0.05f) else faded(BLACK, 0.02f + random.nextFloat() * 0.04f)
+            c.drawRect(screen.left, y, screen.right, y + 0.6f, line)
+            y += 0.6f + random.nextFloat() * 0.9f
+        }
+        c.drawRect(screen, Paint().apply {
+            shader = LinearGradient(0f, 0f, 0f, l.size.height, intArrayOf(0, faded(WHITE, 0.24f), 0, faded(BLACK, 0.10f), 0),
+                floatArrayOf(0.10f, 0.28f, 0.46f, 0.76f, 1f), Shader.TileMode.CLAMP)
+        })
+    }
+
+    /** See-through resin: vivid colour, light gathering in the middle, and the inside showing faintly through. */
+    private fun resin(c: Canvas, screen: RectF) {
+        c.drawRect(screen, vertical(screen.top, screen.bottom, lighter(shell, 0.10f), shell, mix(shell, deep, 0.45f)))
+        val r = l.size.width * 0.62f
+        c.save()
+        c.scale(1f, l.size.height / l.size.width, l.size.width / 2, l.size.height / 2)
+        c.drawCircle(l.size.width / 2, l.size.height / 2, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(l.size.width / 2, l.size.height / 2, r, intArrayOf(faded(WHITE, 0.16f), faded(WHITE, 0.04f), 0), null,
+                Shader.TileMode.CLAMP)
+        })
+        c.restore()
+        fun ghost(alpha: Float, width: Float = 2.6f) = stroke(faded(WHITE, alpha), width)
+        // The board and the battery bay: big, soft rounded blocks low in the body.
+        val area = RectF(0f, l.deck.top, l.size.width, l.size.height)
+        val bay = RectF(area.left + area.width() * 0.12f, area.bottom - area.height() * 0.30f, area.right - area.width() * 0.12f,
+            area.bottom - area.height() * 0.06f)
+        c.drawRoundRect(bay, 18f, 18f, ghost(0.06f, 2f))
+        c.drawRoundRect(RectF(area.left + 22, area.top + 26, area.right - 22, area.bottom - 26), 20f, 20f, ghost(0.05f, 2f))
+        // Membranes: a disc under each d-pad and stick, and under each button, kept off the screen's bezel.
+        val bezel = l.window?.inflate(14f)
+        for (control in l.controls) {
+            val f = control.frame
+            val radius = when (control.part) {
+                SkinPart.Dpad, SkinPart.Stick -> f.width * 0.6f
+                SkinPart.Face -> min(f.width, f.height) / 2 + 7
+                else -> continue
+            }
+            if (bezel != null && bezel.overlaps(f.inflate(radius - f.width / 2))) continue
+            c.drawCircle(f.center.x, f.center.y, radius, fill(faded(WHITE, 0.05f)))
+            c.drawCircle(f.center.x, f.center.y, radius, ghost(0.13f, if (control.part == SkinPart.Face) 2f else 3f))
         }
     }
 
@@ -367,7 +421,10 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
             val f = control.frame
             when (control.part) {
                 SkinPart.Dpad -> if (l.kind != SkinKind.Snes) circlePlate(c, f.center.x, f.center.y, f.width * 0.58f, darker(shell, 0.08f))
-                SkinPart.Stick -> stickGate(c, control)
+                SkinPart.Stick -> {
+                    stickGate(c, control)
+                    if (st.rgbLights) rgbRing(c, control.frame)
+                }
                 else -> {}
             }
         }
@@ -750,6 +807,17 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
     }
 
     // ---- Sticks ----
+
+    /** A ring of rainbow light round a stick, as on gaming handhelds; it stands still here. */
+    private fun rgbRing(cv: Canvas, f: Rect) {
+        val r = f.width / 2 + 3
+        val colours = intArrayOf(c(0xFF3B5C), c(0xFFB03B), c(0xF4F04A), c(0x3BE07A), c(0x3BC8FF), c(0x6A5CFF), c(0xE04AFF), c(0xFF3B5C))
+        val sweep = android.graphics.SweepGradient(f.center.x, f.center.y, colours, null)
+        cv.drawCircle(f.center.x, f.center.y, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 6f; shader = sweep; alpha = 110; maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL)
+        })
+        cv.drawCircle(f.center.x, f.center.y, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.6f; shader = sweep })
+    }
 
     private fun stickGate(c: Canvas, control: SkinControl) {
         val f = control.frame

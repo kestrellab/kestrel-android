@@ -15,18 +15,6 @@ import kotlin.math.min
  * the drawing, the touch areas and the picture all come from one place.
  */
 
-/** How the touch buttons look: the console's own, the console in one of Kestrel's colours, or the app's glass. */
-enum class PadLook(val label: String, val detail: String) {
-    Console("The console's own", "Each console drawn with its own colours and buttons"),
-    Ember("Ember", "Each console in Kestrel's red"),
-    Glacier("Glacier", "Each console in Kestrel's pale blue"),
-    Plum("Plum", "Each console in Kestrel's purple"),
-    Moss("Moss", "Each console in Kestrel's green"),
-    Glass("Glass buttons", "Clear buttons over the picture, without a console"),
-}
-
-fun lookOptions() = PadLook.entries.map { Option(it, it.label, it.detail) }
-
 enum class SkinPart { Dpad, Stick, Face, Key, Menu }
 enum class SkinGroup { Dpad, LeftStick, RightStick, Faces, Keys, LeftShoulders, RightShoulders, Keypad }
 enum class SkinSymbol { Triangle, Circle, Cross, Square, Up, Down, Left, Right }
@@ -258,7 +246,7 @@ internal fun skinSpec(system: GameSystem, wii: WiiController? = null): SkinSpec?
 // ---- Colours --------------------------------------------------------------------------------------------------------
 
 /** The colours of one skin. Colours are 0xAARRGGBB. */
-class SkinStyle(
+data class SkinStyle(
     val shell: IntArray,
     val dpad: Int,
     val face: Int,
@@ -276,19 +264,25 @@ class SkinStyle(
     val faceInk: Map<String, Int> = emptyMap(),
     /** The console's own look, so its buttons keep their own colours. */
     val original: Boolean = true,
+    /** See-through coloured plastic, with the inside showing faintly. */
+    val translucent: Boolean = false,
+    /** Brushed metal: a fine grain and a band of reflected light. */
+    val metallic: Boolean = false,
+    /** A ring of rainbow light round each stick. */
+    val rgbLights: Boolean = false,
 ) {
     fun fill(face: SkinFace) = faceFill[face.label] ?: face.colour ?: this.face
     fun ink(face: SkinFace) = faceInk[face.label] ?: face.ink ?: faceText
 }
 
-private fun c(hex: Long) = (0xFF000000 or hex).toInt()
+internal fun c(hex: Long) = (0xFF000000 or hex).toInt()
 
 private fun make(shell: Long, deep: Long, dpad: Long, face: Long, faceText: Long = 0xFFFFFF, key: Long, keyText: Long = 0xFFFFFF, label: Long,
                  slanted: Boolean = false, outside: Boolean = false, stick: Long = 0x3A3C44) =
     SkinStyle(intArrayOf(c(shell), c(deep)), c(dpad), c(face), c(faceText), c(key), c(keyText), c(label), c(stick), slanted, outside)
 
 /** The console's own colours, as the iPhone's `PadStyle.original` has them. */
-private fun original(system: GameSystem): SkinStyle = when (system) {
+internal fun originalStyle(system: GameSystem): SkinStyle = when (system) {
     GameSystem.Nes -> make(0xD9D8D4, 0xBEBDB9, dpad = 0x1B1B1E, face = 0xD8392F, key = 0x3A3A3E, label = 0xD8392F, outside = true)
     GameSystem.Snes -> make(0xD3CFD8, 0xB7B2BF, dpad = 0x55565D, face = 0x4B3FA8, key = 0x5A5A63, label = 0x6E6A7A, slanted = true, outside = true)
     // The black six-button pad, for the Genesis and the Sega CD alike.
@@ -357,38 +351,6 @@ private fun original(system: GameSystem): SkinStyle = when (system) {
     GameSystem.MicroW8 -> make(0x1B1B26, 0x0B0B12, dpad = 0x34344A, face = 0x7A5CFF, key = 0x34344A, label = 0xEDEDF0)
     GameSystem.GameTank -> make(0x3A6B3A, 0x22431F, dpad = 0x1C1C1F, face = 0xE8C547, faceText = 0x1C1C1F, key = 0x1C1C1F, label = 0xF2EFE6)
     else -> make(0x3A3C44, 0x1C1D22, dpad = 0x2A2B30, face = 0x2A2B30, faceText = 0xE6E7EB, key = 0x2A2B30, label = 0xD9DADF)
-}
-
-/** One of Kestrel's palettes laid over the console's own controller, as the iPhone's `PadStyle.themed` does. */
-fun skinStyle(system: GameSystem, look: PadLook, wii: WiiController? = null): SkinStyle {
-    val own = original(system)
-    class Palette(val shell: Long, val deep: Long, val dpad: Long, val face: Long, val text: Long, val key: Long, val label: Long, val stick: Long)
-    val p = when (look) {
-        PadLook.Ember -> Palette(0xD9482B, 0x7A1A12, 0x2A0E0B, 0xFFC46B, 0x4A1406, 0x2A0E0B, 0xFFE9D6, 0x2A0E0B)
-        PadLook.Glacier -> Palette(0xDCEFFA, 0x9CC6E4, 0x2D4A63, 0x2D4A63, 0xDCEFFA, 0x3A5A75, 0x1E3448, 0x2D4A63)
-        PadLook.Plum -> Palette(0x7B2D6B, 0x3A0F35, 0x24081F, 0xF2A7D8, 0x4A1240, 0x24081F, 0xF7DDF0, 0x24081F)
-        PadLook.Moss -> Palette(0x6E7B3A, 0x3B4420, 0x1E2310, 0xE3D9A6, 0x3B4420, 0x1E2310, 0xF0ECD2, 0x262C15)
-        else -> return own
-    }
-    val fill = mutableMapOf<String, Int>()
-    val ink = mutableMapOf<String, Int>()
-    for (face in skinSpec(system, wii)?.faces.orEmpty()) {
-        fill[face.label] = c(p.face)
-        ink[face.label] = c(p.text)
-    }
-    if (system == GameSystem.Snes) {
-        // Two tones, as on the Super NES pad: X and Y pale, A and B deep, in the palette's colour.
-        for (label in listOf("X", "Y")) {
-            fill[label] = mix(c(p.face), 0xFFFFFFFF.toInt(), 0.45f)
-            ink[label] = mix(c(p.face), 0xFF000000.toInt(), 0.45f)
-        }
-        for (label in listOf("A", "B")) {
-            fill[label] = mix(c(p.face), 0xFF000000.toInt(), 0.18f)
-            ink[label] = 0xFFFFFFFF.toInt()
-        }
-    }
-    return SkinStyle(intArrayOf(c(p.shell), c(p.deep)), c(p.dpad), c(p.face), c(p.text), c(p.key), 0xFFFFFFFF.toInt(), c(p.label), c(p.stick),
-        own.slanted, own.outside, fill, ink, original = false)
 }
 
 /** `a` moved towards `b` by `t`, alpha included. */
