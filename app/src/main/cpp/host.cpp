@@ -1626,6 +1626,12 @@ private:
                 return id < 32 ? int16_t((buttons >> id) & 1) : int16_t(0);
             }
             case RETRO_DEVICE_ANALOG:
+                if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) {
+                    // How far a trigger is pressed (the GameCube's): bits 16 to 23 and 24 to 31, 0 to 255 (docs/online-cores.md, section 3).
+                    if (id != RETRO_DEVICE_ID_JOYPAD_L2 && id != RETRO_DEVICE_ID_JOYPAD_R2) return 0;
+                    const uint32_t depth = (pad.buttons.load(std::memory_order_relaxed) >> (id == RETRO_DEVICE_ID_JOYPAD_L2 ? 16 : 24)) & 255;
+                    return depth == 255 ? int16_t(32767) : int16_t(depth * 128);
+                }
                 return index < 2 && id < 2 ? pad.axes[index * 2 + id].load(std::memory_order_relaxed) : int16_t(0);
             case RETRO_DEVICE_KEYBOARD:
                 // A computer's keyboard, as it stood at the start of this frame. Not in a room: keys aren't sent to friends.

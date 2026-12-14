@@ -41,7 +41,13 @@ object Pads {
         var keys = 0
         var sticks = 0
         val axes = IntArray(4)
+        /** How far each trigger is pressed, 0 to 255; a button counts as 255. Only the GameCube's games ask. */
+        var left = 0
+        var right = 0
     }
+
+    /** A console that reads how far the triggers are pressed: their depth goes in bits 16 to 31 (docs/online-cores.md, section 3). */
+    private var analogTriggers = false
 
     private val held = linkedMapOf<Int, Held>()
     /** Player 1 as last sent to the game: buttons and the four axes. A room reads it on the game's thread. */
@@ -67,6 +73,7 @@ object Pads {
     /** The console's own mapping and held buttons, set as a game starts and whenever they change. */
     fun use(system: GameSystem, mapping: Mapping?, hold: Int) {
         jobs = PadSource.entries.map { it.bit to (mapping?.job(it) ?: it.standard(system)) }
+        analogTriggers = system == GameSystem.GameCube
         triggersRewind = listOf(PadSource.L2, PadSource.R2).all { source ->
             source.standard(system) != source.bit && (mapping?.job(source) ?: source.standard(system)) == source.standard(system)
         }
@@ -230,6 +237,8 @@ object Pads {
         if (triggerL > 0.5f) sticks = sticks or Pad.L2
         if (triggerR > 0.5f) sticks = sticks or Pad.R2
         pad.sticks = sticks
+        pad.left = (triggerL.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+        pad.right = (triggerR.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
         send(pad)
         triggers(pad)
         return true
@@ -263,7 +272,14 @@ object Pads {
 
     private fun send(pad: Held?) {
         val port = pad?.port ?: 0
-        val buttons = meaning((pad?.keys ?: 0) or (pad?.sticks ?: 0)) or if (port == 0) (touch and hold.inv()) or latched else 0
+        var buttons = meaning((pad?.keys ?: 0) or (pad?.sticks ?: 0)) or if (port == 0) (touch and hold.inv()) or latched else 0
+        if (analogTriggers) {
+            // The depth the game is given: the trigger's own, or all the way when L2 or R2 is pressed some other way.
+            buttons = buttons and 0xFFFF
+            val left = if (buttons and Pad.L2 != 0) 255 else pad?.left ?: 0
+            val right = if (buttons and Pad.R2 != 0) 255 else pad?.right ?: 0
+            buttons = buttons or (left shl 16) or (right shl 24)
+        }
         val thumb = port == 0 && (touchX != 0 || touchY != 0)
         val x = if (thumb) touchX else pad?.axes?.get(0) ?: 0
         val y = if (thumb) touchY else pad?.axes?.get(1) ?: 0
@@ -282,7 +298,7 @@ object Pads {
         touchX2 = 0
         touchY2 = 0
         latched = 0
-        held.values.forEach { it.keys = 0; it.sticks = 0; it.axes.fill(0) }
+        held.values.forEach { it.keys = 0; it.sticks = 0; it.axes.fill(0); it.left = 0; it.right = 0 }
         point(null)
         first = IntArray(5)
         for (port in 0..3) Native.input(port, 0, 0, 0, 0, 0)
