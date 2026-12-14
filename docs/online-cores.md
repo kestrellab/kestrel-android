@@ -210,7 +210,7 @@ by its own session):
 
 | Core | Affects emulation | iPhone | Windows | Android |
 |---|---|---|---|---|
-| dolphin | determinism (iPhone's and Android's 0010) | yes | **no: to be ported to MSVC** | yes |
+| dolphin | determinism (iPhone's and Android's 0010) | yes | yes (dolphin-0011, which reads the live process environment) | yes |
 | dolphin | 0003 interpreter fast paths, 0005 threaded cached interpreter | yes | yes | **no** |
 | dolphin | 0006 motion and disc changes | yes | yes | yes |
 | mame | alg-laserdisc, for American Laser Games machines only; nvram-flush counted too, to be safe | yes | yes | no core yet |
