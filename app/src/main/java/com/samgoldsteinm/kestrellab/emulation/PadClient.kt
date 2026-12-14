@@ -267,11 +267,15 @@ object PadClient {
                 output = out
                 val name = com.samgoldsteinm.kestrellab.emulation.OnlinePlay.name
                 send(buildJsonObject { put("t", "hello"); put("k", code); put("name", name); put("app", "kestrel-android"); put("v", 1) }.toString())
-                // At least four times a second, so the other device knows this one is still here.
+                // At least four times a second, so the other device knows this one is still here. The other device only
+                // speaks when something changes, so its silence means nothing: a send that fails is what ends the link.
                 thread(name = "pad-client-beat", isDaemon = true) {
-                    while (!closed) { runCatching { sendPadNow() }; Thread.sleep(200) }
+                    while (!closed) {
+                        try { sendPadNow() } catch (_: Exception) { runCatching { socket.close() }; break }
+                        Thread.sleep(200)
+                    }
                 }
-                socket.soTimeout = 5000
+                socket.soTimeout = 0
                 while (!closed) {
                     val text = read(input) ?: break
                     handle(text)
