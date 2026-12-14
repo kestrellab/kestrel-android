@@ -106,6 +106,26 @@ class SessionTest {
 
         override fun pad() = NetPad(buttons.nextInt(65536), buttons.nextInt(65536).toShort(), buttons.nextInt(65536).toShort(), buttons.nextInt(65536).toShort(), buttons.nextInt(65536).toShort())
 
+        /** A large console's match: what it started from, and how often. */
+        @Volatile var restarts = 0
+        @Volatile var startedWith: Pair<Map<String, String>, Long>? = null
+        var saves = mapOf("battery" to "the host's save".toByteArray())
+
+        override fun savePackage() = saves
+
+        // From cold: the memory depends only on the saves and the clock, never on this device.
+        override fun restart(files: Map<String, ByteArray>, clock: Long, done: () -> Unit): Boolean {
+            val seed = files.entries.fold(clock) { all, (name, data) -> all * 31 + name.hashCode() + data.contentHashCode() }
+            memory = LongArray(4096) { it * 31L + seed }
+            hidden = seed
+            frames = 0
+            history.clear()
+            restarts++
+            startedWith = files.mapValues { it.value.decodeToString() } to clock
+            thread(isDaemon = true) { Thread.sleep(50); done() }
+            return true
+        }
+
         /** Makes this game differ from the others', as a core that isn't exact would. */
         fun drift() { memory[4095] = memory[4095] + 1 }
 
@@ -157,6 +177,45 @@ class SessionTest {
             if (!gone) runCatching { later.schedule(send, wait.toLong(), TimeUnit.MILLISECONDS) }
             if (again) runCatching { later.schedule(send, wait + 15L, TimeUnit.MILLISECONDS) }
         }
+    }
+
+    @Test fun aSavePackage() {
+        val files = mapOf("battery" to byteArrayOf(1, 2, 3), "MemoryCardA.USA.raw" to ByteArray(0), "é.gci" to ByteArray(70000) { it.toByte() })
+        val back = unpack(pack(files))!!
+        assertEquals(files.keys.toList(), back.keys.toList())
+        files.forEach { (name, data) -> assertTrue(name, data.contentEquals(back[name])) }
+        assertEquals(emptyMap<String, ByteArray>(), unpack(ByteArray(0)))
+        for (bad in listOf("../x", "a/b", "a\\b")) assertNull(bad, unpack(pack(mapOf(bad to ByteArray(1)))))
+        assertNull("cut short", unpack(pack(files).copyOf(20)))
+    }
+
+    /** A large console (docs/online-cores.md, section 4): no state is sent; everyone starts from cold with the host's saves. */
+    @Test fun aLargeConsolesMatch() {
+        val lobby = lobby()
+        val cube = GameDescription("Test", "gameCube", "ab", "crc:00000001:4", 4, "dolphin_libretro")
+        val host = host(lobby, game = cube)
+        val hostGame = device(host, 1)
+        val friend = join(lobby, "Friend")
+        found(friend)
+        friend.accept()
+        val friendGame = device(friend, 2).apply { saves = mapOf("battery" to "a guest's own".toByteArray()) }
+        playing(host, friend)
+        inStep(hostGame, friendGame)
+        assertEquals("no state is sent", listOf(0, 0), listOf(hostGame.loads, friendGame.loads))
+        assertEquals(listOf(1, 1), listOf(hostGame.restarts, friendGame.restarts))
+        assertEquals(mapOf("battery" to "the host's save"), friendGame.startedWith!!.first)
+        assertEquals("the host's clock", hostGame.startedWith!!.second, friendGame.startedWith!!.second)
+
+        // No one joins a match that has begun.
+        val late = join(lobby, "Late")
+        wait("the late friend is told") { late.status.value.phase == NetplayPhase.ENDED }
+        assertEquals("The match has begun. Ask the host to start again to join.", late.status.value.problem)
+        inStep(hostGame, friendGame, frames = 200)
+
+        // A drift ends the match: nothing is sent again.
+        friendGame.drift()
+        wait("the match ends") { friend.status.value.phase == NetplayPhase.ENDED && host.status.value.phase == NetplayPhase.ENDED }
+        assertEquals(listOf(0, 0), listOf(hostGame.loads, friendGame.loads))
     }
 
     @Test fun twoPlayers() {

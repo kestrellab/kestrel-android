@@ -112,6 +112,8 @@ object OnlinePlay {
         }
         override fun memoryPiece(index: Int, count: Int) = Native.memoryPiece(index, count)
         override fun runQuietly() = Native.runQuietly()
+        override fun savePackage(): Map<String, ByteArray> = Native.saveRam()?.takeIf { it.isNotEmpty() }?.let { mapOf("battery" to it) } ?: emptyMap()
+        override fun restart(files: Map<String, ByteArray>, clock: Long, done: () -> Unit) = Session.restartForMatch(files, clock, done)
         override fun pad(): NetPad = Pads.first.let { NetPad(it[0], it[1].toShort(), it[2].toShort(), it[3].toShort(), it[4].toShort()) }
     }
 

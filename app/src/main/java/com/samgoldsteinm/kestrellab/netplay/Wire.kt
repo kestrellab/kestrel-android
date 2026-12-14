@@ -181,3 +181,36 @@ internal fun unzip(data: ByteArray, length: Int): ByteArray? {
 }
 
 internal fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+
+/**
+ * A large console's save package (docs/online-cores.md, section 4): for each file, a name length (byte), the name (UTF-8),
+ * its size (uint32, little-endian), its bytes. "battery" is the core's save memory; the rest are files of its save folder.
+ */
+internal fun pack(files: Map<String, ByteArray>): ByteArray {
+    val out = ByteArrayOutputStream()
+    for ((name, data) in files) {
+        val label = name.toByteArray()
+        require(label.size in 1..255)
+        out.write(label.size)
+        out.write(label)
+        out.write(ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(data.size).array())
+        out.write(data)
+    }
+    return out.toByteArray()
+}
+
+/** The files of a save package, or null when it isn't one: a name with a slash, a backslash or "..", or cut short. */
+internal fun unpack(data: ByteArray): Map<String, ByteArray>? {
+    val files = LinkedHashMap<String, ByteArray>()
+    val body = ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    while (body.hasRemaining()) {
+        val length = body.get().toInt() and 0xFF
+        if (length == 0 || body.remaining() < length + 4) return null
+        val name = ByteArray(length).also(body::get).decodeToString()
+        if ('/' in name || '\\' in name || ".." in name) return null
+        val size = body.int.toLong() and 0xFFFFFFFFL
+        if (size > body.remaining()) return null
+        files[name] = ByteArray(size.toInt()).also(body::get)
+    }
+    return files
+}

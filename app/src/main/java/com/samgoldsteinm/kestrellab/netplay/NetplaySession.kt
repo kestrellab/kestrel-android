@@ -136,8 +136,15 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private var current = arrayOfNulls<NetPad>(PLAYERS)
 
     private var syncing = false
-    /** The host's state is to be taken before its next frame. */
+    /** The host's state is to be taken before its next frame (a large console's: its save package). */
     private var take = false
+    /** A large console: a match has started, and no one else can join until the host starts again. */
+    private var started = false
+    /** A large console: the start to make here before the next frame (generation, saves, clock), and whether it is made. */
+    private var restartFor: Triple<Int, Map<String, ByteArray>, Long>? = null
+    private var selfReady = false
+    /** The joiner: the console's clock of the start whose pieces are arriving; null for a state's. */
+    private var startClock: Long? = null
     /** A state to load, and the generation it is for. */
     private var arrived: Pair<Int, ByteArray>? = null
     private var chunks: Array<ByteArray?>? = null
@@ -238,12 +245,15 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             loading = arrived
             arrived = null
         }
-        if (taking >= 0) give(game, taking)
+        if (taking >= 0) { if (large()) startMatch(game, taking) else give(game, taking) }
         if (loading != null) load(game, loading.first, loading.second)
+        val starting = synchronized(lock) { restartFor.also { restartFor = null } }
+        if (starting != null && !game.restart(starting.second, starting.third) { restarted(starting.first) })
+            return end("This game can't be started again for a match")
 
         // A fingerprint of the game every 300 frames, to find one that has drifted; for consoles checked by memory, a piece of
         // the memory every frame and a fingerprint of the pieces every 120 (docs/online-cores.md, section 4, "21 memory").
-        val memory = synchronized(lock) { this.game?.let(::byMemory) ?: false }
+        val memory = synchronized(lock) { this.game?.let { byMemory(it) || isLarge(it) } ?: false }
         val check = synchronized(lock) { if (!closed && !syncing && mask != 1 && frame > checked && frame % CHECK_EVERY == 0 && !memory) frame else -1 }
         val print = if (check >= 0) game.state()?.let { MessageDigest.getInstance("SHA-1").digest(it).copyOf(8) } else null
         val piece = synchronized(lock) { if (memory && !closed && !syncing && mask != 1 && frame > pieced) frame else -1 }
@@ -309,6 +319,37 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 send(packed, state.size)
                 go()
             }
+        }
+    }
+
+    /** A large console's room: no state is sent, only the host's saves, and every device starts the game again from cold. */
+    private fun large() = game?.let(::isLarge) ?: false
+
+    /** The host: the save package and the clock, for everyone; this device starts again too. */
+    private fun startMatch(game: NetplayGame, taken: Int) {
+        val files = game.savePackage()
+        val whole = runCatching { pack(files) }.getOrNull()
+        val clock = System.currentTimeMillis() / 1000
+        synchronized(lock) {
+            if (closed || taken != generation) return
+            if (whole == null || whole.size > MAX_PACKAGE) {
+                for (player in players) if (player != null) { goodbye(player); players[player.slot] = null }
+                started = false
+                start(0, 1)
+                return tell("This game's saves are too large to start a match with")
+            }
+            val packed = zip(whole)
+            val count = if (whole.isEmpty()) 0 else (packed.size + CHUNK - 1) / CHUNK
+            send(packed, whole.size, message(START, 20) { putInt(generation); putInt(whole.size); putInt(count); putLong(clock) })
+            restartFor = Triple(taken, files, clock)
+        }
+    }
+
+    /** The game has started again for that start: the host counts itself ready, a joiner tells the host. */
+    private fun restarted(at: Int) {
+        synchronized(lock) {
+            if (closed || at != generation) return
+            if (hosting) { selfReady = true; go() } else players[0]?.waiting?.addLast(message(READY, 4) { putInt(at) })
         }
     }
 
@@ -399,16 +440,18 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
 
     /** The host: someone is at the door. */
     private fun arrive(id: String, theirName: String) {
-        val full = synchronized(lock) {
+        val (full, why) = synchronized(lock) {
             if (closed) return
+            // A large console's match can't take anyone in: everyone started it together.
+            if (started) return@synchronized true to "The match has begun. Ask the host to start again to join."
             val free = (1 until PLAYERS).firstOrNull { players[it] == null }
             if (free != null) {
                 players[free] = Player(free, id, theirName)
                 tell("$theirName is joining…")
             }
-            free == null
+            (free == null) to null
         }
-        if (full) run { lobby.signal(id, buildJsonObject { put("kind", "full") }) } else welcome()
+        if (full) run { lobby.signal(id, buildJsonObject { put("kind", "full"); why?.let { put("why", it) } }) } else welcome()
     }
 
     /** The host: what to play and where to find this device, to everyone who hasn't had it, once both are known. */
@@ -597,14 +640,27 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 from.hello = true
                 from.name = message.decodeToString(1).take(40).ifEmpty { "Player" }
                 names[from.slot] = from.name
-                tell("${from.name} joined. Sending the game…")
+                if (large()) {
+                    tell("${from.name} joined. Starting the match…")
+                    started = true
+                } else tell("${from.name} joined. Sending the game…")
                 again()
             }
-            BEGIN -> if (!hosting && left >= 12) {
+            BEGIN, START -> if (!hosting && left >= (if (message[0].toInt() == START) 20 else 12)) {
                 generation = body.getInt()
                 stateSize = body.getInt()
                 val count = body.getInt()
-                if (stateSize !in 1..MAX_STATE || count !in 1..MAX_STATE / CHUNK + 1024) return end("The host's game can't be read")
+                startClock = if (message[0].toInt() == START) body.getLong() else null
+                val most = if (startClock != null) MAX_PACKAGE else MAX_STATE
+                if (stateSize !in (if (startClock != null) 0 else 1)..most || count !in 0..most / CHUNK + 1024) return end("The host's game can't be read")
+                if (count == 0) {
+                    // An empty package: no saves to start from.
+                    if (stateSize != 0) return end("The host's game can't be read")
+                    restartFor = Triple(generation, emptyMap(), startClock!!)
+                    syncing = true
+                    show()
+                    return
+                }
                 chunks = arrayOfNulls(count)
                 chunksLeft = count
                 // One that came before and wasn't loaded yet is out of date.
@@ -621,7 +677,10 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 chunks = null
                 val packed = ByteArray(all.sumOf { it!!.size })
                 all.fold(0) { at, piece -> piece!!.copyInto(packed, at); at + piece.size }
-                arrived = generation to (unzip(packed, stateSize) ?: return end("The host's game didn't arrive whole"))
+                val whole = unzip(packed, stateSize) ?: return end("The host's game didn't arrive whole")
+                val clock = startClock
+                if (clock == null) arrived = generation to whole
+                else restartFor = Triple(generation, unpack(whole) ?: return end("The host's saves can't be read"), clock)
             }
             READY -> if (hosting && left >= 4 && body.getInt() == generation) { from.ready = true; go() }
             GO -> if (!hosting && left >= 6 && body.getInt() == generation) {
@@ -639,7 +698,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             CHECK, MEMORY -> if (!hosting && left >= 16 && body.getInt() == generation) {
                 val at = body.getInt()
                 // Each console has one kind: a stray of the other kind (an older app's) is left unread.
-                if ((message[0].toInt() == MEMORY) == (game?.let(::byMemory) ?: false)) {
+                if ((message[0].toInt() == MEMORY) == (game?.let { byMemory(it) || isLarge(it) } ?: false)) {
                     hostChecks[at] = message.copyOfRange(9, 17)
                     compare(at)
                 }
@@ -703,13 +762,14 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         generation++
         syncing = true
         take = true
+        selfReady = false
         for (player in players) if (player != null && player.hello) { player.ready = false; player.inGame = true; player.progress = now() }
         show()
     }
 
-    private fun send(packed: ByteArray, size: Int) {
-        val count = (packed.size + CHUNK - 1) / CHUNK
-        val messages = listOf(message(BEGIN, 12) { putInt(generation); putInt(size); putInt(count) }) + List(count) { index ->
+    private fun send(packed: ByteArray, size: Int, first: ByteArray? = null) {
+        val count = if (first != null && size == 0) 0 else (packed.size + CHUNK - 1) / CHUNK
+        val messages = listOf(first ?: message(BEGIN, 12) { putInt(generation); putInt(size); putInt(count) }) + List(count) { index ->
             val from = index * CHUNK
             val length = minOf(CHUNK, packed.size - from)
             message(PIECE, 8 + length) { putInt(generation); putInt(index); put(packed, from, length) }
@@ -721,7 +781,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     /** The host: everyone has the state, so everyone starts. */
     private fun go() {
         val playing = players.filterNotNull().filter { it.inGame }
-        if (!syncing || take || playing.any { !it.ready }) return
+        if (!syncing || take || playing.any { !it.ready } || (large() && !selfReady)) return
         val newMask = playing.fold(1) { all, player -> all or (1 shl player.slot) }
         val worst = playing.maxOfOrNull { if (it.roundTrip < 0) 60.0 else it.roundTrip } ?: 0.0
         val newDelay = if (playing.isEmpty()) 0 else (ceil(worst / 2 * frameRate / 1000).toInt() + 2).coerceIn(2, 8)
@@ -822,6 +882,8 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         ourChecks.remove(at)
         hostChecks.remove(at)
         if (ours.contentEquals(theirs)) { matched = true; return }
+        // A large console's game is never sent again: the match is over.
+        if (large()) return end("The two games no longer match. You're playing on alone.")
         if (!patience.allows(matched)) return
         matched = false
         log("this game drifted by frame $at; asking for the host's")
@@ -899,6 +961,8 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         goodbye(player)
         players[player.slot] = null
         tell(why)
+        // A large console's match can't be sent to anyone again: it is over, and the host plays on alone.
+        if (large() && player.inGame) return end("$why, so the match is over. You're playing on alone.")
         // The others go on from the host's game as it is now.
         if (player.inGame) again()
     }
@@ -999,7 +1063,10 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         private const val CHECK = 16
         private const val RESYNC = 17
         private const val LEAVE = 18
+        private const val START = 20
         private const val MEMORY = 21
+        /** A large console's save package, unpacked. */
+        private const val MAX_PACKAGE = 16 shl 20
         private const val MEMORY_PIECES = 120
 
         /**
@@ -1008,6 +1075,12 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
          */
         private val MEMORY_SYSTEMS = setOf("ps1", "intellivision", "saturn", "n64")
         fun byMemory(game: GameDescription) = game.system in MEMORY_SYSTEMS
+        /**
+         * Consoles whose rooms start every device from cold with the host's saves rather than sending a state (docs/online-cores.md,
+         * section 4, "large"): GameCube, whose states are too large to send.
+         */
+        private val LARGE_SYSTEMS = setOf("gameCube")
+        fun isLarge(game: GameDescription) = game.system in LARGE_SYSTEMS
 
         private fun now() = System.nanoTime()
     }

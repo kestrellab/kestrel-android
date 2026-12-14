@@ -25,6 +25,17 @@ interface NetplayGame {
     fun runQuietly()
     /** This device's player 1 now. Must not call the session. */
     fun pad(): NetPad
+    /**
+     * A large console, the host's (docs/online-cores.md, section 4): the saves a match starts from, by name. "battery" is the
+     * emulator's save memory; the others are files of the console's save folder.
+     */
+    fun savePackage(): Map<String, ByteArray> = emptyMap()
+    /**
+     * A large console: the game starts again from cold, with only these saves, every controller plugged in and the console's
+     * clock at `clock` (seconds since 1970). Returns at once; `done` is called, from any thread, once the new game is ready
+     * for its first frame. False when this game can't.
+     */
+    fun restart(files: Map<String, ByteArray>, clock: Long, done: () -> Unit): Boolean = false
 }
 
 /** One player's controller for one frame: bit n of `buttons` is RETRO_DEVICE_ID_JOYPAD n. */

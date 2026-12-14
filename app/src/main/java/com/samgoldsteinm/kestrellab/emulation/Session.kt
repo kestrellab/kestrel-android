@@ -40,6 +40,61 @@ object Session {
                  val failed: (String) -> Unit, val left: () -> Unit,
                  /** No friend is there yet: the room can wait while the player sends its code from another app. */ val waits: () -> Boolean = { false })
 
+    /** How the game being played was started, to start it again with another save folder, save file and options. */
+    private var startAgain: ((String, String, Array<String>) -> String?)? = null
+    /** The player's own save file of the game being played; null for a guest's. */
+    private var ownSave: File? = null
+    /** A large console's match: its save file, kept apart from the player's own. */
+    private var matchSave: File? = null
+
+    /**
+     * A large console's match (docs/online-cores.md, section 4): the game starts again from cold, with only the host's saves
+     * in a folder of its own and the room's clock. The player's own saves are not touched; a host's is brought back from the
+     * match when the game ends. From any thread; `done` once the new game is ready.
+     */
+    fun restartForMatch(files: Map<String, ByteArray>, clock: Long, done: () -> Unit): Boolean {
+        val game = App.playing ?: return false
+        KestrelApp.scope.launch {
+            lock.withLock {
+                val room = online ?: return@withLock
+                if (App.playing?.id != game.id || stage != Stage.Playing) return@withLock
+                val again = startAgain ?: return@withLock
+                halt()
+                val wrong = withContext(Dispatchers.IO) {
+                    Native.stop()
+                    val folder = File(KestrelApp.context.filesDir, "Match").apply { deleteRecursively(); mkdirs() }
+                    val saves = File(folder, "saves").apply { mkdirs() }
+                    for ((name, bytes) in files) if (name != "battery") File(saves, name).writeBytes(bytes)
+                    val battery = File(folder, "battery.sav")
+                    files["battery"]?.let(battery::writeBytes)
+                    withContext(Dispatchers.Main) { matchSave = battery }
+                    again(saves.path, battery.path, matchOptions(game.system, clock))
+                }
+                if (wrong != null) {
+                    problem = wrong
+                    stage = Stage.Failed
+                    room.failed(wrong)
+                    online = null
+                    return@withLock
+                }
+                surface?.let(Native::surface)
+                applySettings()
+                Native.speed(1f)
+                Native.room(room.room)
+                go()
+                done()
+            }
+        }
+        return true
+    }
+
+    /** What every device of a large console's match sets: a start that doesn't depend on this device's clock or chance. */
+    private fun matchOptions(system: GameSystem, clock: Long): Array<String> = arrayOf("kestrel_seed", "1") + when (system) {
+        GameSystem.Saturn -> arrayOf("kestrel_rtc", clock.toString())
+        GameSystem.GameCube -> arrayOf("dolphin_netplay_rtc", clock.toString())
+        else -> emptyArray()
+    }
+
     /** The room this game is played in. */
     var online by mutableStateOf<Online?>(null)
         private set
@@ -156,11 +211,16 @@ object Session {
                     // This emulator opens the disc's own file, not the .cue that names it.
                     val file = if (game.system == GameSystem.Ps2 && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
                     Achievements.prepare(game.system, online != null)
-                    Native.start("lib${game.system.core}_libretro.so", data,
-                        if (disc) GameFiles.FOLDER + file else "${saves.path}/${game.id}.$ending",
-                        // blueMSX reads its machines straight from the folder it is given; the others add their own name.
-                        if (game.system == GameSystem.Msx) File(system, "bluemsx").path else system.path,
-                        own.path, if (guest) "" else "${saves.path}/${game.id}.sav", content.path, options, online != null)?.let { return@withContext it }
+                    // The same start, with another save folder and save file and more options: a large console's match.
+                    val begin = { folder: String, battery: String, more: Array<String> ->
+                        Native.start("lib${game.system.core}_libretro.so", data,
+                            if (disc) GameFiles.FOLDER + file else "${saves.path}/${game.id}.$ending",
+                            // blueMSX reads its machines straight from the folder it is given; the others add their own name.
+                            if (game.system == GameSystem.Msx) File(system, "bluemsx").path else system.path,
+                            folder, battery, content.path, options + more, online != null)
+                    }
+                    withContext(Dispatchers.Main) { startAgain = begin; ownSave = if (guest) null else File(saves, "${game.id}.sav") }
+                    begin(own.path, if (guest) "" else "${saves.path}/${game.id}.sav", emptyArray())?.let { return@withContext it }
                     val state = from ?: if (fresh || guest || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
                     if (state != null) note = open(state)
                     null
@@ -375,9 +435,15 @@ object Session {
         Pads.release()
         KestrelApp.scope.launch {
             lock.withLock {
+                val match = matchSave
+                val own = ownSave
+                matchSave = null
                 withContext(Dispatchers.IO) {
-                    if (keep) SaveStates.write(game.id, automatic = true)
+                    if (keep && match == null) SaveStates.write(game.id, automatic = true)
                     Native.stop()
+                    // A host's match ran on its own emulator, so what the match saved is its save now. A guest keeps nothing.
+                    if (match != null && own != null && match.isFile) match.copyTo(own, overwrite = true)
+                    File(KestrelApp.context.filesDir, "Match").deleteRecursively()
                 }
                 savesChanged++
             }
