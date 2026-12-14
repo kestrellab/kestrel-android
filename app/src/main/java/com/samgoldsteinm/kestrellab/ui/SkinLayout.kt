@@ -56,6 +56,9 @@ class SkinBean(val cx: Float, val cy: Float, val radius: Float, val angle: Float
     }
 }
 
+/** The clear space between two face buttons' caps: their holes in the housing (about 2 each) and a gap between those. */
+internal const val FACE_GAP = 9f
+
 /**
  * How the beans sit round A, in A's radius: a little shorter than A is wide, about 40% as thick, with 45% of A's radius
  * between their faces, so the dark holes round both stay clearly apart (about 30% of A's radius between them).
@@ -194,9 +197,10 @@ internal fun skinSpec(system: GameSystem, wii: WiiController? = null): SkinSpec?
                 SkinFace(button, label, spots[i].first, spots[i].second, 48f, colours[i], if (i == 1) 0xFF1E1E22.toInt() else 0xFFFFFFFF.toInt())
             }
         }
-        GameSystem.VirtualBoy -> placed(main, listOf(Triple(-34f, 34f, 52f), Triple(34f, 14f, 52f))) + listOf(
-            SkinFace(Pad.L2, "Right pad up", 0f, -74f, 32f, symbol = SkinSymbol.Up), SkinFace(Pad.R2, "Right pad left", -32f, -44f, 32f, symbol = SkinSymbol.Left),
-            SkinFace(Pad.R3, "Right pad right", 32f, -44f, 32f, symbol = SkinSymbol.Right), SkinFace(Pad.L3, "Right pad down", 0f, -14f, 32f, symbol = SkinSymbol.Down))
+        GameSystem.VirtualBoy -> placed(main, listOf(Triple(-36f, 52f, 52f), Triple(36f, 36f, 52f))) + listOf(
+            // The right pad's cross sits clear above B and A, as on the real controller.
+            SkinFace(Pad.L2, "Right pad up", 0f, -68f, 32f, symbol = SkinSymbol.Up), SkinFace(Pad.R2, "Right pad left", -30f, -38f, 32f, symbol = SkinSymbol.Left),
+            SkinFace(Pad.R3, "Right pad right", 30f, -38f, 32f, symbol = SkinSymbol.Right), SkinFace(Pad.L3, "Right pad down", 0f, -8f, 32f, symbol = SkinSymbol.Down))
         GameSystem.PokemonMini -> {
             left = listOf(SkinKey(Pad.L, "SHAKE"))
             right = emptyList()
@@ -520,12 +524,27 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
     fun swap(x: Float, cy: Float, w: Float, raw: Boolean = false) = add(SkinPart.Swap, SkinGroup.Keys, x, cy, w, w, raw, label = "SWAP")
     fun point(x: Float, cy: Float) = Offset(x, y + cy * kv)
     fun faces(x: Float, cy: Float, factor: Float, size: Float = 1f) {
-        for (face in spec.faces) {
-            val flat = kind == SkinKind.Nes
-            // The Game Boy's A sits higher than B on a shallow diagonal.
-            val rise = if (kind == SkinKind.Gb) 0.63f else 1f
-            val diameter = face.size * factor * size
-            add(SkinPart.Face, SkinGroup.Faces, x + face.x * factor, cy * kv + if (flat) 0f else face.y * factor * rise, diameter, raw = true,
+        val flat = kind == SkinKind.Nes
+        // The Game Boy's A sits higher than B on a shallow diagonal.
+        val rise = if (kind == SkinKind.Gb) 0.63f else 1f
+        val spots = spec.faces.map { Offset(it.x * factor, if (flat) 0f else it.y * factor * rise) }
+        val sizes = spec.faces.map { it.size * factor * size }
+        // Neighbours keep clear of each other, holes and all: first the buttons get a little smaller (to 88%), then the
+        // cluster spreads.
+        var small = 1f
+        var spread = 1f
+        val pairs = spots.indices.flatMap { i -> (i + 1 until spots.size).map { i to it } }
+        for ((i, j) in pairs) {
+            val apart = (spots[i] - spots[j]).getDistance()
+            val sum = (sizes[i] + sizes[j]) / 2
+            if (sum > 0) small = min(small, max(0.88f, (apart - FACE_GAP) / sum))
+        }
+        for ((i, j) in pairs) {
+            val apart = (spots[i] - spots[j]).getDistance()
+            if (apart > 0) spread = max(spread, (FACE_GAP + (sizes[i] + sizes[j]) / 2 * small) / apart)
+        }
+        spec.faces.forEachIndexed { i, face ->
+            add(SkinPart.Face, SkinGroup.Faces, x + spots[i].x * spread, cy * kv + spots[i].y * spread, sizes[i] * small, raw = true,
                 button = face.button, label = face.label, face = face)
         }
     }
@@ -589,10 +608,10 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             } else {
                 for (k in spec.leftShoulders) key(k, SkinGroup.LeftShoulders, 80f, 92f, 84f, 28f)
                 // R a little narrower and further right, clear of the Y bean below it.
-                for (k in spec.rightShoulders) key(k, SkinGroup.RightShoulders, if (k.label == "Z") 330f else 334f, if (k.label == "Z") 26f else 90f,
+                for (k in spec.rightShoulders) key(k, SkinGroup.RightShoulders, if (k.label == "Z") 330f else 334f, if (k.label == "Z") 26f else 86f,
                     if (k.label == "Z") 70f else 80f, 28f)
                 stick(0, 80f, 170f, 96f)
-                dpad(140f, 272f, 88f)
+                dpad(140f, 266f, 88f)
                 stick(1, 252f, 278f, 76f)
                 for (k in spec.keys) key(k, SkinGroup.Keys, 52f, 30f, 34f, 34f)
             }
@@ -605,9 +624,9 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             for (face in spec.faces) add(SkinPart.Face, SkinGroup.Faces, centre.x + face.x, mid(centre.y) + face.y, face.size, raw = true,
                 button = face.button, label = face.label, face = face)
             spec.leftShoulders.firstOrNull()?.let { key(it, SkinGroup.LeftShoulders, if (wide) 88f else 60f, 40f, 66f, 26f) }
-            dpad(if (wide) 100f else 98f, mid(if (wide) 170f else 152f), if (wide) 140f else 136f, raw = true)
+            dpad(if (wide) 100f else 98f, mid(if (wide) 170f else 148f), if (wide) 140f else 124f, raw = true)
             // The stick tilts the Remote (steering in kart games), as Dolphin maps the left stick for this controller.
-            if (spec.leftStick) stick(0, if (wide) 100f else 92f, mid(if (wide) 300f else 266f), if (wide) 84f else 92f, raw = true)
+            if (spec.leftStick) stick(0, if (wide) 86f else 92f, mid(if (wide) 296f else 272f), if (wide) 76f else 80f, raw = true)
             for (k in spec.keys) {
                 val minus = k.button == Pad.SELECT
                 if (wide) key(k, SkinGroup.Keys, if (minus) 156f else 684f, 322f, 44f, 44f) else key(k, SkinGroup.Keys, if (minus) 134f else 256f, 40f, 44f, 44f)
@@ -637,7 +656,7 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
         }
         kind == SkinKind.Wii -> {
             // The Remote and Nunchuk: the stick for the Nunchuk, C and Z its buttons, A and B the Remote's.
-            val spots = if (wide) mapOf("C" to Triple(708f, 70f, 40f), "Z" to Triple(772f, 70f, 40f), "A" to Triple(772f, 138f, 60f), "B" to Triple(701f, 148f, 48f))
+            val spots = if (wide) mapOf("C" to Triple(708f, 76f, 40f), "Z" to Triple(772f, 76f, 40f), "A" to Triple(772f, 140f, 60f), "B" to Triple(701f, 150f, 48f))
                 else mapOf("C" to Triple(252f, 112f, 42f), "Z" to Triple(330f, 112f, 42f), "A" to Triple(323f, 175f, 58f), "B" to Triple(248f, 175f, 48f))
             val cluster = if (wide) 110f else 145f
             for ((label, spot) in spots) faceAt(label, spot.first, mid(cluster) + spot.second - cluster, spot.third, raw = true)
@@ -668,8 +687,8 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             val leftEdge = if (wide) 32f else 4f
             val rightEdge = if (wide) 808f else 386f
             keyAt("ZL", SkinGroup.LeftShoulders, leftEdge + tab / 2, tabY, tab, tabH)
-            keyAt("L", SkinGroup.LeftShoulders, leftEdge + tab * 1.5f - (if (wide) 4f else 0f), tabY, if (wide) tab - 8 else tab, tabH)
-            keyAt("R", SkinGroup.RightShoulders, rightEdge - tab * 1.5f + (if (wide) 4f else 0f), tabY, if (wide) tab - 8 else tab, tabH)
+            keyAt("L", SkinGroup.LeftShoulders, leftEdge + tab * 1.5f + (if (wide) 2f else 4f), tabY, if (wide) tab - 8 else tab - 8, tabH)
+            keyAt("R", SkinGroup.RightShoulders, rightEdge - tab * 1.5f - (if (wide) 2f else 4f), tabY, if (wide) tab - 8 else tab - 8, tabH)
             keyAt("ZR", SkinGroup.RightShoulders, rightEdge - tab / 2, tabY, tab, tabH)
             stick(0, if (wide) 88f else 80f, mid(100f), 80f, raw = true)
             if (spec.rightStick) stick(1, if (wide) 752f else 310f, mid(100f), 80f, raw = true)
@@ -786,8 +805,9 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             spec.leftShoulders.firstOrNull()?.let { key(it, SkinGroup.LeftShoulders, 110f, 50f, 200f, 100f, raw = true) }
             spec.rightShoulders.firstOrNull()?.let { key(it, SkinGroup.RightShoulders, 730f, 50f, 200f, 100f, raw = true) }
             dpad(108f, 156f, 126f)
-            faceAt("A", 768f, 166f, 62f)
-            faceAt("B", 700f, 190f, 62f)
+            // A above and right of B on a slant, a clear gap between them.
+            faceAt("A", 772f, 160f, 56f)
+            faceAt("B", 700f, 186f, 56f)
             for (k in spec.keys) key(k, SkinGroup.Keys, 116f, if (select(k)) 310f else 268f, 96f, 32f)
             menu(716f, 96f, 91f, 33f)
         }
@@ -884,9 +904,10 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                         dpad(76f, 133f, 100f)
                         stick(0, 77f, 243f, 75f)
                     }
-                    faces(311f, if (xbox) 120f else 133f, 0.78f)
-                    if (spec.rightStick) stick(1, 313f, 243f, 75f)
-                    for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 170f else 220f, 146f, if (xbox) 50f else 48f, if (xbox) 26f else 36f)
+                    faces(311f, if (xbox) 128f else 133f, 0.78f)
+                    if (spec.rightStick) { if (xbox) stick(1, 313f, 254f, 70f) else stick(1, 313f, 243f, 75f) }
+                    for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) (if (xbox) 162f else 164f) else (if (xbox) 220f else 222f), 146f,
+                        if (xbox) 46f else 44f, if (xbox) 26f else 36f)
                     menu(195f, 202f, 56f, 25f)
                 }
                 SkinKind.Psp, SkinKind.N3ds -> {
@@ -912,7 +933,7 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                 SkinKind.Snes -> {
                     dpad(92f, 178f, 112f)
                     faces(292f, 150f, 0.94f)
-                    for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 178f else 232f, if (select(k)) 272f else 258f, 52f, 42f)
+                    for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 174f else 236f, if (select(k)) 272f else 258f, 52f, 42f)
                     menu(62f, 292f, 61f, 27f)
                 }
                 SkinKind.Gb -> {
@@ -932,21 +953,21 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                     // under it, their names printed to the right.
                     dpad(87f, 151f, 112f)
                     faces(294f, 148f, 0.91f)
-                    for (k in spec.keys) key(k, SkinGroup.Keys, 287f, 244 * kv + if (select(k)) 14f else -14f, 84f, 26f, raw = true)
+                    for (k in spec.keys) key(k, SkinGroup.Keys, 287f, 244 * kv + if (select(k)) 15f else -15f, 84f, 26f, raw = true)
                     menu(88f, 264f, 67f, 29f)
                 }
                 SkinKind.Gba -> {
                     dpad(92f, 150f, 112f)
-                    faceAt("A", 324f, 144f, 52f)
-                    faceAt("B", 262f, 156f, 52f)
+                    faceAt("A", 322f, 140f, 52f)
+                    faceAt("B", 262f, 162f, 52f)
                     for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 168f else 222f, 276f, 44f, 46f)
                     menu(66f, 284f, 61f, 27f)
                 }
                 else -> {
                     dpad(87f, 151f, 112f)
                     faces(294f, 148f, 0.91f)
-                    systemKeys(217f, 261f, 64f)
-                    menu(88f, 264f, 67f, 29f)
+                    if (spec.keys.size > 3) systemKeys(240f, 261f, 58f) else systemKeys(217f, 261f, 64f)
+                    menu(84f, 264f, 64f, 29f)
                 }
             }
         }
@@ -959,8 +980,10 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
         var left = 0f
         var right = size.width
         for (control in result) {
-            if (control.frame.bottom > full.top && control.frame.top < full.bottom) {
-                val reach = if (control.group == SkinGroup.Faces) 24f else 12f
+            // Level with the screen or its bezel.
+            if (control.frame.bottom > full.top - 14 && control.frame.top < full.bottom + 14) {
+                // The d-pad's round well reaches past its cross.
+                val reach = when (control.part) { SkinPart.Dpad -> 12f + control.frame.width * 0.1f; SkinPart.Face -> 24f; else -> 12f }
                 if (control.frame.center.x < size.width / 2) left = max(left, control.frame.right + reach) else right = min(right, control.frame.left - reach)
             }
         }

@@ -39,16 +39,19 @@ class SkinLayoutTest {
     private fun shapes(l: SkinLayout): List<Shape> = l.controls.map { c ->
         val f = c.frame
         val name = "${c.part}${if (c.label.isNotEmpty()) " " + c.label else ""}"
+        // The Game Boy Advance's rockers are drawn along the top of their touch areas.
+        if (c.part == SkinPart.Key && l.kind == SkinKind.Gba && l.wide && (c.group == SkinGroup.LeftShoulders || c.group == SkinGroup.RightShoulders))
+            return@map Shape(name, false, Rect(f.center.x - f.width * 0.4f, f.top + 11, f.center.x + f.width * 0.4f, f.top + 41))
         when (c.part) {
             // The d-pad's round well, and the stick's gate.
             SkinPart.Dpad -> {
-                val r = f.width * if (l.kind == SkinKind.GameCube) 0.68f else 0.58f
+                val r = f.width * when (l.kind) { SkinKind.GameCube -> 0.62f; SkinKind.Wii -> 0.52f; else -> 0.58f }
                 Shape(name, true, Rect(f.center.x - r, f.center.y - r, f.center.x + r, f.center.y + r))
             }
             SkinPart.Stick -> Shape(name, true, f)
             // A face button's hole round it.
-            SkinPart.Face -> if (f.width == f.height) Shape(name, true, f.inflate(2.2f)) else Shape(name, false, f.inflate(2.2f))
-            else -> if (f.width == f.height && (c.group == SkinGroup.Keys || c.part == SkinPart.Swap)) Shape(name, true, f)
+            SkinPart.Face -> if (kotlin.math.abs(f.width - f.height) < 1f) Shape(name, true, f.inflate(2.2f)) else Shape(name, false, f.inflate(2.2f))
+            else -> if (kotlin.math.abs(f.width - f.height) < 1f && (c.group == SkinGroup.Keys || c.part == SkinPart.Swap)) Shape(name, true, f)
                 else Shape(name, false, f)
         }
     }
@@ -68,15 +71,18 @@ class SkinLayoutTest {
                     // The GameCube's beans are measured round A by their own shape.
                     if (l.kind == SkinKind.GameCube && a.name.startsWith("Face") && b.name.startsWith("Face")) continue
                     val gap = a.gap(b)
-                    if (gap < 3f) problems += "$where: ${a.name} and ${b.name} ${if (gap < 0) "overlap" else "are $gap apart"}"
+                    if (gap < 3f) problems += "$where: ${a.name} and ${b.name} ${if (gap < 0) "overlap" else "are $gap apart"} (${a.box} and ${b.box})"
                 }
                 val window = l.window
                 if (window != null) {
                     val lens = window.inflate(12f)
                     val lensShape = Shape("screen", false, lens)
-                    for (s in all) if (s.gap(lensShape) < 2f) problems += "$where: ${s.name} runs into the screen"
+                    for (s in all) if (s.gap(lensShape) < 2f && !(l.fullWidthBezel && s.name.startsWith("Key") && s.name.length <= 5))
+                        problems += "$where: ${s.name} runs into the screen (${s.box} and ${lens})"
                 }
                 for (s in all) {
+                    // The 3DS's side tabs are flush with the housing's edges.
+                    if (l.fullWidthBezel && s.name.startsWith("Key") && s.name.length <= 5) continue
                     val b = s.box
                     if (b.left < 2 || b.top < 2 || b.right > l.size.width - 2 || b.bottom > l.size.height - 2)
                         problems += "$where: ${s.name} goes off the housing (${b.left}, ${b.top}, ${b.right}, ${b.bottom} in ${l.size})"

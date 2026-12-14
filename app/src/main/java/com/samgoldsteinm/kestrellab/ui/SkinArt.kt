@@ -477,7 +477,8 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         for (control in l.controls) {
             val f = control.frame
             when (control.part) {
-                SkinPart.Dpad -> if (l.kind == SkinKind.GameCube) circlePlate(c, f.center.x, f.center.y, f.width * 0.68f, darker(shell, 0.14f))
+                SkinPart.Dpad -> if (l.kind == SkinKind.GameCube) circlePlate(c, f.center.x, f.center.y, f.width * 0.62f, darker(shell, 0.14f))
+                    else if (l.kind == SkinKind.Wii) circlePlate(c, f.center.x, f.center.y, f.width * 0.52f, darker(shell, 0.08f))
                     else if (l.kind != SkinKind.Snes) circlePlate(c, f.center.x, f.center.y, f.width * 0.58f, darker(shell, 0.08f))
                 SkinPart.Stick -> {
                     stickGate(c, control)
@@ -578,6 +579,9 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
             x = x.coerceIn(half + 6, l.size.width - half - 6)
             rules = hits(x, half + 22) == null
         }
+        // Never off the housing's edge.
+        val reach = half + if (rules) 22 else 0
+        x = x.coerceIn(reach + 6, max(reach + 6, l.size.width - reach - 6))
         // Moulded: a dark edge above, a light one below, the colour between.
         text(c, "KESTREL", x, y - 0.7f, size, faded(BLACK, 0.18f), spacing = 0.16f)
         text(c, "KESTREL", x, y + 0.7f, size, faded(WHITE, 0.2f + lum * 0.15f), spacing = 0.16f)
@@ -886,7 +890,12 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
             when (l.kind) {
                 SkinKind.Ds -> text(c, name, cap.rect.right + 6, cap.rect.centerY(), 9f, faded(st.label, 0.9f), align = Paint.Align.LEFT, spacing = 0.08f)
                 SkinKind.Gba, SkinKind.Nes -> text(c, name, f.center.x, cap.rect.top - 9, 8.5f, st.label, spacing = 0.08f)
-                else -> text(c, name, f.center.x, cap.rect.bottom + (if (cap.angle != 0f) 13f else 9f), 8f, st.label, spacing = 0.08f)
+                else -> {
+                    // Under the key's lowest point, tilted or not.
+                    val a = Math.toRadians(cap.angle.toDouble())
+                    val reach = cap.rect.width() / 2 * kotlin.math.abs(sin(a)).toFloat() + cap.rect.height() / 2 * kotlin.math.abs(cos(a)).toFloat()
+                    text(c, name, f.center.x, cap.rect.centerY() + reach + 8f, 8f, st.label, spacing = 0.08f)
+                }
             }
         }
         val colour = st.key
