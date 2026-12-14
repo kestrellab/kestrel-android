@@ -57,6 +57,35 @@ jobs:
           path: build/cores/${{ matrix.core }}/
           if-no-files-found: error
 
+  # Old iPhone games (touchHLE as iDared 32bit ships it). Not a libretro core: its own SDL2 activity, which the app
+  # doesn't have yet, so this is built on its own and not put in the APK.
+  touchhle:
+    name: emulator touchHLE (old iPhone games)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built emulator
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/touchhle
+          key: touchhle-${{ env.NDK_VERSION }}-${{ hashFiles('cores/build-touchhle.sh', 'cores/build-touchhle-guest-libs.sh', 'cores/patches/touchhle-*.patch') }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --version 3.5.4 --locked
+          bash cores/build-touchhle.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: touchhle-android
+          path: build/touchhle/
+          if-no-files-found: error
+
   app:
     name: app
     needs: cores
