@@ -59,14 +59,22 @@ class SkinPlacement(val layout: SkinLayout, val style: SkinStyle, val scale: Flo
         val keys = mutableListOf<TouchKey>()
         var dpad: SkinControl? = null
         val sticks = arrayOfNulls<TouchStick>(2)
+        // The GameCube's A: its own area reaches halfway across the narrow gaps, and B and the beans keep out of it.
+        val a = layout.controls.firstOrNull { layout.kind == SkinKind.GameCube && it.part == SkinPart.Face && it.label == "A" }
+        val aCentre = a?.let { px(it.frame).center }
+        val aReach = (a?.frame?.width ?: 0f) / 2 * 1.06f * scale
         for (control in layout.controls) {
             val f = px(control.frame)
             when (control.part) {
-                SkinPart.Face -> keys += if (layout.bean(control)) skinBean(control.label, control.frame).let { b ->
+                SkinPart.Face -> keys += if (control === a) TouchKey(control.button, control.label, f.center.x, f.center.y, aReach / 1.32f)
+                else if (layout.bean(control)) skinBean(control.label, control.frame).let { b ->
                     // The GameCube's beans: the curved shape itself, a little larger.
                     TouchKey(control.button, control.label, f.center.x, f.center.y, f.height / 2,
-                        bean = SkinBean(x(b.cx), y(b.cy), b.radius * scale, b.angle, b.half, b.thickness * scale), slack = 6 * scale)
-                } else if (control.frame.width == control.frame.height)
+                        bean = SkinBean(x(b.cx), y(b.cy), b.radius * scale, b.angle, b.half, b.thickness * scale), slack = 8 * scale,
+                        except = aCentre, exceptR = aReach)
+                } else if (a != null) TouchKey(control.button, control.label, f.center.x, f.center.y, max(f.width / 2, 22 * scale),
+                    except = aCentre, exceptR = aReach)
+                else if (control.frame.width == control.frame.height)
                     TouchKey(control.button, control.label, f.center.x, f.center.y, max(f.width / 2, 22 * scale))
                     else TouchKey(control.button, control.label, f.center.x, f.center.y, f.height / 2,
                         box = Rect(f.left - 5 * scale, f.top - 5 * scale, f.right + 5 * scale, f.bottom + 5 * scale))
@@ -415,8 +423,20 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
                 // The keypad's own panel, a little sunk into the housing.
                 plateAt(c, RectF(it.left - 9, it.top - 9, it.right + 9, it.bottom + 9), 10f, darker(shell, 0.2f))
             }
-            SkinKind.GameCube -> facesBox?.let {
-                circlePlate(c, it.center.x, it.center.y, max(it.width, it.height) / 2 + 4, darker(shell, 0.12f))
+            SkinKind.GameCube -> if (faces.isNotEmpty()) {
+                // A dish hugging A, B and the beans, a little past each.
+                val dish = Path()
+                for (face in faces) dish.op(if (l.bean(face)) beanPath(face, 7f) else Path().apply {
+                    addCircle(face.frame.center.x, face.frame.center.y, face.frame.width / 2 + 7, Path.Direction.CW)
+                }, Path.Op.UNION)
+                val box = RectF().also { dish.computeBounds(it, true) }
+                val colour = darker(shell, 0.12f)
+                c.drawPath(dish, vertical(box.top, box.bottom, darker(colour, 0.12f), colour, lighter(colour, 0.06f)))
+                innerShade(c, dish, 14f)
+                c.save()
+                c.translate(0f, 0.8f)
+                c.drawPath(dish, stroke(faded(WHITE, 0.12f + lum * 0.12f), 1f))
+                c.restore()
             }
             SkinKind.Ps, SkinKind.Dreamcast, SkinKind.Xbox -> facesBox?.let {
                 circlePlate(c, it.center.x, it.center.y, max(it.width, it.height) / 2 + 6, darker(shell, 0.08f))
@@ -510,17 +530,31 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
     /** The Kestrel name, pressed into the housing. */
     fun stamp(c: Canvas) {
         val size = if (l.wide) 17f else 21f
-        val x = l.stamp.x
         val y = l.stamp.y
         val paint = fill(0).apply { typeface = Letters.heavy; textSize = size; letterSpacing = 0.16f }
         val half = paint.measureText("KESTREL") / 2
+        // Clear of every control: without the rules if they would touch one, and moved sideways if the name still would.
+        fun hits(x: Float, reach: Float) = l.controls.firstOrNull {
+            val f = it.frame.inflate(4f)
+            f.left < x + reach && f.right > x - reach && f.top < y + size * 0.55f && f.bottom > y - size * 0.55f
+        }
+        var x = l.stamp.x
+        var rules = hits(x, half + 22) == null
+        if (!rules) hits(x, half)?.let { f ->
+            val f4 = f.frame.inflate(4f)
+            x = if (f4.center.x > x) f4.left - half - 1 else f4.right + half + 1
+            x = x.coerceIn(half + 6, l.size.width - half - 6)
+            rules = hits(x, half + 22) == null
+        }
         // Moulded: a dark edge above, a light one below, the colour between.
         text(c, "KESTREL", x, y - 0.7f, size, faded(BLACK, 0.18f), spacing = 0.16f)
         text(c, "KESTREL", x, y + 0.7f, size, faded(WHITE, 0.2f + lum * 0.15f), spacing = 0.16f)
         text(c, "KESTREL", x, y, size, faded(st.label, 0.88f), spacing = 0.16f)
         val rule = stroke(faded(st.label, 0.55f), 1.4f).apply { strokeCap = Paint.Cap.ROUND }
-        c.drawLine(x - half - 22, y, x - half - 8, y, rule)
-        c.drawLine(x + half + 8, y, x + half + 22, y, rule)
+        if (rules) {
+            c.drawLine(x - half - 22, y, x - half - 8, y, rule)
+            c.drawLine(x + half + 8, y, x + half + 22, y, rule)
+        }
     }
 
     // ---- The controls ----
@@ -803,7 +837,9 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         val keys = control.group == SkinGroup.Keys
         // Some keys have their names printed on the housing beside them rather than on the cap.
         val printed = keys && (l.kind == SkinKind.Ds || l.kind == SkinKind.Gba || l.kind == SkinKind.Nes || l.kind == SkinKind.Ps ||
-            l.kind == SkinKind.Vita || (st.slanted && f.width != f.height))
+            l.kind == SkinKind.Vita || (st.slanted && f.width != f.height) ||
+            // The GameCube's small round START: too small for its name, which goes under it.
+            (l.kind == SkinKind.GameCube && f.width == f.height))
         if (print && printed) {
             val name = control.label.uppercase()
             when (l.kind) {
@@ -824,8 +860,12 @@ private class Art(val l: SkinLayout, val st: SkinStyle) {
         if (!pressed) shadow(c, path, 2f, if (shoulder) 2.2f else 1.6f, 0.45f)
         c.translate(0f, dy)
         c.drawPath(path, vertical(cap.rect.top, cap.rect.bottom, lighter(body, 0.16f), body, darker(body, 0.2f)))
+        // The light along the top edge, inside the key's own outline.
+        c.save()
+        c.clipPath(path)
         c.drawRoundRect(RectF(cap.rect.left + 1.5f, cap.rect.top + 0.8f, cap.rect.right - 1.5f, cap.rect.top + 2f), 1f, 1f,
             fill(faded(WHITE, if (pressed) 0.1f else 0.28f)))
+        c.restore()
         c.drawPath(path, stroke(darker(body, 0.36f), 0.8f))
         if (control.part == SkinPart.Swap) {
             // Two arrows, up and down: blue on a light key, light on a dark one.

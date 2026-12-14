@@ -40,8 +40,9 @@ class SkinControl(val part: SkinPart, val group: SkinGroup?, val frame: Rect, va
                   val face: SkinFace? = null, val stick: Int = 0)
 
 /**
- * A GameCube X or Y bean, in layout units: a thick arc round A, as on the pad. Its middle lies the same way from A as the
- * button's frame, so the arc's centre is A's: `radius` from it, `half` radians either side of `angle`, `thickness` across.
+ * A GameCube X or Y bean, in layout units: a short, fat kidney hugging A, as on the pad. Its middle lies the same way from
+ * A as the button's frame, so the arc's centre is A's: `radius` from it, `half` radians either side of `angle`, `thickness`
+ * across, with round ends.
  */
 class SkinBean(val cx: Float, val cy: Float, val radius: Float, val angle: Float, val half: Float, val thickness: Float) {
     /** How far a point is from the bean's middle line, round its ends too. */
@@ -55,12 +56,21 @@ class SkinBean(val cx: Float, val cy: Float, val radius: Float, val angle: Float
     }
 }
 
-/** The iPhone's bean (ConsoleControlArtwork.cubeBean): A's radius from the frame's short side, 1.85 of it out, 0.44 rad each way. */
+/** How the beans sit round A, in A's radius: about as long as A is wide, half as thick, a narrow gap from A's edge. */
+internal const val BEAN_LONG = 2f
+internal const val BEAN_THICK = 0.94f
+internal const val BEAN_REACH = 1.55f
+private const val BEAN_HALF = 0.36f
+/** Y lies almost flat above A, a little left of its centre; X stands almost upright to its right, a little above. */
+internal fun beanAngle(label: String) = Math.toRadians(if (label == "X") -15.0 else -105.0).toFloat()
+
+/** The bean whose frame (BEAN_LONG by BEAN_THICK of A's radius, centred on the bean's middle) is `frame`. */
 fun skinBean(label: String, frame: Rect): SkinBean {
-    val r = min(frame.width, frame.height) / 1.32f
-    val reach = r * 1.85f
-    val angle = Math.toRadians(if (label == "X") -13.0 else -106.0).toFloat()
-    return SkinBean(frame.center.x - reach * kotlin.math.cos(angle), frame.center.y - reach * kotlin.math.sin(angle), reach, angle, 0.44f, r * 0.74f)
+    val r = max(frame.width, frame.height) / BEAN_LONG
+    val reach = r * BEAN_REACH
+    val angle = beanAngle(label)
+    return SkinBean(frame.center.x - reach * kotlin.math.cos(angle), frame.center.y - reach * kotlin.math.sin(angle), reach, angle, BEAN_HALF,
+        r * BEAN_THICK)
 }
 
 /** True for a control drawn as a GameCube bean. */
@@ -548,16 +558,20 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             // Main stick and d-pad on the left; the big green A ringed by B and the X and Y beans, the yellow C stick below
             // them, a small round START, Z beside the shoulders.
             val a = if (wide) Triple(752f, 162f, 60f) else Triple(276f, 186f, 70f)
+            val r = a.third / 2
             faceAt("A", a.first, a.second, a.third)
-            if (wide) faceAt("B", 694f, 210f, 36f) else faceAt("B", 212f, 206f, 42f)
+            // B: about half A's size, down and to the left, almost touching it. Offsets from A stay true on taller housings.
+            val b = r * 1.1f
+            val toB = Math.toRadians(150.0)
+            val bReach = r + b / 2 + 4
+            faceAt("B", a.first + bReach * kotlin.math.cos(toB).toFloat(), a.second + bReach * kotlin.math.sin(toB).toFloat() / kv, b)
             for (label in listOf("X", "Y")) {
-                // Beans round A: Y wide above it a little to the left, X tall to its right.
-                val r = a.third / 2
-                val reach = r * 1.85f
-                val angle = Math.toRadians(if (label == "Y") -106.0 else -13.0)
-                val long = r * 2.4f
-                val short = r * 1.32f
-                faceAt(label, a.first + reach * kotlin.math.cos(angle).toFloat(), a.second + reach * kotlin.math.sin(angle).toFloat() / kv,
+                // Beans hugging A: Y lying above it, X standing to its right.
+                val reach = r * BEAN_REACH
+                val angle = beanAngle(label)
+                val long = r * BEAN_LONG
+                val short = r * BEAN_THICK
+                faceAt(label, a.first + reach * kotlin.math.cos(angle), a.second + reach * kotlin.math.sin(angle) / kv,
                     if (label == "Y") long else short, if (label == "Y") short else long)
             }
             if (wide) {

@@ -44,8 +44,11 @@ import kotlin.math.hypot
 /** One touch button, in pixels. A pill is three times as wide as it is tall. */
 class TouchKey(val button: Int, val label: String, val x: Float, val y: Float, val r: Float, val pill: Boolean = false,
                /** A console skin's key: exactly this area, matching its drawing. */ val box: androidx.compose.ui.geometry.Rect? = null,
-               /** A GameCube bean, in pixels, and how far past its edge it still feels a finger. */ val bean: SkinBean? = null, val slack: Float = 0f) {
-    fun holds(at: Offset) = if (bean != null) bean.distance(at.x, at.y) < bean.thickness / 2 + slack else if (box != null) box.contains(at) else if (pill) abs(at.x - x) < r * 2.1f && abs(at.y - y) < r * 1.7f else hypot(at.x - x, at.y - y) < r * 1.32f
+               /** A GameCube bean, in pixels, and how far past its edge it still feels a finger. */ val bean: SkinBean? = null, val slack: Float = 0f,
+               /** A circle this key never feels, so neighbours hugging a bigger button don't press with it. */
+               val except: Offset? = null, val exceptR: Float = 0f) {
+    fun holds(at: Offset) = (except == null || hypot(at.x - except.x, at.y - except.y) >= exceptR) && holdsHere(at)
+    private fun holdsHere(at: Offset) = if (bean != null) bean.distance(at.x, at.y) < bean.thickness / 2 + slack else if (box != null) box.contains(at) else if (pill) abs(at.x - x) < r * 2.1f && abs(at.y - y) < r * 1.7f else hypot(at.x - x, at.y - y) < r * 1.32f
 }
 
 /** The thumb stick. A thumb that starts on it keeps it, however far it slides. */
