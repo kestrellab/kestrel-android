@@ -36,6 +36,9 @@ run() { # <what> <seconds>
         fi
         if [ $SECONDS -ge $((began + 30)) ] && ! device shell pidof $package > /dev/null; then
             echo "FAIL the app stopped" >> "$out/$1.txt"
+            # The whole crash report: with ARM code translated, it may name the guest's own address too.
+            sleep 3; timeout 30 adb root > /dev/null 2>&1; sleep 2
+            timeout 60 adb pull /data/tombstones "$out/tombstones-$1" > /dev/null 2>&1 || true
             break
         fi
         sleep 0.5
