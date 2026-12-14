@@ -221,6 +221,7 @@ fun SettingsScreen() {
                 PhonePadsCard()
                 PadClientCard()
                 Card("Touch buttons") {
+                PickRow("Look", lookOptions(), Prefs.padLook, "Each console's own housing and buttons, or clear glass") { Prefs.padLook = it }
                 SliderRow("How clearly they show", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
                 SliderRow("Size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }
                 PickRow("Colour", PadTint.entries.map { Option(it, it.label) }, Prefs.padTint, "The glass of every touch button") { Prefs.padTint = it }

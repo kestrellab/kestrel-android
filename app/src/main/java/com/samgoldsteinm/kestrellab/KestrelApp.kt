@@ -167,6 +167,8 @@ object Prefs {
     var padOpacity by number("touch.opacity", 0.75f)
     var padSize by number("touch.size", 1f)
     var padTint by choice("touch.tint", com.samgoldsteinm.kestrellab.ui.PadTint.Clear)
+    /** The touch buttons drawn as each console's own housing (the default), in one of Kestrel's colours, or as glass. */
+    var padLook by choice("touch.look", com.samgoldsteinm.kestrellab.ui.PadLook.Console)
     var vibration by flag("touch.vibration", true)
     var playerName by text("online.name")
     var resumeGames by flag("play.resume", true)

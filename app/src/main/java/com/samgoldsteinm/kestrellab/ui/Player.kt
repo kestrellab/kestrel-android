@@ -105,7 +105,9 @@ import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Manuals
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** The game, full screen, with the touch buttons when no controller is connected. */
 @Composable
@@ -136,8 +138,18 @@ fun Player(game: Game) {
         val touch = !Pads.connected
         // A TV or monitor shows the game; this device keeps only the buttons.
         val tv = TvScreen.display?.takeIf { TvScreen.suits(game.system) }
+        // The console's own housing around the picture, unless the player chose the glass buttons.
+        val shape = GameSettings[game].shape.ratio
+        val skin = remember(game.system, size, left, right, top, touch, tv == null, Prefs.padLook, shape) {
+            if (touch && tv == null) skinPlacement(game.system, Prefs.padLook, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()),
+                left.toFloat(), right.toFloat(), if (upright) top.toFloat() else 0f, shape.takeIf { it > 0f }) else null
+        }
+        val skinArt by produceState<SkinArt?>(null, skin) {
+            value = null
+            value = skin?.let { withContext(Dispatchers.Default) { runCatching { renderSkin(it) }.getOrNull() } }
+        }
         // Upright, the picture takes the top and the buttons the rest. Sideways it has the whole height.
-        val picture = if (upright && touch) Rect(left, top, size.width - right, top +
+        val picture = if (skin != null) skin.picture else if (upright && touch) Rect(left, top, size.width - right, top +
             // Two screens, one above the other, get more of the height.
             if (game.system.twoScreens) minOf((size.height - top) * 3 / 5, if (game.system == GameSystem.N3ds) size.width * 6 / 5 else size.width * 3 / 2) else minOf((size.height - top) * 11 / 20, size.width * 9 / 10))
         else Rect(left, if (upright) top else 0, size.width - right, size.height)
@@ -160,15 +172,22 @@ fun Player(game: Game) {
         if (Session.stage == Session.Stage.Playing) {
             val bottom = size.height - with(density) { 12.dp.roundToPx() }
             if (touch) {
-                val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize, tv) {
-                    touchLayout(game.system, size, left.toFloat(), right.toFloat(), if (upright && tv == null) picture.bottom.toFloat() else 0f, bottom.toFloat(),
+                val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize, tv, skin) {
+                    skin?.touchLayout() ?: touchLayout(game.system, size, left.toFloat(), right.toFloat(), if (upright && tv == null) picture.bottom.toFloat() else 0f, bottom.toFloat(),
                         density.density, Prefs.padSize, Session.wii)
                 }
-                TouchPad(layout)
+                TouchPad(layout, if (skin != null) skinArt else null)
             } else if (game.system.twoScreens) {
                 TouchPad(null)
             }
-            if (touch) {
+            val menu = skin?.menu
+            if (touch && skin != null && menu != null) {
+                // The skin's own MENU key.
+                with(density) {
+                    Box(Modifier.offset(x = menu.left.toDp() - 6.dp, y = menu.top.toDp() - 6.dp).size(menu.width.toDp() + 12.dp, menu.height.toDp() + 12.dp)
+                        .clickable(null, null) { Session.pause() })
+                }
+            } else if (touch) {
                 // The menu, out of the thumbs' way: in the top corner sideways, under the picture upright.
                 val at = if (upright) with(density) { Modifier.align(Alignment.TopCenter).offset(y = picture.bottom.toDp() + 8.dp) }
                 else with(density) { Modifier.offset(x = left.toDp() + 14.dp, y = 12.dp) }
@@ -456,6 +475,7 @@ private fun SettingsPanel(game: Game, back: () -> Unit) {
     PanelHeading("Game settings", back)
     GameSettingsRows(game)
     Txt("For every game", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(top = 10.dp))
+    PickRow("Touch buttons' look", lookOptions(), Prefs.padLook) { Prefs.padLook = it }
     SwitchRow("Vibration", "A small tap for each touch button.", Prefs.vibration) { Prefs.vibration = it }
     SliderRow("Touch buttons", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
     SliderRow("Touch button size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }

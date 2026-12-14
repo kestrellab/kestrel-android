@@ -42,8 +42,9 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /** One touch button, in pixels. A pill is three times as wide as it is tall. */
-class TouchKey(val button: Int, val label: String, val x: Float, val y: Float, val r: Float, val pill: Boolean = false) {
-    fun holds(at: Offset) = if (pill) abs(at.x - x) < r * 2.1f && abs(at.y - y) < r * 1.7f else hypot(at.x - x, at.y - y) < r * 1.32f
+class TouchKey(val button: Int, val label: String, val x: Float, val y: Float, val r: Float, val pill: Boolean = false,
+               /** A console skin's key: exactly this area, matching its drawing. */ val box: androidx.compose.ui.geometry.Rect? = null) {
+    fun holds(at: Offset) = if (box != null) box.contains(at) else if (pill) abs(at.x - x) < r * 2.1f && abs(at.y - y) < r * 1.7f else hypot(at.x - x, at.y - y) < r * 1.32f
 }
 
 /** The thumb stick. A thumb that starts on it keeps it, however far it slides. */
@@ -58,7 +59,8 @@ class TouchStick(val x: Float, val y: Float, val r: Float) {
 
 /** Where everything sits for one console and one screen. */
 class TouchLayout(val keys: List<TouchKey>, val padX: Float, val padY: Float, val padR: Float, val stick: TouchStick? = null,
-                  /** The second stick, under the right thumb. */ val second: TouchStick? = null) {
+                  /** The second stick, under the right thumb. */ val second: TouchStick? = null,
+                  /** How far past its edge the d-pad still feels a finger, in its radius. */ val padReach: Float = 1.6f) {
     /** Every button under one finger: between two, it presses both. */
     fun at(point: Offset): Int {
         var held = 0
@@ -66,7 +68,7 @@ class TouchLayout(val keys: List<TouchKey>, val padX: Float, val padY: Float, va
         val dx = point.x - padX
         val dy = point.y - padY
         val far = hypot(dx, dy)
-        if (far > padR * 0.2f && far < padR * 1.6f) {
+        if (far > padR * 0.2f && far < padR * padReach) {
             // Eight even directions.
             if (dx < -far * 0.38f) held = held or Pad.LEFT
             if (dx > far * 0.38f) held = held or Pad.RIGHT
@@ -78,7 +80,7 @@ class TouchLayout(val keys: List<TouchKey>, val padX: Float, val padY: Float, va
 }
 
 /** A console's buttons as they are shown: libretro's button, and the name printed on the real thing. */
-private class Faces(
+internal class Faces(
     /** Under the right thumb. Two, three and six sit on a slant; four in a diamond (lower, right, left, upper) or a row. */
     val main: List<Pair<Int, String>>,
     val select: String? = "SELECT",
@@ -96,7 +98,7 @@ private class Faces(
     /** A second stick, beside the main buttons. */
     val second: Boolean = false,
 )
-private enum class Stick { None, First, Second }
+internal enum class Stick { None, First, Second }
 
 private val twoKeys = listOf(Pad.B to "B", Pad.A to "A")
 /** The whole keypad, in its own order (1 2 3 / 4 5 6 / 7 8 9 / * 0 #), as the cores' keypad patch reads it. */
@@ -106,7 +108,7 @@ private val shoulderL = Pad.L to "L"
 private val shoulderR = Pad.R to "R"
 
 /** Each from its emulator's own input code, the same as the iPhone and Windows apps name them. */
-private fun faces(system: GameSystem, wii: WiiController? = null): Faces = when (system) {
+internal fun faces(system: GameSystem, wii: WiiController? = null): Faces = when (system) {
     GameSystem.N3ds -> Faces(diamond, left = shoulderL, right = shoulderR, stick = Stick.First)
     GameSystem.GameCube -> Faces(diamond, select = null, left = Pad.L2 to "L", right = Pad.R2 to "R", right2 = Pad.R to "Z", stick = Stick.First, second = true)
     GameSystem.Wii -> when (wii) {
@@ -261,7 +263,7 @@ fun touchLayout(system: GameSystem, size: IntSize, left: Float, right: Float, to
  * controller is doing the buttons) only the picture is there to touch.
  */
 @Composable
-fun TouchPad(layout: TouchLayout?) {
+fun TouchPad(layout: TouchLayout?, skin: SkinArt? = null) {
     var held by remember { mutableIntStateOf(0) }
     var lean by remember { mutableStateOf(Offset.Zero) }
     var lean2 by remember { mutableStateOf(Offset.Zero) }
@@ -270,7 +272,7 @@ fun TouchPad(layout: TouchLayout?) {
     val density = LocalDensity.current
     val p = colours
     DisposableEffect(Unit) { onDispose { Pads.touch(0); Pads.point(null) } }
-    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = Prefs.padOpacity }.pointerInput(layout) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = if (skin != null) 1f else Prefs.padOpacity }.pointerInput(layout) {
         // The finger on the picture, if any: it keeps touching it wherever it slides.
         var pen: PointerId? = null
         var thumb: PointerId? = null
@@ -325,6 +327,10 @@ fun TouchPad(layout: TouchLayout?) {
         }
     }) {
         if (layout == null) return@Canvas
+        if (skin != null) {
+            drawSkin(skin, held or Pads.latched, lean, lean2)
+            return@Canvas
+        }
         val px = density.density
         val under = android.graphics.Paint().apply {
             isAntiAlias = true
