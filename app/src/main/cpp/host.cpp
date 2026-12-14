@@ -970,6 +970,14 @@ public:
         return size && writeWhole(path, now.data(), std::min(now.size(), size + 64));
     }
 
+    // The game from the start: the achievements start over with it.
+    void restart() {
+        call([this] {
+            core.reset();
+            if (achieving) kra_reset();
+        });
+    }
+
     bool restore(const std::string &path) {
         bool ok = false;
         call([&] {
@@ -2086,12 +2094,7 @@ JNI(void, viewport)(JNIEnv *, jobject, jint left, jint top, jint right, jint bot
 }
 
 JNI(void, run)(JNIEnv *, jobject, jboolean on) { if (auto host = game()) host->run(on); }
-JNI(void, reset)(JNIEnv *, jobject) {
-    if (auto host = game()) host->call([&host] {
-        host->core.reset();
-        if (host->achieving) kra_reset();
-    });
-}
+JNI(void, reset)(JNIEnv *, jobject) { if (auto host = game()) host->restart(); }
 JNI(void, option)(JNIEnv *env, jobject, jstring key, jstring value) {
     auto host = game();
     if (!host) return;
