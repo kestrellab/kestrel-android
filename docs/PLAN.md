@@ -23,6 +23,8 @@ and how far the work is. It is kept up to date with each build.
 2. Online play for Saturn, Nintendo 64, GameCube, Neo Geo CD, then Arcade.
 3. Smaller gaps: achievements for discs, changing discs, picture-in-picture, 7z, collections and genres, cheats and picture
    adjust, touch-button editing and skins, a core per console and game.
+   Console save folders in sync (Wi-Fi and Drive), with the iPhone's rule ids and slots: psp, wii, wiiu, vita, the
+   GameCube and PS2 cards, and iphoneos-save/<bundle id> (touchHLE's Saves/<bundle id>/ folder, a whole folder like psp).
 4. Google Drive sync, after the owner's test of getting games and saves. BIOS, system files and firmware go with every sync, both ways, without picking (the owner, 2026-12-13): a sync of everything on this device up to Drive uploads them too. Bringing them from Drive is done; sending is not built yet. No file is ever sent or kept twice, on any device (the owner, 2026-12-13, through the Windows emulators chat): the catalog lists every kind of file by SHA-256 (games, BIOS, the "textures" and "manuals" extras, as in docs/sync-format.md and the iPhone's SyncLayout); an upload skips any file whose hash is already in a device's catalog or in the folder, under any path; a download skips any file whose hash is here already (system files are still matched by path today: to do); texture packs and manuals from other devices go into the emulator's own folder.
 5. The two heaviest consoles' cores, last.
 
