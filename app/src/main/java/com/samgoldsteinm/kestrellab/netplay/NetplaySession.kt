@@ -1006,7 +1006,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
          * Consoles checked by memory rather than by state (docs/online-cores.md, section 4): PlayStation, whose states keep
          * values loading doesn't put back, and Intellivision, whose state holds pointers that differ on every run.
          */
-        private val MEMORY_SYSTEMS = setOf("ps1", "intellivision")
+        private val MEMORY_SYSTEMS = setOf("ps1", "intellivision", "saturn", "n64")
         fun byMemory(game: GameDescription) = game.system in MEMORY_SYSTEMS
 
         private fun now() = System.nanoTime()
