@@ -48,9 +48,23 @@ run() { # <what> <seconds>
     free -m; sudo dmesg 2>/dev/null | grep -iE "killed|segfault|trap" | tail -5
 }
 
-# One part only, for a quick look (the workflow's "only" input).
+# One part only, or several with commas, each in a fresh start of the app, for a quick look (the workflow's "only" input).
 take_dumps() { timeout 60 adb pull /sdcard/Android/data/$package/files/netdump "$out/netdump" > /dev/null 2>&1 || true; }
-if [ -n "${ONLY:-}" ]; then run "$ONLY" 1200; take_dumps; exit 0; fi
+if [ -n "${ONLY:-}" ]; then
+    for part in ${ONLY//,/ }; do run "$part" 1200; done
+    take_dumps
+    # A GameCube match boot after an early close (quick-close) beside a cold one (netplay-large): the same memory at every check.
+    if [ -s "$out/quick-close.txt" ] && [ -s "$out/netplay-large.txt" ]; then
+        cold=$(sed -n 's/^NET gamecube \([0-9][0-9]*\) [0-9a-f-]* \([0-9a-f-]*\)$/\1 \2/p' "$out/netplay-large.txt")
+        late=$(sed -n 's/^AFTER-CLOSE gamecube \([0-9][0-9]*\) \([0-9a-f-]*\)$/\1 \2/p' "$out/quick-close.txt")
+        if [ -n "$cold" ] && [ "$cold" = "$late" ]; then
+            echo "SAME a GameCube match boot after an early close and a cold boot: $(echo "$cold" | wc -l) memory checks"
+        else
+            echo "FAIL a GameCube match boot after an early close differs from a cold boot"; diff <(echo "$cold") <(echo "$late") | head -6
+        fi
+    fi
+    exit 0
+fi
 run all 2500
 # The online test's recordings: lines starting NET, for docs/online-cores.md.
 run netplay 900

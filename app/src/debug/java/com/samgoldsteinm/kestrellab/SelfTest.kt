@@ -247,6 +247,7 @@ object SelfTest {
     /** GameCube games closed straight after they start, as a guest's game is when the match starts it again, or a player
      *  who leaves while it loads: before its first frame and a second in, with and without a texture pack (dolphin-0016). */
     private suspend fun quickClose() {
+        matchAfterEarlyClose()
         val root = File(KestrelApp.context.filesDir, "quick-close").apply { deleteRecursively(); mkdirs() }
         val system = File(root, "system").apply { mkdirs() }
         val content = File(root, "content").apply { mkdirs() }
@@ -298,6 +299,79 @@ object SelfTest {
             val played = wait(90) { Native.frames() >= 120 }
             check("and plays", played, Native.frames())
             withContext(Dispatchers.IO) { Native.run(false); Native.stop() }
+        }
+        root.deleteRecursively()
+    }
+
+    /**
+     * A GameCube guest's match, as in a room: the game opened with the player's own settings and closed before its first
+     * frame, then started again for the match. That match boot has to be the same as a cold one (the netplay-large part's
+     * "NET gamecube" lines, from a fresh start of the app) and as one after a game that ended normally (an iPhone host's),
+     * memory hash for memory hash; and nothing of the first boot may be left behind for the second to trip on (dolphin-0016).
+     * First in its part, so that the early close is the first GameCube boot of the process, as on a guest's device.
+     */
+    private suspend fun matchAfterEarlyClose() {
+        val assets = KestrelApp.context.assets
+        val record = java.nio.ByteBuffer.wrap(assets.open("netplay/recording.kinp").use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        check("the recording is one", record.int == 0x504E494B && record.get() == 1.toByte())
+        val players = record.get().toInt()
+        val frames = record.int
+        val pads = IntArray(frames * players * 5) { if (it % 5 == 0) record.int else record.short.toInt() }
+        val root = File(KestrelApp.context.filesDir, "match-boot").apply { deleteRecursively(); mkdirs() }
+        val system = File(root, "system").apply { mkdirs() }
+        val saves = File(root, "saves").apply { mkdirs() }
+        val content = File(root, "content").apply { mkdirs() }
+        val program = assets.open("netplay/gamecube/stir.dol").use { it.readBytes() }
+        val file = File(root, "stir.dol").apply { writeBytes(program) }
+        // Dolphin's own lines go to the app's log, as in a game: the warnings are looked for there.
+        val logging = mapOf("dolphin_log_level" to "4", "dolphin_log_common_enabled" to "enabled", "dolphin_log_boot_enabled" to "enabled",
+            "dolphin_log_core_enabled" to "enabled", "dolphin_log_video_enabled" to "enabled")
+        val room = OnlinePlay.roomOptions(GameSystem.GameCube) + logging
+        com.samgoldsteinm.kestrellab.emulation.AppLog.openCore()
+        com.samgoldsteinm.kestrellab.emulation.AppLog.write("game", "starting a GameCube boot closed early, then the match's boot (self-test)")
+        // The guest's first start: its own settings, outside a match (no clock, no card folder), closed before a frame.
+        Native.env("KESTREL_NETPLAY_RTC", null)
+        Native.env("KESTREL_NETPLAY_GCI_A", null)
+        val first = withContext(Dispatchers.IO) {
+            Native.start("libdolphin_libretro.so", program, file.path, system.path, saves.path, "", content.path,
+                (GameSystem.GameCube.options() + logging).flatMap { listOf(it.key, it.value) }.toTypedArray(), false)
+        }
+        check("GameCube starts with the player's own settings", first == null, first)
+        withContext(Dispatchers.IO) { Native.stop() }
+        // The match's boot, exactly as the netplay-large part's (recordings): the room's clock, an empty card folder,
+        // the room's options and the seed.
+        suspend fun match(): List<String>? {
+            Native.env("KESTREL_NETPLAY_RTC", "1000000000")
+            Native.env("KESTREL_NETPLAY_GCI_A", File(KestrelApp.context.cacheDir, "stir-card").apply { deleteRecursively(); mkdirs() }.path)
+            val problem = withContext(Dispatchers.IO) {
+                Native.start("libdolphin_libretro.so", program, file.path, system.path, saves.path, "", content.path,
+                    (room + mapOf("kestrel_seed" to "1")).flatMap { listOf(it.key, it.value) }.toTypedArray(), false)
+            }
+            check("GameCube starts for the match", problem == null, problem)
+            if (problem != null) return null
+            val found = withContext(Dispatchers.Default) { Native.recorded(pads, players) }.orEmpty()
+            withContext(Dispatchers.IO) { Native.stop() }
+            Native.env("KESTREL_NETPLAY_RTC", null)
+            Native.env("KESTREL_NETPLAY_GCI_A", null)
+            val checks = frames / 120
+            check("GameCube plays the recording through", found.size == checks * 2 + 2, found.size)
+            if (found.size != checks * 2 + 2) return null
+            return (0 until checks).map { i -> found[i * 2 + 1].joinToString("") { "%02x".format(it) } }
+        }
+        val afterClose = match()
+        val log = withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.emulation.AppLog.sinceGameStart() }
+        check("the early close was undone", log.contains("the boot was undone"), log.lines().filter { "BOOT" in it }.takeLast(3))
+        check("the match's boot registers no event twice", !log.contains("already registered"), log.lines().filter { "already registered" in it }.take(2))
+        check("the match's boot finds SYSCONF control given back", !log.contains("s_sysconf_controlled_by_guest"), log.lines().filter { "s_sysconf" in it }.take(2))
+        val missing = log.lines().filter { "Missing OGL Extensions" in it }.map { it.substringAfter("Missing OGL Extensions:").trim() }
+        check("both boots find the same graphics driver", missing.distinct().size <= 1, missing)
+        // For tools/selftest.sh, to set beside the netplay-large part's lines from a fresh start of the app.
+        afterClose?.forEachIndexed { i, memory -> say("AFTER-CLOSE gamecube ${(i + 1) * 120} $memory") }
+        // And a match boot after a game that ended normally, as an iPhone host's is.
+        val afterGame = match()
+        if (afterClose != null && afterGame != null) {
+            val differ = afterClose.indices.firstOrNull { afterClose[it] != afterGame[it] }
+            check("a match boot after an early close has the same memory as one after a whole game", differ == null, differ?.let { "first at frame ${(it + 1) * 120}" })
         }
         root.deleteRecursively()
     }
