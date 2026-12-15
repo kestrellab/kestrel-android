@@ -7,3 +7,8 @@
 -keep class com.samgoldsteinm.kestrellab.emulation.Achievements { *; }
 -keep,includedescriptorclasses class org.libsdl.app.** { *; }
 -keep class com.samgoldsteinm.kestrellab.emulation.OldIphoneActivity { *; }
+# Apache Commons Compress names packers it can use when they are there; Kestrel Lab uses none of these.
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.brotli.dec.**
+-dontwarn org.objectweb.asm.**
+-dontwarn io.airlift.compress.**
