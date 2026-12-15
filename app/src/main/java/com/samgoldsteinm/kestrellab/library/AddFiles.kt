@@ -170,6 +170,9 @@ object AddFiles {
             return null
         }
 
+        // What an archive held (below): take and it call each other.
+        var takeFolder: (Staged, Int) -> Unit = { _, _ -> }
+
         /** One file: an archive is opened and its insides looked at the same way; anything else is sorted. */
         fun take(name: String, shown: String, uri: Uri, size: Long, staged: Staged?, depth: Int) {
             if (job?.isActive == false) return
@@ -198,7 +201,7 @@ object AddFiles {
         }
 
         /** What an archive held: a texture pack or a set of saves as a whole, or else file by file. */
-        fun takeFolder(staged: Staged, depth: Int) {
+        takeFolder = fun(staged: Staged, depth: Int) {
             val all = staged.dir.walkTopDown().maxDepth(16).filter { it.isFile }.toList()
             val paths = all.map { it.relativeTo(staged.dir).invariantSeparatorsPath }
             if (paths.isEmpty()) { left += staged.name to "There's nothing in it."; return }

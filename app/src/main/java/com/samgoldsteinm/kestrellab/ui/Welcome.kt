@@ -125,6 +125,7 @@ fun WelcomeScreen() {
         }) { _, amount -> travel += amount }
     }) {
         val sideways = maxWidth > maxHeight && maxHeight < 560.dp
+        val short = maxHeight < 640.dp
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.widthIn(max = 760.dp).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Dots(pages.size, at)
@@ -141,7 +142,7 @@ fun WelcomeScreen() {
                         Badge(page.icon, 120)
                         Words(page, Modifier.weight(1f))
                     } else Column(Modifier.widthIn(max = 560.dp), Arrangement.spacedBy(24.dp), Alignment.CenterHorizontally) {
-                        Badge(page.icon, if (maxHeight < 640.dp) 110 else 150)
+                        Badge(page.icon, if (short) 110 else 150)
                         Words(page, Modifier)
                     }
                 }
