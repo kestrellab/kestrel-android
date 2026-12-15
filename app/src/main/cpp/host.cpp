@@ -405,7 +405,7 @@ public:
         display = EGL_NO_DISPLAY;
         program = texture = before = 0;
         beforeWidth = beforeHeight = 0;
-        glowTarget = glowColour = glowDown = glowUp = 0;
+        glowTarget = glowColour = glowDown = glowUp = glowShown = glowShownTarget = glowShow = 0;
         for (Look &look : looks) look = {};
     }
 
@@ -424,9 +424,15 @@ public:
             eglMakeCurrent(display, surface, surface, context);
         }
         const int sw = ANativeWindow_getWidth(window), sh = ANativeWindow_getHeight(window);
-        glViewport(0, 0, sw, sh);
-        glClearColor(0, 0, 0, 1);
-        glClear(GL_COLOR_BUFFER_BIT);
+        // The screen is cleared only once the glow's small pictures are made: drawing elsewhere in between would make a
+        // tiled graphics chip write the screen out and read it back.
+        const auto clear = [sw, sh] {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, sw, sh);
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+        };
+        if (!frame.width || !frame.height) clear();
         if (frame.width && frame.height) {
             // The soft LCD blends in the frame before: each new frame goes in the other texture.
             const bool trail = effect == 5 && !frame.drawn3d;
@@ -477,8 +483,11 @@ public:
             }
             const int px = l + (w - pw) / 2 + int(std::lround(dx * w)), py = t + (h - ph) / 2 + int(std::lround(dy * h));
             // The game's own colours, blurred and dimmed, in the space the picture leaves.
-            if (glow && (px > 0 || py > 0 || px + pw < sw || py + ph < sh)) {
-                drawGlow(frame, shown, changed, sw, sh);
+            const bool glowing = glow && (px > 0 || py > 0 || px + pw < sw || py + ph < sh);
+            if (glowing) makeGlow(frame, shown, changed);
+            clear();
+            if (glowing) {
+                showGlow(sw, sh, px, py, pw, ph);
                 glBindTexture(GL_TEXTURE_2D, shown);
             }
             placed[0] = px;
@@ -600,6 +609,15 @@ private:
         return look;
     }
 
+    // The whole target, unturned, with uv 0 to 1 from its first row.
+    static constexpr const char *plainCorners = R"(#version 300 es
+out vec2 uv;
+void main() {
+    vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    uv = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+})";
+
     static constexpr const char *corners = R"(#version 300 es
 uniform int turn; // quarter turns, counter-clockwise
 out vec2 at;
@@ -659,15 +677,35 @@ void main() {
     }
 
     // Ambient glow. Each new frame is shrunk to 32 by 32, each point the average of 16 of the picture's, and mixed into
-    // what is there, so the light follows the game slowly; that small picture, softened once more and dimmed towards
-    // the screen's edges, is stretched over the whole screen. About a thousand points are worked out from the game, and
-    // the screen's are a few looks into a tiny picture: light work for the graphics chip, none for the emulator.
+    // what is there, so the light follows the game slowly; that is softened and dimmed towards the edges into a second
+    // 32 by 32 picture, and only that is stretched over the screen, where the game's picture leaves it: one look into a
+    // tiny picture for each point of the bars. Every step on the full screen costs as much as the game's own picture
+    // (a software renderer slowed games to a few frames a second when the softening was done there).
     static constexpr int GlowSize = 32;
-    GLuint glowTarget = 0, glowColour = 0, glowDown = 0, glowUp = 0;
+    GLuint glowTarget = 0, glowColour = 0, glowDown = 0, glowUp = 0, glowShown = 0, glowShownTarget = 0, glowShow = 0;
     GLint glowPart = -1, glowSwapped = -1, glowFlipped = -1, glowTurn = -1;
     bool glowFresh = true;
 
-    void drawGlow(const Frame &frame, GLuint shown, bool changed, int sw, int sh) {
+    // The bars' glow, over the screen outside the picture. The screen is cleared and bound.
+    void showGlow(int sw, int sh, int px, int py, int pw, int ph) {
+        glViewport(0, 0, sw, sh);
+        glUseProgram(glowShow);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, glowShown);
+        glEnable(GL_SCISSOR_TEST);
+        const int top = std::clamp(py, 0, sh), bottom = std::clamp(py + ph, 0, sh), left = std::clamp(px, 0, sw), right = std::clamp(px + pw, 0, sw);
+        // Above and below the picture across the whole width, then beside it. In GL's rows, counted from the bottom.
+        const int bars[4][4] = {{0, sh - top, sw, top}, {0, 0, sw, sh - bottom}, {0, sh - bottom, left, bottom - top}, {right, sh - bottom, sw - right, bottom - top}};
+        for (const auto &bar : bars) {
+            if (bar[2] <= 0 || bar[3] <= 0) continue;
+            glScissor(bar[0], bar[1], bar[2], bar[3]);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
+        glDisable(GL_SCISSOR_TEST);
+    }
+
+    // The glow's two small pictures, from a new frame. Off the screen; nothing is read back or made again.
+    void makeGlow(const Frame &frame, GLuint shown, bool changed) {
         if (!glowDown) {
             glowDown = glCreateProgram();
             glAttachShader(glowDown, shader(GL_VERTEX_SHADER, corners));
@@ -695,13 +733,7 @@ void main() {
             glowFlipped = glGetUniformLocation(glowDown, "flipped");
             glowTurn = glGetUniformLocation(glowDown, "turn");
             glowUp = glCreateProgram();
-            glAttachShader(glowUp, shader(GL_VERTEX_SHADER, R"(#version 300 es
-out vec2 uv;
-void main() {
-    vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-    uv = p;
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-})"));
+            glAttachShader(glowUp, shader(GL_VERTEX_SHADER, plainCorners));
             // Each point leans to its own side's colour, takes some of the other side's and of the whole picture's (so a
             // dark edge still glows), with the colour lifted a little; then it is dimmed, more towards the screen's edges.
             glAttachShader(glowUp, shader(GL_FRAGMENT_SHADER, R"(#version 300 es
@@ -732,6 +764,26 @@ void main() {
             glGenFramebuffers(1, &glowTarget);
             glBindFramebuffer(GL_FRAMEBUFFER, glowTarget);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, glowColour, 0);
+            glGenTextures(1, &glowShown);
+            glBindTexture(GL_TEXTURE_2D, glowShown);
+            glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, GlowSize, GlowSize);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glGenFramebuffers(1, &glowShownTarget);
+            glBindFramebuffer(GL_FRAMEBUFFER, glowShownTarget);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, glowShown, 0);
+            glowShow = glCreateProgram();
+            glAttachShader(glowShow, shader(GL_VERTEX_SHADER, plainCorners));
+            glAttachShader(glowShow, shader(GL_FRAGMENT_SHADER, R"(#version 300 es
+precision mediump float;
+uniform sampler2D glow;
+in vec2 uv;
+out vec4 colour;
+void main() { colour = texture(glow, uv); })"));
+            glLinkProgram(glowShow);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glowFresh = true;
         }
         glActiveTexture(GL_TEXTURE0);
@@ -753,13 +805,13 @@ void main() {
             glDisable(GL_BLEND);
             glBindTexture(GL_TEXTURE_2D, glowColour);
             glGenerateMipmap(GL_TEXTURE_2D);
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            // Softened, mixed and dimmed, still 32 by 32.
+            glBindFramebuffer(GL_FRAMEBUFFER, glowShownTarget);
+            glUseProgram(glowUp);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
             glowFresh = false;
         }
-        glViewport(0, 0, sw, sh);
-        glUseProgram(glowUp);
-        glBindTexture(GL_TEXTURE_2D, glowColour);
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
     ANativeWindow *window = nullptr;
