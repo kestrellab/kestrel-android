@@ -184,7 +184,9 @@ object SelfTest {
         check("a disc of several files has the key the other apps give it", GameDescription.discKey(tracks) ==
             "disc:8f96862db5c189bde32396668534a854f544ae8c4c51a6f15578243ca6c2c8f8:209168", GameDescription.discKey(tracks))
         val consoles = listOf(GameSystem.Atari2600, GameSystem.ColecoVision, GameSystem.Atari5200, GameSystem.Intellivision, GameSystem.NeoGeo, GameSystem.Msx, GameSystem.Ps1, GameSystem.Saturn, GameSystem.N64, GameSystem.GameCube)
-            .filter { !large || it == GameSystem.N64 || it == GameSystem.GameCube }
+            // The large ones in a part of their own ("netplay-large"), on a freshly started app: after the others, the CI's
+            // emulator has been seen to hang its graphics on them.
+            .filter { large == (it == GameSystem.N64 || it == GameSystem.GameCube) }
             .map { Console(it.id, it.core, it.label) } + if (large) emptyList() else listOf(Console("segaCD", GameSystem.Genesis.core, "Sega CD"))
         for (console in consoles) {
             // The console's folder: its program, stir.*, and our stand-ins for the files a player would give it.

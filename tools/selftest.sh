@@ -55,6 +55,9 @@ run all 2500
 # The online test's recordings: lines starting NET, for docs/online-cores.md.
 run netplay 900
 take_dumps
+# Nintendo 64 and GameCube, in a fresh start of the app.
+run netplay-large 900
+take_dumps
 # The same library on an upright phone.
 device shell wm size 1080x2340; device shell wm density 420; sleep 4
 run phone 150
