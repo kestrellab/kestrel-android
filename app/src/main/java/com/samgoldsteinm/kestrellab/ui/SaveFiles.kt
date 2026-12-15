@@ -153,8 +153,8 @@ fun SaveImportScreen() {
             result?.found?.forEach { one -> one.sure?.let { chosen[one] = it } }
             message = when {
                 result == null -> "Those files couldn't be read."
-                result.found.isEmpty() -> "There are no saves in there that Kestrel Lab can use."
-                result.ignored > 0 -> "${result.ignored} other ${if (result.ignored == 1) "file was" else "files were"} left out."
+                result.found.isEmpty() && result.left.isEmpty() -> "There are no saves in there that Kestrel Lab can use."
+                result.ignored > 0 -> "${result.ignored} other ${if (result.ignored == 1) "file isn't a save" else "files aren't saves"}, so ${if (result.ignored == 1) "it was" else "they were"} left out."
                 else -> ""
             }
         }
@@ -164,11 +164,12 @@ fun SaveImportScreen() {
         working = true
         KestrelApp.scope.launch {
             message = try {
-                val count = withContext(Dispatchers.IO) { SaveImport.commit(what) }
+                val done = withContext(Dispatchers.IO) { SaveImport.commit(what) }
                 scan = null
                 chosen.clear()
                 Share.sync()
-                "Imported $count ${if (count == 1) "save" else "saves"}. “Start again” or Play on the game's page uses it."
+                "Imported ${done.count} ${if (done.count == 1) "save" else "saves"}. “Start again” or Play on the game's page uses it." +
+                    done.problems.joinToString("") { " $it" }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (problem: Exception) {
@@ -180,8 +181,10 @@ fun SaveImportScreen() {
     }
 
     SettingsPage("Import saves") {
-        Card("Saves from other emulators", "Cartridge saves (.sav, .srm, .sa1) and DS saves (.sav, .dsv), or a zip of them, from RetroArch, Delta, mGBA, Snes9x, melonDS, DeSmuME and the like. " +
-            "Save states of other emulators can't be used.") {
+        Card("Saves from other emulators", "In-game saves from RetroArch, Dolphin, DuckStation, PCSX2, PPSSPP, Mupen64Plus, melonDS, mGBA and the like, or a zip of them: " +
+            "cartridge and DS saves (.sav, .srm, .dsv), PlayStation memory cards and saves (.mcr, .mcd, .gme, .vmp, .mcs, .psv), Nintendo 64 saves (.srm, .eep, .sra, .fla, .mpk), " +
+            "GameCube saves and cards (.gci, .gcs, .sav, .raw), PS2 memory cards (.ps2), Saturn saves (.bkr, .bcr) and Dreamcast VMUs (.bin, .vmu). " +
+            "PSP, Vita, Wii, Wii U and 3DS saves go in as their save folders, in a zip. Save states of other emulators can't be used.") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { LinkRow("Choose files") { if (!working) runCatching { pick.launch(arrayOf("*/*")) }.onFailure { App.notice = "This device has no file picker." } } }
                 if (working) CircularProgressIndicator(Modifier.size(20.dp), color = colours.v, strokeWidth = 2.5.dp)
@@ -193,13 +196,13 @@ fun SaveImportScreen() {
             Card("Found", "Tap one to say which game it is for.") {
                 found.forEach { one ->
                     val game = chosen[one]
-                    LinkRow(one.name, if (game == null) "Not imported: no game chosen" else "For ${game.title}, ${game.system.label}" + if (SaveImport.replaces(game)) ". Replaces its save" else "") { choosing = if (choosing === one) null else one }
+                    LinkRow(one.name, one.kind.what + ". " + if (game == null) "Not imported: no game chosen" else "For ${game.title}, ${game.system.label}" + if (SaveImport.replaces(one, game)) ". Replaces its save" else "") { choosing = if (choosing === one) null else one }
                     if (choosing === one) Column(Modifier.fillMaxWidth().padding(start = 16.dp)) {
                         ChoiceRow("Don't import it", "", game == null) { chosen.remove(one); choosing = null }
                         one.likely.take(12).forEach { other ->
                             ChoiceRow(other.title, other.system.label, game?.id == other.id) {
-                                // A game has one save.
-                                chosen.filterValues { it.id == other.id }.keys.forEach { chosen.remove(it) }
+                                // Two saves for the same place in one game: the last one chosen.
+                                chosen.filter { (save, game) -> save !== one && game.id == other.id && SaveImport.clash(save, one) }.keys.forEach { chosen.remove(it) }
                                 chosen[one] = other
                                 choosing = null
                             }
@@ -208,10 +211,21 @@ fun SaveImportScreen() {
                 }
             }
             if (chosen.isNotEmpty() && !working) BrandButton("Import ${chosen.size} ${if (chosen.size == 1) "save" else "saves"}", Modifier.fillMaxWidth()) {
-                if (chosen.values.any(SaveImport::replaces)) asking = true else bringIn()
+                if (chosen.any { (save, game) -> SaveImport.replaces(save, game) }) asking = true else bringIn()
             }
         }
+        val left = scan?.left.orEmpty()
+        if (left.isNotEmpty()) Card("Left out", "These can't be imported.") {
+            left.take(40).forEach { (name, reason) ->
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    Txt(name, 15f, weight = 600)
+                    Txt(reason, 13f, weight = 500, colour = Wafer.copy(alpha = 0.7f))
+                }
+            }
+            if (left.size > 40) Txt("And ${left.size - 40} more.", 13f, weight = 500, colour = Wafer.copy(alpha = 0.7f))
+        }
     }
-    if (asking) Ask("Replace these saves?", "${chosen.values.count(SaveImport::replaces)} of these games already ${if (chosen.values.count(SaveImport::replaces) == 1) "has a save" else "have saves"}. " +
+    val replacing = if (asking) chosen.count { (save, game) -> SaveImport.replaces(save, game) } else 0
+    if (asking) Ask("Replace these saves?", "$replacing of these ${if (replacing == 1) "replaces a save" else "replace saves"} already here. " +
         "What is there now is backed up first, under Save backup.", "Replace", { asking = false }) { bringIn() }
 }
