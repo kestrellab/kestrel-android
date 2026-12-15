@@ -35,7 +35,8 @@
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- The app's log, when the player shares it from Help (emulation/AppLog.kt): that one file and nothing else. -->
+        <!-- The app's log, when the player shares it from Help (emulation/AppLog.kt), and a save state shared from a game's page
+             (a copy SaveStates.shareCopy makes): those copies and nothing else. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.logs"

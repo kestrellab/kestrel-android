@@ -3,6 +3,7 @@ package com.samgoldsteinm.kestrellab.emulation
 import android.graphics.Bitmap
 import com.samgoldsteinm.kestrellab.KestrelApp
 import java.io.File
+import java.io.InputStream
 
 /**
  * Save states, named as on the iPhone (docs/sync-format.md of the Windows app): States/<game>/manual-N.state with a
@@ -15,9 +16,13 @@ class SaveState(val file: File) {
     val time = file.lastModified()
     val picture = File(file.path.removeSuffix(".state") + ".png")
     val core: String? get() = File(file.path.removeSuffix(".state") + ".core").takeIf { it.exists() }?.readText()
+    /** Brought in from a file (SaveStates.import): an empty marker beside it says so. */
+    val imported = File(file.path.removeSuffix(".state") + ".imported").exists()
+    /** Its name in the lists. */
+    val label: String get() = if (automatic) "Where you left off" else if (imported) "Imported ${number + 1}" else "Save ${number + 1}"
 
     fun delete() {
-        listOf(".state", ".png", ".core").forEach { File(file.path.removeSuffix(".state") + it).delete() }
+        listOf(".state", ".png", ".core", ".imported").forEach { File(file.path.removeSuffix(".state") + it).delete() }
     }
 }
 
@@ -38,7 +43,7 @@ object SaveStates {
 
     /** Writes the running game's state. Call away from the main thread. */
     fun write(game: String, automatic: Boolean): Boolean {
-        val name = if (automatic) "auto-0" else "manual-${(list(game).filter { !it.automatic }.maxOfOrNull { it.number } ?: -1) + 1}"
+        val name = if (automatic) "auto-0" else "manual-${next(game)}"
         val folder = folder(game)
         if (automatic) automatic(game)?.let { keepIfForeign(game, it) }
         if (!Native.save(File(folder, "$name.state").path)) return false
@@ -47,6 +52,39 @@ object SaveStates {
             picture()?.let { bitmap -> File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         }
         return true
+    }
+
+    /** The number the next ordinary state takes. */
+    private fun next(game: String) = (list(game).filter { !it.automatic }.maxOfOrNull { it.number } ?: -1) + 1
+
+    /**
+     * A state from a file becomes an ordinary one: a plain libretro state as it is, RetroArch's unwrapped (StateImport). It
+     * gets no .core file, since which emulator version wrote it isn't known, so loading simply tries it. Call away from
+     * the main thread, while the game isn't being played. Throws StateImport.Problem with words for the player.
+     */
+    fun import(game: String, input: InputStream) {
+        val folder = folder(game)
+        val received = File(folder, "import.tmp")
+        val unpacked = File(folder, "import-unpacked.tmp")
+        try {
+            StateImport.receive(input, received)
+            val name = "manual-${next(game)}"
+            val state = File(folder, "$name.state")
+            StateImport.unwrap(received, state, unpacked)
+            File(folder, "$name.imported").writeText("")
+        } finally {
+            received.delete()
+            unpacked.delete()
+        }
+    }
+
+    /** A copy of a state to hand to another app, named for its game; only the last one is kept. */
+    fun shareCopy(state: SaveState, title: String): File {
+        val folder = File(KestrelApp.context.filesDir, "share/states")
+        folder.deleteRecursively()
+        folder.mkdirs()
+        val name = "$title - ${state.label}".replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim().take(100).ifEmpty { "Save state" }
+        return state.file.copyTo(File(folder, "$name.state"), overwrite = true)
     }
 
     /** An automatic state from another emulator version can't be loaded now, but might be again: it is kept, not replaced. */

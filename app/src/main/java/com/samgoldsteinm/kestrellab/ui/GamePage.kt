@@ -10,6 +10,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.FilterNone
@@ -168,12 +170,7 @@ fun GamePage(id: String) {
                 Txt(if (left != null) "Continue" else "Play", 18f, weight = 800, lines = 1)
             }
             if (left != null) QuietButton("Start again", Modifier.fillMaxWidth()) { Session.play(game, fresh = true) }
-            if (saves.isNotEmpty()) {
-                Txt("Saves", 18f, weight = 800, modifier = Modifier.padding(top = 4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    saves.forEach { save -> SaveTile(save) { Session.play(game, save) } }
-                }
-            }
+            if (saves.isNotEmpty() || game.system.states) SavesSection(game, saves)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ArtworkTile(game)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -261,6 +258,90 @@ private fun ArtworkTile(game: Game) {
     }
 }
 
+/**
+ * The Saves section: each state (a tap plays from it; holding it, or X on a controller, offers Share and Delete), then a
+ * card to import one from a file.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SavesSection(game: Game, saves: List<SaveState>) {
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf<SaveState?>(null) }
+    var focused by remember { mutableStateOf<SaveState?>(null) }
+    var deleting by remember { mutableStateOf<SaveState?>(null) }
+    var working by remember { mutableStateOf(false) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null || working) return@rememberLauncherForActivityResult
+        working = true
+        com.samgoldsteinm.kestrellab.KestrelApp.scope.launch {
+            App.notice = try {
+                var problem: String? = null
+                val done = Session.withSaves(game.id) {
+                    problem = try {
+                        val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("no stream")
+                        input.use { SaveStates.import(game.id, it) }
+                        null
+                    } catch (e: com.samgoldsteinm.kestrellab.emulation.StateImport.Problem) { e.message }
+                    catch (e: java.io.IOException) { "That file couldn't be read." }
+                    catch (e: SecurityException) { "That file couldn't be read." }
+                }
+                if (!done) "Close the game first, then import the state." else problem ?: "Imported. It's under Saves; tap it to play from there."
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { "That didn't work. There may not be enough space." }
+            working = false
+        }
+    }
+    Txt("Saves", 18f, weight = 800, modifier = Modifier.padding(top = 4.dp))
+    if (saves.isNotEmpty()) Txt("Hold one to share or delete it.", 12f, weight = 500, colour = Color.White.copy(alpha = 0.6f))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        saves.forEach { save ->
+            Box(Modifier.onFocusChanged { if (it.hasFocus) focused = save else if (focused == save) focused = null }) {
+                SaveTile(save, onLong = { menu = save }) { Session.play(game, save) }
+                DropdownMenu(menu == save, { menu = null }) {
+                    DropdownMenuItem({ Txt("Share", 15f, weight = 600) }, { menu = null; shareState(context, game, save) },
+                        leadingIcon = { Icon(Icons.Outlined.Share, null, Modifier.size(21.dp), colours.v) })
+                    DropdownMenuItem({ Txt("Delete", 15f, weight = 600, colour = colours.rose) }, { menu = null; deleting = save },
+                        leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(21.dp), colours.rose) })
+                }
+            }
+        }
+        if (game.system.states) ImportTile(working) {
+            runCatching { pick.launch(arrayOf("*/*")) }.onFailure { App.notice = "This device has no file picker." }
+        }
+    }
+    PadKeys { key -> (key == PadKey.Secondary && focused != null).also { if (it) menu = focused } }
+    deleting?.let { save -> Ask("Delete this save?", "It can't be brought back.", "Delete", { deleting = null }) { deleting = null; Session.delete(save) } }
+}
+
+/** The last card in Saves: a state from a file, RetroArch's included. */
+@Composable
+private fun ImportTile(working: Boolean, action: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.width(168.dp).tap(12.dp, action = action), Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(4 / 3f).clip(shape).glass(12.dp, 0.18f), Alignment.Center) {
+            if (working) CircularProgressIndicator(Modifier.size(28.dp), color = colours.v, strokeWidth = 3.dp)
+            else Icon(Icons.Outlined.FileDownload, null, Modifier.size(34.dp), colours.v)
+        }
+        Txt("Import a save state", 13f, lines = 1)
+        Txt(if (working) "Importing…" else "From a file, RetroArch's too", 11f, weight = 600, colour = Color.White.copy(alpha = 0.55f), lines = 1)
+    }
+}
+
+/** Hands a copy of the state, named for its game, to whichever app the player picks. */
+private fun shareState(context: android.content.Context, game: Game, save: SaveState) {
+    com.samgoldsteinm.kestrellab.KestrelApp.scope.launch {
+        val copy = withContext(Dispatchers.IO) { runCatching { SaveStates.shareCopy(save, game.title) }.getOrNull() }
+        if (copy == null) { App.notice = "The state couldn't be copied to share. Check the free space."; return@launch }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".logs", copy)
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/octet-stream")
+            .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            .putExtra(android.content.Intent.EXTRA_SUBJECT, "${game.title}: ${save.label}")
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = android.content.ClipData.newRawUri("", uri)
+        runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share the save state").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { App.notice = "No app here can take the state." }
+    }
+}
+
 /** The game's saves, newest first, looked up again whenever one is written or removed. */
 @Composable
 fun rememberSaves(game: Game): List<SaveState> {
@@ -279,8 +360,10 @@ fun SaveTile(save: SaveState, width: Dp = 168.dp, onLong: (() -> Unit)? = null, 
     Column(Modifier.width(width).tap(12.dp, onLong = onLong, action = action), Arrangement.spacedBy(5.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(4 / 3f).glow(Color.Black.copy(alpha = 0.5f), 12.dp, 8.dp, 5.dp).clip(shape).background(Color.Black).border(1.dp, edge(0.4f, 0.08f), shape)) {
             picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            // An imported state has no picture: a sign of where it came from instead.
+            if (picture == null && save.imported) Icon(Icons.Outlined.FileDownload, null, Modifier.size(30.dp).align(Alignment.Center), Color.White.copy(alpha = 0.35f))
         }
-        Txt(if (save.automatic) "Where you left off" else "Save ${save.number + 1}", 13f, lines = 1)
+        Txt(save.label, 13f, lines = 1)
         Txt(ago(save.time), 11f, weight = 600,
             colour = Color.White.copy(alpha = 0.55f), lines = 1)
     }
