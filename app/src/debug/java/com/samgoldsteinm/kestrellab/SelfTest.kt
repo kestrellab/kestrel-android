@@ -153,7 +153,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -417,6 +417,13 @@ object SelfTest {
             memory.forEachIndexed { i, m -> say("BOOT $label ${(i + 1) * 120} $m") }
             return memory
         }
+        // 4 and 5: as cold and 2, with the emulator's plain cached interpreter (read once, before its first game).
+        if (short >= 4) Native.env("TEXEL_DOLPHIN_INTERP", "classic")
+        if (short == 4) {
+            boot("classic-cold")
+            root.deleteRecursively()
+            return
+        }
         if (short != 0) {
             // A game that plays one frame, then the match's boot: is it the playing, or how long?
             Native.env("KESTREL_NETPLAY_RTC", "1000000000")
@@ -432,7 +439,7 @@ object SelfTest {
                 else withContext(Dispatchers.Default) { Native.runQuietly(); if (short == 3) Native.state() }
                 withContext(Dispatchers.IO) { Native.stop() }
             }
-            boot(when (short) { 1 -> "after-one-frame"; 2 -> "after-a-frame-alone"; else -> "after-a-frame-and-a-state" })
+            boot(when (short) { 1 -> "after-one-frame"; 2 -> "after-a-frame-alone"; 5 -> "classic-after-a-frame"; else -> "after-a-frame-and-a-state" })
             root.deleteRecursively()
             return
         }
