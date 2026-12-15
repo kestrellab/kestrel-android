@@ -197,7 +197,7 @@ object Session {
             lock.withLock {
                 var note: String? = null
                 val wrong = withContext(Dispatchers.IO) {
-                    SystemFiles.missing(game.system)?.let { return@withContext it }
+                    SystemFiles.missing(game)?.let { return@withContext it }
                     val disc = game.system in Discs.systems
                     GameFiles.offer(if (disc) game else null)
                     if (disc && game.extension == "cue" && !DocumentsContract.isTreeUri(Uri.parse(game.uri)))

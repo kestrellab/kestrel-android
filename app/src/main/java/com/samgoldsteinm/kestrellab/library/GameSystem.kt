@@ -40,7 +40,7 @@ enum class GameSystem(
     ColecoVision("colecoVision", "ColecoVision", "CV", "gearcoleco", setOf("col", "cv", "ddp"), 0.71f, arc(-0.25f), "Coleco_-_ColecoVision", 1982),
     Atari5200("atari5200", "Atari 5200", "5200", "a5200", setOf("a52"), 0.71f, arc(-0.125f), "Atari_-_5200", 1982),
     Vectrex("vectrex", "Vectrex", "VEC", "vecx", setOf("vec"), 0.71f, arc(-0.0625f), "GCE_-_Vectrex", 1982),
-    Nes("nes", "NES", "NES", "mesen", setOf("nes", "unf", "unif"), 0.71f, arc(0f), "Nintendo_-_Nintendo_Entertainment_System", 1983),
+    Nes("nes", "NES", "NES", "mesen", setOf("nes", "unf", "unif", "fds"), 0.71f, arc(0f), "Nintendo_-_Nintendo_Entertainment_System", 1983),
     Sg1000("sg1000", "SG-1000", "SG", "gearsystem", setOf("sg", "mv"), 0.71f, arc(0.3333f), "Sega_-_SG-1000", 1983,
         mapOf("gearsystem_aspect_ratio" to "4:3 DAR")),
     MyVision("myVision", "My Vision", "MYV", "jollycv", setOf("myv"), 0.71f, arc(0.5833f), "", 1983),
@@ -196,7 +196,7 @@ enum class GameSystem(
         }
 
         /** Games of consoles that are coming later: counted when a folder is added, so nothing goes missing silently. */
-        val comingLater = setOf("cia", "xci", "nsp", "32x", "fds", "d64", "adf", "tap", "tzx")
+        val comingLater = setOf("cia", "xci", "nsp", "32x", "d64", "adf", "tap", "tzx")
 
         private fun hsb(h: Float, s: Float, v: Float) = Color.hsv(((h % 1f) + 1f) % 1f * 360f, s, v)
     }

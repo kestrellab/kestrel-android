@@ -82,7 +82,7 @@ enum class RunAhead(val label: String) {
     companion object {
         /** Consoles light enough for it, whose emulators go back to exactly where they were (the self-test compares). */
         val systems = setOf(Nes, Snes, Genesis, GameBoy, GameBoyColor, GameBoyAdvance, Ds, Sg1000, MasterSystem, GameGear, PcEngine, Atari2600, Lynx,
-            NeoGeoPocket, WonderSwan, VirtualBoy, Atari7800, Atari5200, PokemonMini)
+            NeoGeoPocket, WonderSwan, VirtualBoy, Atari7800, Atari5200, PokemonMini, Msx)
     }
 }
 

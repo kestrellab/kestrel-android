@@ -23,6 +23,8 @@ object SystemFiles {
         SystemFile("grom.bin", GameSystem.Intellivision, true, "The graphics chip"),
         SystemFile("bioscv.rom", GameSystem.CreatiVision, true, "The console's startup program"),
         SystemFile("colecovision.rom", GameSystem.ColecoVision, true, "The console's startup program", "coleco.rom"),
+        // Famicom Disk System games (.fds) start on the Disk System's own program; cartridges don't need it.
+        SystemFile("disksys.rom", GameSystem.Nes, false, "The Famicom Disk System's startup program, for its games (.fds)"),
         SystemFile("5200.rom", GameSystem.Atari5200, false, "A few games need it"),
         SystemFile("upd7801g.s01", GameSystem.SuperCassetteVision, true, "The console's startup program"),
         SystemFile("bios.sms", GameSystem.MasterSystem, false, "Shows the console's startup screen"),
@@ -88,6 +90,18 @@ object SystemFiles {
 
     fun has(name: String) = File(folder, name).exists()
     fun named(name: String) = all.firstOrNull { file -> file.name.equals(name, true) || file.alsoCalled.any { it.equals(name, true) } }
+
+    /** Null when this game can be played, else what it is waiting for: its console's files, and a Disk System game's own. */
+    fun missing(game: Game): String? {
+        if (needsDiskSystem(game.system, game.extension) && !has(DISK_SYSTEM))
+            return "Famicom Disk System games need the Disk System's own startup program, $DISK_SYSTEM (8 KB), from a Disk System of your own. " +
+                "If you have yours, add it in Settings, under System files."
+        return missing(game.system)
+    }
+
+    const val DISK_SYSTEM = "disksys.rom"
+    /** A Famicom Disk System game: Mesen plays it, with the player's own disksys.rom. */
+    fun needsDiskSystem(system: GameSystem, extension: String) = system == GameSystem.Nes && extension.equals("fds", ignoreCase = true)
 
     /** Null when this console can play, else what it is waiting for, in words for the player. */
     fun missing(system: GameSystem): String? {
