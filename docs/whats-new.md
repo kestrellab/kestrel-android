@@ -1,3 +1,6 @@
+- Online play for Sega Saturn, Nintendo 64, GameCube and Neo Geo CD, between Android devices on the same build. A GameCube match starts every device from the host's saves, and how far each trigger is pressed reaches the game.
+- Storage: choose which downloaded games to move to the SD card; a game's files move together.
+- Help: share the log of the last old iPhone game, to find out why one shows a black screen.
 - A log of the last minutes, with crash details, to share from Help when a game closes the app.
 - Games Kestrel Lab downloads can go on an SD card: Settings, Data, Storage, which also shows what uses the space and moves the games already here.
 - Updates from inside the app: turn on the update check in Settings, About; Android asks once to allow Kestrel Lab to install apps, and confirms each update.
