@@ -57,6 +57,10 @@ object Native {
     external fun aimRaw(x: Float, y: Float)
     external fun pointerReach(cx: Float, cy: Float, rx: Float, ry: Float)
     external fun onPicture(x: Float, y: Float): FloatArray?
+    /** A game on several discs: how many, and which is in (from 0). Null for one disc, or an emulator that can't change them. */
+    external fun discs(): IntArray?
+    /** The next disc in: its number from 0, or -1 when it couldn't be changed. */
+    external fun nextDisc(): Int
     external fun saveRam(): ByteArray?
     external fun takeSaveRam(bytes: ByteArray): Boolean
     external fun raInit()

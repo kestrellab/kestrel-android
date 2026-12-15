@@ -1,3 +1,4 @@
+- Games on several discs show as one game: a .m3u list, or files named (Disc 1), (Disc 2)… in one folder. Switch disc in the pause menu puts the next disc in. PlayStation, PS2, Saturn, Dreamcast, GameCube and Wii; not in an online room, where every player has to keep the same disc in.
 - Fixed: closing a GameCube or Wii game in its first moments (leaving while it loads, or a guest's game starting again for the match) no longer closes the app.
 - Pause menu: Screenshot saves the game's picture to your pictures, in Pictures › Kestrel Lab. A brightness slider sits under Game sound; with a controller, L1 and R1 dim and brighten.
 - Restart asks first, so progress since your last save isn't lost by accident. Exit game asks too when you chose it with a controller, with Keep playing picked first.

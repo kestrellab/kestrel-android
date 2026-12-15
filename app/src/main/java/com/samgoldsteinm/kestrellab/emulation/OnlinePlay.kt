@@ -237,6 +237,11 @@ object OnlinePlay {
         if (App.playing != null || busy != null) return
         leave()
         problem = null
+        // Rooms match games file by file, and a .m3u is only a list of names.
+        if (game.extension == "m3u") {
+            problem = "A game made of a disc list (.m3u) can't be played online yet. Add its first disc on its own, and play that online."
+            return
+        }
         busy = "Getting the game ready…"
         job = KestrelApp.scope.launch {
             val description = try {

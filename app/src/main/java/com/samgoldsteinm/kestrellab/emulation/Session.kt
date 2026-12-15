@@ -253,6 +253,8 @@ object Session {
                     if (game.system == GameSystem.Ps2) Native.env("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path)
                     // This emulator opens the disc's own file, not the .cue that names it.
                     val file = if (game.system == GameSystem.Ps2 && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
+                    // A game on several discs starts with all of them in the emulator's list; in a room, with the first only.
+                    val discList = if (disc && online == null) GameFiles.discList(game) else null
                     // Only a large console's match sets these (restartForMatch).
                     Native.env("KESTREL_NETPLAY_RTC", null)
                     Native.env("KESTREL_NETPLAY_GCI_A", null)
@@ -260,7 +262,7 @@ object Session {
                     // The same start, with another save folder and save file and more options: a large console's match.
                     val begin = { folder: String, battery: String, more: Array<String> ->
                         Native.start("lib${game.system.core}_libretro.so", data,
-                            if (disc) GameFiles.FOLDER + file else "${saves.path}/${game.id}.$ending",
+                            if (disc) GameFiles.FOLDER + (discList ?: file) else "${saves.path}/${game.id}.$ending",
                             // blueMSX reads its machines straight from the folder it is given; the others add their own name.
                             if (game.system == GameSystem.Msx) File(system, "bluemsx").path else system.path,
                             folder, battery, content.path, options + more, online != null)
@@ -298,6 +300,7 @@ object Session {
                 Reports.playing(game)
                 AppLog.write("game", "running: ${Native.coreName()} at ${"%.2f".format(java.util.Locale.US, Native.rate())} frames a second" + (note?.let { ", $it" } ?: ""))
                 Motion.start(game.system)
+                DiscSwitch.look()
                 Native.volume(Prefs.volume)
                 surface?.let(Native::surface)
                 applySettings()
@@ -499,6 +502,7 @@ object Session {
         AppLog.write("game", "leaving the ${game.system.label} game" + if (running) " after ${(System.currentTimeMillis() - since) / 1000} s" else " before it started")
         countTime()
         App.playing = null
+        DiscSwitch.forget()
         Pads.release()
         KestrelApp.scope.launch {
             lock.withLock {
@@ -665,6 +669,7 @@ object Session {
         if (online != null) return
         KestrelApp.scope.launch {
             val note = lock.withLock { withContext(Dispatchers.IO) { open(state) } }
+            DiscSwitch.look()
             if (note == null) resume() else App.notice = note
         }
     }

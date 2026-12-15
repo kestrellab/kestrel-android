@@ -971,6 +971,32 @@ public:
     std::atomic<uint64_t> frames{0};
     std::string coreName;
     double aspect = 4.0 / 3.0, fps = 60;
+    // A game on several discs (a .m3u): how its emulator changes them, when it can. The extended interface begins with the
+    // plain one's calls, which are all this uses.
+    retro_disk_control_ext_callback disks{};
+
+    // How many discs the emulator was given, and which is in (from 0); {0, 0} when it has no list. On the game's thread.
+    std::pair<unsigned, unsigned> discs() const {
+        if (!disks.get_num_images || !disks.get_image_index) return {0, 0};
+        return {disks.get_num_images(), disks.get_image_index()};
+    }
+
+    // The next disc in, with the tray opened and closed as on the console: its number from 0, or -1 if the emulator
+    // refused (the disc that was in stays in). What came before can't be gone back to. On the game's thread.
+    int nextDisc() {
+        if (!disks.set_eject_state || !disks.set_image_index || !disks.get_image_index || !disks.get_num_images) return -1;
+        const unsigned count = disks.get_num_images(), was = disks.get_image_index();
+        if (count < 2 || !disks.set_eject_state(true)) return -1;
+        const unsigned next = (was + 1) % count;
+        if (!disks.set_image_index(next) || !disks.set_eject_state(false)) {
+            disks.set_image_index(was);
+            disks.set_eject_state(false);
+            return -1;
+        }
+        rewind.clear();
+        LOG("disc %u of %u in", next + 1, count);
+        return int(next);
+    }
 
     // Empty when the game started, else what went wrong, in words for the player.
     std::string start(Request &&next) {
@@ -1842,6 +1868,16 @@ private:
             case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK:
                 h.keyboard = data ? static_cast<const retro_keyboard_callback *>(data)->callback : nullptr;
                 return true;
+            case RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION:
+                if (data) *static_cast<unsigned *>(data) = 1;
+                return true;
+            case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+                h.disks = {};
+                if (data) memcpy(&h.disks, data, sizeof(retro_disk_control_callback));
+                return true;
+            case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
+                h.disks = data ? *static_cast<const retro_disk_control_ext_callback *>(data) : retro_disk_control_ext_callback{};
+                return true;
             case RETRO_ENVIRONMENT_SET_MESSAGE:
                 if (auto *message = static_cast<const retro_message *>(data); message && message->msg) {
                     h.said = message->msg;
@@ -2374,6 +2410,27 @@ JNI(void, pointerReach)(JNIEnv *, jobject, jfloat cx, jfloat cy, jfloat rx, jflo
     host->reachX = rx;
     host->reachY = ry;
 }
+// A game on several discs: how many, and which is in (from 0). Null for a game on one, or an emulator that can't change them.
+JNI(jintArray, discs)(JNIEnv *env, jobject) {
+    auto host = game();
+    if (!host) return nullptr;
+    std::pair<unsigned, unsigned> found{0, 0};
+    host->call([&found, &host] { found = host->discs(); });
+    if (found.first < 2) return nullptr;
+    const jint both[2] = {jint(found.first), jint(found.second)};
+    jintArray result = env->NewIntArray(2);
+    if (result) env->SetIntArrayRegion(result, 0, 2, both);
+    return result;
+}
+// The next disc in: its number from 0, or -1 when it couldn't be changed.
+JNI(jint, nextDisc)(JNIEnv *, jobject) {
+    auto host = game();
+    if (!host) return -1;
+    int next = -1;
+    host->call([&next, &host] { next = host->nextDisc(); });
+    return next;
+}
+
 // A point on the screen as a share of the picture's width and height; null before a picture is placed.
 JNI(jfloatArray, onPicture)(JNIEnv *env, jobject, jfloat x, jfloat y) {
     auto host = game();

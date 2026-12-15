@@ -1,9 +1,13 @@
 package com.samgoldsteinm.kestrellab.emulation
 
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.library.Discs
+import com.samgoldsteinm.kestrellab.library.DiscSets
 import com.samgoldsteinm.kestrellab.library.Game
+import com.samgoldsteinm.kestrellab.library.GameSystem
+import java.io.File
 
 /** Opens a disc game's files for the emulator, which asks for them by name from a thread of its own. */
 object GameFiles {
@@ -11,13 +15,42 @@ object GameFiles {
     const val FOLDER = "/kestrel-game/"
 
     @Volatile private var game: Game? = null
+    /** The list of a game's discs the emulator is given, made by the app: its name, and the file it is kept in. */
+    @Volatile private var list: Pair<String, File>? = null
 
-    fun offer(next: Game?) { game = next }
+    fun offer(next: Game?) {
+        game = next
+        list = null
+    }
+
+    /**
+     * For a game on several discs (DiscSets): a .m3u of them, kept in the app's cache, whose name is returned to be opened
+     * as the game. Null for a game on one disc. Off the main thread, after [offer].
+     */
+    fun discList(game: Game): String? {
+        val discs = DiscSets.discs(game)?.takeIf { it.size > 1 } ?: return null
+        val own = Uri.parse(game.uri)
+        // The PlayStation 2's emulator opens a disc's own file, not the .cue that names it.
+        val names = discs.map { name ->
+            if (game.system == GameSystem.Ps2 && name.endsWith(".cue", ignoreCase = true))
+                Discs.beside(own, name)?.let(Discs::firstTrack)?.let { name.substringBeforeLast('/', "").let { folder -> if (folder.isEmpty()) it else "$folder/$it" } } ?: name
+            else name
+        }
+        val file = File(KestrelApp.context.cacheDir, "Discs/${game.id}.m3u")
+        if (runCatching { file.parentFile?.mkdirs(); file.writeText(names.joinToString("\n", postfix = "\n")) }.isFailure) return null
+        // A name no file of the player's has, so it can't hide one.
+        val name = "kestrel-discs-${game.id}.m3u"
+        list = name to file
+        return name
+    }
 
     /** Called from host.cpp. A file descriptor the emulator closes itself, or -1. */
     @JvmStatic
     fun open(name: String): Int {
         val game = game ?: return -1
+        list?.let { (own, file) ->
+            if (name.equals(own, ignoreCase = true)) return runCatching { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).detachFd() }.getOrDefault(-1)
+        }
         val own = Uri.parse(game.uri)
         val uri = if (name.equals(game.fileName, ignoreCase = true)) own else Discs.beside(own, name) ?: return -1
         return runCatching { KestrelApp.context.contentResolver.openFileDescriptor(uri, "r")?.detachFd() }.getOrNull() ?: -1

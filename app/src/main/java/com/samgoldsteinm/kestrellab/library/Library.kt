@@ -66,7 +66,7 @@ data class Game(
     /** Received from another device: the app's own copy, not the player's file. */
     val isCopy: Boolean get() = uri.startsWith("file:")
     /** A disc kept as several files, of which this one only lists the others: it can't be sent as one. */
-    val inParts: Boolean get() = system in Discs.systems && fileName.substringAfterLast('.').lowercase() in setOf("cue", "gdi")
+    val inParts: Boolean get() = system in Discs.systems && fileName.substringAfterLast('.').lowercase() in setOf("cue", "gdi", "m3u")
     val extension: String get() = fileName.substringAfterLast('.', "").lowercase()
 }
 
@@ -387,7 +387,10 @@ object Library {
         suspend fun keep() = withContext(Dispatchers.Main) {
             val batch = turn.withLock { ready.toList().also { ready.clear() } }
             val known = data.games.mapTo(mutableSetOf()) { it.id }
-            val fresh = batch.filter { game -> (trees.isEmpty() || data.folders.any { game.uri.startsWith(it) }) && game.id !in skip && known.add(game.id) }
+            val found = batch.filter { game -> (trees.isEmpty() || data.folders.any { game.uri.startsWith(it) }) && game.id !in skip && known.add(game.id) }
+            // A later disc of a game already here is part of it, not a game of its own.
+            val shown = grouped(data.games + found).mapTo(mutableSetOf()) { it.id }
+            val fresh = found.filter { it.id in shown }
             if (fresh.isNotEmpty()) {
                 added += fresh
                 val ids = fresh.mapTo(mutableSetOf()) { it.id }
@@ -421,6 +424,15 @@ object Library {
             }
         }
         keep()
+        // Each set of discs as one game: the lists of the .m3u games read again, then the later discs left out.
+        val lists = withContext(Dispatchers.IO) { data.games.filter { it.entry == null && it.extension == "m3u" }.associate { it.id to DiscSets.listed(it) } }
+        discLists.putAll(lists.filterValues { it != null }.mapValues { it.value!! })
+        val tidy = grouped(data.games)
+        if (tidy.size != data.games.size) {
+            change(data.copy(games = tidy))
+            val left = tidy.mapTo(mutableSetOf()) { it.id }
+            added.retainAll { it.id in left }
+        }
         if (tally.opened.isNotEmpty()) change(data.copy(opened = data.opened + tally.opened))
         if (added.isNotEmpty()) Manuals.gamesAdded(added)
         progress = null
@@ -439,6 +451,12 @@ object Library {
         if (!quiet && tally.unreadable > 0) lines += "${tally.unreadable} couldn't be read."
         App.notice = lines.joinToString(" ")
     }
+
+    /** The discs each .m3u game lists, as last read. */
+    private val discLists = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    /** The games with each set of discs shown once (DiscSets). */
+    private fun grouped(games: List<Game>) = DiscSets.group(games, DiscSets::folderOf) { discLists[it.id] }
 
     private const val CLOUD_ZIP = 64L shl 20
     private const val CLOUD_CARTRIDGE = 16L shl 20
@@ -476,7 +494,16 @@ object Library {
         }
         // A Dreamcast disc's tracks can be .iso files; the .gdi beside them is the game.
         if (extension == "iso" && Regex("""track\s*\d+\.iso""", RegexOption.IGNORE_CASE).matches(found.name)) return emptyList()
-        if (found.cloud && (extension == "cue" || extension == "gdi")) { tally.parts++; return emptyList() }
+        if (found.cloud && (extension == "cue" || extension == "gdi" || extension == "m3u")) { tally.parts++; return emptyList() }
+        // A list of a game's discs: the game is what its first disc is.
+        if (extension == "m3u") {
+            val list = runCatching { open(found.uri, null).use { DiscSets.playlist(String(it.readNBytes(65536), Charsets.UTF_8)) } }.getOrNull().orEmpty()
+            val first = list.firstOrNull() ?: return emptyList()
+            val disc = Discs.beside(found.uri, first) ?: return emptyList()
+            val kind = Discs.identify(disc, first.substringAfterLast('/'), folder)
+            if (kind !is Discs.Plays || kind.system !in DiscSets.systems) return emptyList()
+            return listOf(make(found, null, found.name, kind.system, found.size).also { discLists[it.id] = list })
+        }
         if (extension in Discs.extensions) return when (val kind = if (found.cloud) Discs.byName(extension, folder) else Discs.identify(found.uri, found.name, folder)) {
             is Discs.Plays -> listOf(make(found, null, found.name, kind.system, found.size))
             Discs.Later -> { tally.later++; emptyList() }
