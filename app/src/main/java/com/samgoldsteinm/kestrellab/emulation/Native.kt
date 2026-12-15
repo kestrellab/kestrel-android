@@ -48,6 +48,8 @@ object Native {
     external fun save(path: String): Boolean
     external fun load(path: String): Boolean
     external fun picture(): IntArray?
+    /** A screen effect's fragment shader, as host.cpp builds it (1 to 6, ScreenEffect's order); null for none. In effect_source.cpp. */
+    external fun effectSource(which: Int): String?
     /** How many moments to keep for rewinding, one every 15 frames, and one picture for every so many; 0 for none. */
     external fun remember(limit: Int, pictureEvery: Int)
     /** Why there are none (0 no reason, 1 it slowed the game, 2 the game has no states, 3 off), the frame the game is at,

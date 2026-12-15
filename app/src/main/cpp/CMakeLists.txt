@@ -18,7 +18,7 @@ target_compile_definitions(kestrelra PRIVATE RC_CLIENT_SUPPORTS_HASH=1)
 target_compile_options(kestrelra PRIVATE -O2 -w)
 set_target_properties(kestrelra PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
 
-add_library(kestrelhost SHARED host.cpp)
+add_library(kestrelhost SHARED host.cpp effect_source.cpp)
 target_compile_options(kestrelhost PRIVATE -O2 -Wall)
 target_link_options(kestrelhost PRIVATE -Wl,-z,max-page-size=16384)
 target_link_libraries(kestrelhost kestrelra android log EGL GLESv3 aaudio dl)

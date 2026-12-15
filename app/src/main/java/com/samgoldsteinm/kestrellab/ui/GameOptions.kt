@@ -50,7 +50,8 @@ class Option<out T>(val value: T, val label: String, val detail: String = "")
 
 /** A setting with several choices: its name, what is chosen now, and the list when it is pressed. */
 @Composable
-fun <T> PickRow(title: String, options: List<Option<T>>, chosen: T, detail: String = "", preview: (@Composable (T) -> Unit)? = null, pick: (T) -> Unit) {
+fun <T> PickRow(title: String, options: List<Option<T>>, chosen: T, detail: String = "", preview: (@Composable (T) -> Unit)? = null,
+                header: (@Composable () -> Unit)? = null, pick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f) { open = true }.padding(vertical = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -64,6 +65,7 @@ fun <T> PickRow(title: String, options: List<Option<T>>, chosen: T, detail: Stri
         title = { Txt(title, 20f, weight = 800) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                header?.invoke()
                 options.forEach { option ->
                     val leading: (@Composable () -> Unit)? = preview?.let { show -> @Composable { show(option.value) } }
                     ChoiceRow(option.label, option.detail, option.value == chosen, leading) { open = false; pick(option.value) }
@@ -73,6 +75,15 @@ fun <T> PickRow(title: String, options: List<Option<T>>, chosen: T, detail: Stri
 }
 
 fun effectOptions(choices: List<ScreenEffect>) = choices.map { Option(it, it.label, it.detail) }
+
+/** Above the effects' list: which picture their previews show. */
+@Composable
+fun EffectPreviewHeader() {
+    if (com.samgoldsteinm.kestrellab.App.playing != null)
+        SwitchRow("Show the game's picture", "Off: a sample picture. Each preview is a piece of the picture, close up.", EffectPictures.gamePicture) { EffectPictures.gamePicture = it }
+    else Txt("Each preview is a piece of a sample picture, close up. Open this from a game's pause menu to see the game's own picture.", 12f, weight = 500,
+        colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 6.dp))
+}
 fun latencyOptions() = SoundLatency.entries.map { Option(it, it.label, it.detail) }
 fun aheadOptions() = RunAhead.entries.map { Option(it, it.label) }
 fun touchPictureOptions() = TouchPicture.entries.map { Option(it, it.label, it.detail) }
@@ -91,7 +102,8 @@ fun GameSettingsRows(game: Game) {
     PickRow("Aspect ratio", PictureShape.entries.map { Option(it, it.label, it.detail) }, own.shape) { GameSettings.change(game) { copy(shape = it) } }
     if (TouchPicture.supports(system)) PickRow("Picture with touch buttons", following(Prefs.touchPicture, touchPictureOptions()), own.touchPicture,
         if (Pads.connected) "No effect while a controller is connected" else "") { GameSettings.change(game) { copy(touchPicture = it) } }
-    if (ScreenEffect.supports(system)) PickRow("Screen effect", following(ScreenEffect.default(system), effectOptions(ScreenEffect.choices(system))), own.effect) { GameSettings.change(game) { copy(effect = it) } }
+    if (ScreenEffect.supports(system)) PickRow("Screen effect", following(ScreenEffect.default(system), effectOptions(ScreenEffect.choices(system))), own.effect,
+        preview = { EffectPreview(it ?: ScreenEffect.default(system), unlit = system in ScreenEffect.gameBoyFamily) }, header = { EffectPreviewHeader() }) { GameSettings.change(game) { copy(effect = it) } }
     if (ScreenEffect.supports(system) && own.effect(system) != ScreenEffect.None)
         SwitchRow("Keep the effect when the game slows", "Off: Kestrel Lab offers to turn the effect off if the game can't keep full speed with it.", own.keepEffect) {
             GameSettings.change(game) { copy(keepEffect = it) }

@@ -169,8 +169,10 @@ fun SettingsScreen() {
                     SwitchRow("Console grid with a controller", "", Prefs.controllerGrid) { Prefs.controllerGrid = it }
                 }
                 Card("Picture", "The defaults for every game. A game can have its own, on its page or in the pause menu.") {
-                    PickRow("Screen effect, handhelds", effectOptions(ScreenEffect.choices(ScreenEffect.handhelds)), Prefs.handheldEffect, "Game Boy, Game Boy Advance, DS, Game Gear and the like") { Prefs.handheldEffect = it }
-                    PickRow("Screen effect, TV consoles", effectOptions(ScreenEffect.choices(ScreenEffect.televisions)), Prefs.televisionEffect, "NES, Super NES, Genesis, Atari and the like") { Prefs.televisionEffect = it }
+                    PickRow("Screen effect, handhelds", effectOptions(ScreenEffect.choices(ScreenEffect.handhelds)), Prefs.handheldEffect, "Game Boy, Game Boy Advance, DS, Game Gear and the like",
+                        preview = { EffectPreview(it) }, header = { EffectPreviewHeader() }) { Prefs.handheldEffect = it }
+                    PickRow("Screen effect, TV consoles", effectOptions(ScreenEffect.choices(ScreenEffect.televisions)), Prefs.televisionEffect, "NES, Super NES, Genesis, Atari and the like",
+                        preview = { EffectPreview(it) }, header = { EffectPreviewHeader() }) { Prefs.televisionEffect = it }
                     PickRow("Picture with touch buttons", touchPictureOptions(), Prefs.touchPicture, "Only while the touch buttons show. Not for DS games.") { Prefs.touchPicture = it }
                     SwitchRow("Smooth picture", "Softens the pixels instead of keeping them sharp. Not used with a screen effect.", Prefs.smoothPicture) { Prefs.smoothPicture = it }
                     SwitchRow("Ambient glow", "The game's own colours, blurred and dimmed, around the picture. NES, SNES, Game Boy, N64 and PSP.", Prefs.ambientGlow) { Prefs.ambientGlow = it }
