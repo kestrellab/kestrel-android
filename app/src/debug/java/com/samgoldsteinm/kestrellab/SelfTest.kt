@@ -153,7 +153,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = true); else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -377,7 +377,7 @@ object SelfTest {
     /** Two GameCube match boots in one start of the app, with the options an iPhone host gives its room (one thread): the
      *  first as a guest's (a cold start), the second as a host's, whose match starts the game again after playing it. A
      *  room compares their memory every 120 frames. */
-    private suspend fun matchBoots() {
+    private suspend fun matchBoots(short: Boolean = false) {
         val assets = KestrelApp.context.assets
         val record = java.nio.ByteBuffer.wrap(assets.open("netplay/recording.kinp").use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         check("the recording is one", record.int == 0x504E494B && record.get() == 1.toByte())
@@ -414,11 +414,33 @@ object SelfTest {
             memory.forEachIndexed { i, m -> say("BOOT $label ${(i + 1) * 120} $m") }
             return memory
         }
+        if (short) {
+            // A game that plays one frame, then the match's boot: is it the playing, or how long?
+            Native.env("KESTREL_NETPLAY_RTC", "1000000000")
+            Native.env("KESTREL_NETPLAY_GCI_A", File(KestrelApp.context.cacheDir, "stir-card").apply { deleteRecursively(); mkdirs() }.path)
+            val problem = withContext(Dispatchers.IO) {
+                Native.start("libdolphin_libretro.so", program, file.path, system.path, saves.path, "", content.path,
+                    room.flatMap { listOf(it.key, it.value) }.toTypedArray(), false)
+            }
+            check("GameCube starts for one frame", problem == null, problem)
+            if (problem == null) {
+                withContext(Dispatchers.Default) { Native.recorded(pads.copyOf(players * 5), players) }
+                withContext(Dispatchers.IO) { Native.stop() }
+            }
+            boot("after-one-frame")
+            root.deleteRecursively()
+            return
+        }
         val cold = boot("cold")
         val again = boot("again")
+        val third = boot("third")
         if (cold != null && again != null) {
             val differ = cold.indices.firstOrNull { cold[it] != again[it] }
             check("a match boot after a whole game has the same memory as a cold one (one thread)", differ == null, differ?.let { "first at frame ${(it + 1) * 120}" })
+        }
+        if (again != null && third != null) {
+            val differ = again.indices.firstOrNull { again[it] != third[it] }
+            check("two match boots after whole games have the same memory (one thread)", differ == null, differ?.let { "first at frame ${(it + 1) * 120}" })
         }
         root.deleteRecursively()
     }
