@@ -1,3 +1,4 @@
+- Old iPhone games drawn with OpenGL ES 2.0, such as Flappy Bird, that stayed black should now draw: the picture's buffer is attached again once it has its size, which some phones' graphics drivers need. If one still stays black, touchHLE's log (in Help, Share the app's log) now says exactly what the game draws into.
 - GameCube online: the game now runs on two processor cores in a room, which should make it less choppy. Players on other devices still stay in step.
 - Fixed: GameCube online matches start every device from the same clock, so games that use the time stay in step.
 - Old iPhone games drawn with OpenGL ES 2.0, such as Flappy Bird, that stay black: touchHLE's log (in Help, Share the app's log) now says how their first frames are drawn, read back and shown, to find where the picture is lost.

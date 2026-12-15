@@ -1,0 +1,395 @@
+diff --git a/src/frameworks/opengles/eagl.rs b/src/frameworks/opengles/eagl.rs
+index 21dfae1..f6a61c1 100644
+--- a/src/frameworks/opengles/eagl.rs
++++ b/src/frameworks/opengles/eagl.rs
+@@ -127,6 +127,10 @@ pub(super) struct EAGLContextHostObject {
+     pub stencil_renderbuffers: std::collections::HashSet<GLuint>,
+     /// The app's framebuffer and renderbuffer names (see `gles_guest`).
+     pub fbo_names: Rc<RefCell<super::gles_guest::FboNames>>,
++    /// Kestrel Lab: renderbuffers attached to this context's framebuffers,
++    /// as host (framebuffer, attachment, renderbuffer) names, kept for an
++    /// OpenGL ES 2.0 context on Android only (see `gles_guest`).
++    pub renderbuffer_attachments: Vec<(GLuint, GLenum, GLuint)>,
+     /// On iOS, the framebuffer object SDL bound as current for this
+     /// context's own view right after it was created. There is no true
+     /// "default framebuffer" 0 on iOS the way there is on desktop GL: SDL
+@@ -158,6 +162,7 @@ pub const CLASSES: ClassExports = objc_classes! {
+         vertex_arrays: Default::default(),
+         stencil_renderbuffers: Default::default(),
+         fbo_names: Default::default(),
++        renderbuffer_attachments: Vec::new(),
+         drawable_framebuffer: 0,
+     });
+     env.objc.alloc_object(this, host_object, &mut env.mem)
+@@ -367,6 +372,14 @@ pub const CLASSES: ClassExports = objc_classes! {
+         }
+     };
+ 
++    // Kestrel Lab: re-attach it where it's attached (Android, OpenGL ES 2.0).
++    super::gles_guest::renderbuffer_storage_changed(
++        env,
++        renderbuffer,
++        "renderbufferStorage:fromDrawable:",
++        (internalformat, width as GLsizei, height as GLsizei),
++    );
++
+     retain(env, drawable);
+     let host_obj = env.objc.borrow_mut::<EAGLContextHostObject>(this);
+     let maybe_old_drawable = host_obj.renderbuffer_drawable_bindings.borrow_mut().insert(
+diff --git a/src/frameworks/opengles/gles_guest.rs b/src/frameworks/opengles/gles_guest.rs
+index e277a48..8fc38f6 100644
+--- a/src/frameworks/opengles/gles_guest.rs
++++ b/src/frameworks/opengles/gles_guest.rs
+@@ -26,6 +26,7 @@ use crate::Environment;
+ use std::cell::RefCell;
+ use std::collections::HashMap;
+ use std::rc::Rc;
++use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+ use std::slice::from_raw_parts;
+ 
+ // These types are the same size in guest code (32-bit) and host code (64-bit).
+@@ -165,7 +166,197 @@ fn log_gl_errors(gles: &mut dyn GLES, when: &str) {
+                 line,
+             );
+         }
++        drop(seen);
++        // Kestrel Lab: what the framebuffer is made of, the first time.
++        static DESCRIBED: AtomicBool = AtomicBool::new(false);
++        if KESTREL_ANDROID
++            && err == 0x506 // GL_INVALID_FRAMEBUFFER_OPERATION
++            && !DESCRIBED.swap(true, Ordering::Relaxed)
++        {
++            unsafe { log_bound_framebuffer(gles, when, line) };
++        }
++    }
++}
++
++/// Kestrel Lab: notes in the log and a fix for OpenGL ES 2.0 games on
++/// Android, where some (Flappy Bird) stayed black (see
++/// [renderbuffer_storage_changed]).
++const KESTREL_ANDROID: bool = cfg!(target_os = "android");
++/// Kestrel Lab: renderbuffer storage and framebuffer attachment calls noted
++/// in the log so far (the first 10 of each).
++static STORAGE_NOTES: AtomicU32 = AtomicU32::new(0);
++static ATTACH_NOTES: AtomicU32 = AtomicU32::new(0);
++const READ_FRAMEBUFFER: GLenum = 0x8CA8;
++const DRAW_FRAMEBUFFER: GLenum = 0x8CA9;
++const READ_FRAMEBUFFER_BINDING: GLenum = 0x8CAA;
++const RENDERBUFFER_INTERNAL_FORMAT: GLenum = 0x8D44;
++
++fn note_storage() -> bool {
++    STORAGE_NOTES.fetch_add(1, Ordering::Relaxed) < 10
++}
++fn note_attach() -> bool {
++    ATTACH_NOTES.fetch_add(1, Ordering::Relaxed) < 10
++}
++
++/// Kestrel Lab: the host framebuffer bound to `target`.
++unsafe fn bound_framebuffer(gles: &mut dyn GLES, target: GLenum) -> GLuint {
++    let pname = if target == READ_FRAMEBUFFER {
++        READ_FRAMEBUFFER_BINDING
++    } else {
++        gles11::FRAMEBUFFER_BINDING_OES
++    };
++    let mut framebuffer = 0;
++    gles.GetIntegerv(pname, &mut framebuffer);
++    framebuffer as GLuint
++}
++
++/// Kestrel Lab: a renderbuffer's size and internal format, as text.
++unsafe fn describe_renderbuffer(gles: &mut dyn GLES, renderbuffer: GLuint) -> String {
++    let rb = gles11::RENDERBUFFER_OES;
++    let (mut old, mut width, mut height, mut format) = (0, 0, 0, 0);
++    gles.GetIntegerv(gles11::RENDERBUFFER_BINDING_OES, &mut old);
++    gles.BindRenderbufferOES(rb, renderbuffer);
++    gles.GetRenderbufferParameterivOES(rb, gles11::RENDERBUFFER_WIDTH_OES, &mut width);
++    gles.GetRenderbufferParameterivOES(rb, gles11::RENDERBUFFER_HEIGHT_OES, &mut height);
++    gles.GetRenderbufferParameterivOES(rb, RENDERBUFFER_INTERNAL_FORMAT, &mut format);
++    gles.BindRenderbufferOES(rb, old as GLuint);
++    format!("{}x{}, format {:#x}", width, height, format)
++}
++
++/// Kestrel Lab (Android): logs the bound framebuffer's status and what is
++/// attached to it, for the first GL_INVALID_FRAMEBUFFER_OPERATION. Names are
++/// the host's (the app's are in the attachment notes before it).
++unsafe fn log_bound_framebuffer(gles: &mut dyn GLES, when: &str, line: u32) {
++    let framebuffer = bound_framebuffer(gles, gles11::FRAMEBUFFER_OES);
++    let status = gles.CheckFramebufferStatusOES(gles11::FRAMEBUFFER_OES);
++    let mut text = format!(
++        "First GL error 0x506 ({} the call at gles_guest.rs:{}): bound framebuffer {} (host) has status {:#x}",
++        when, line, framebuffer, status,
++    );
++    for (label, attachment) in [
++        ("colour 0", gles11::COLOR_ATTACHMENT0_OES),
++        ("depth", gles11::DEPTH_ATTACHMENT_OES),
++        ("stencil", gles11::STENCIL_ATTACHMENT_OES),
++    ] {
++        let (mut type_, mut name) = (0, 0);
++        let target = gles11::FRAMEBUFFER_OES;
++        let type_pname = gles11::FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_OES;
++        let name_pname = gles11::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_OES;
++        gles.GetFramebufferAttachmentParameterivOES(target, attachment, type_pname, &mut type_);
++        if type_ != 0 {
++            gles.GetFramebufferAttachmentParameterivOES(target, attachment, name_pname, &mut name);
++        }
++        text += &format!("; {}: type {:#x}, name {}", label, type_, name);
++        if type_ as GLenum == gles11::RENDERBUFFER_OES {
++            text += &format!(" ({})", describe_renderbuffer(gles, name as GLuint));
++        }
++    }
++    // Errors from these queries aren't the app's.
++    for _ in 0..16 {
++        if gles.GetError() == 0 {
++            break;
++        }
++    }
++    log!("{}", text);
++}
++
++/// Kestrel Lab: the list of renderbuffer attachments kept for the current
++/// context, if it's an OpenGL ES 2.0 one on Android.
++fn kept_attachments(env: &mut Environment) -> Option<&mut Vec<(GLuint, GLenum, GLuint)>> {
++    if !KESTREL_ANDROID || !is_es2(env) {
++        return None;
+     }
++    Some(&mut current_ctx_host_object(env).renderbuffer_attachments)
++}
++
++/// Kestrel Lab: remembers which renderbuffer (0 for none) is attached at
++/// `attachment` of `framebuffer` (host names).
++fn keep_attachment(env: &mut Environment, framebuffer: GLuint, attachment: GLenum, renderbuffer: GLuint) {
++    if let Some(list) = kept_attachments(env) {
++        list.retain(|&(f, a, _)| (f, a) != (framebuffer, attachment));
++        if framebuffer != 0 && renderbuffer != 0 && renderbuffer != GLuint::MAX {
++            list.push((framebuffer, attachment, renderbuffer));
++        }
++    }
++}
++
++/// Kestrel Lab: called after a renderbuffer (host name) is given new storage,
++/// by `glRenderbufferStorage`, `glRenderbufferStorageMultisampleAPPLE` or
++/// `-[EAGLContext renderbufferStorage:fromDrawable:]`.
++///
++/// Flappy Bird (OpenGL ES 2.0) attaches its colour renderbuffer to its
++/// framebuffer before the renderbuffer has storage, which it gets later from
++/// `renderbufferStorage:fromDrawable:`. That is allowed, and works on iOS and
++/// on the PC, but with Android's native OpenGL ES (Adreno) the framebuffer
++/// then stays incomplete: every glClear and draw fails with
++/// GL_INVALID_FRAMEBUFFER_OPERATION and the game is black, although the
++/// same renderbuffer attached afresh is complete. So, for an OpenGL ES 2.0
++/// context on Android, the renderbuffer is attached again wherever it's
++/// attached once it has its storage, which changes nothing where the
++/// driver already got it right.
++pub fn renderbuffer_storage_changed(
++    env: &mut Environment,
++    renderbuffer: GLuint,
++    call: &str,
++    (format, width, height): (GLenum, GLsizei, GLsizei),
++) {
++    if !KESTREL_ANDROID || renderbuffer == 0 || !is_es2(env) {
++        return;
++    }
++    if note_storage() {
++        log!(
++            "{}: renderbuffer {} (host) given {}x{}, format {:#x}",
++            call,
++            renderbuffer,
++            width,
++            height,
++            format,
++        );
++    }
++    let attached: Vec<(GLuint, GLenum)> = kept_attachments(env)
++        .map(|list| {
++            list.iter()
++                .filter(|&&(_, _, r)| r == renderbuffer)
++                .map(|&(f, a, _)| (f, a))
++                .collect()
++        })
++        .unwrap_or_default();
++    if attached.is_empty() {
++        return;
++    }
++    with_ctx_and_mem(env, |gles, _mem| unsafe {
++        // OpenGL ES 3 has separate draw and read framebuffers. Only the draw
++        // one is changed (and put back), so the app's read one stays.
++        let version = gles.GetString(gles11::VERSION);
++        let es3 = !version.is_null()
++            && std::ffi::CStr::from_ptr(version as *const _)
++                .to_bytes()
++                .starts_with(b"OpenGL ES 3");
++        let target = if es3 { DRAW_FRAMEBUFFER } else { gles11::FRAMEBUFFER_OES };
++        let old = bound_framebuffer(gles, gles11::FRAMEBUFFER_OES);
++        for (framebuffer, attachment) in attached {
++            gles.BindFramebufferOES(target, framebuffer);
++            let before = gles.CheckFramebufferStatusOES(target);
++            gles.FramebufferRenderbufferOES(
++                target,
++                attachment,
++                gles11::RENDERBUFFER_OES,
++                renderbuffer,
++            );
++            let after = gles.CheckFramebufferStatusOES(target);
++            if note_storage() {
++                log!(
++                    "Attached renderbuffer {} again at {:#x} of framebuffer {} (host): status {:#x} before, {:#x} after",
++                    renderbuffer,
++                    attachment,
++                    framebuffer,
++                    before,
++                    after,
++                );
++            }
++        }
++        gles.BindFramebufferOES(target, old);
++    })
+ }
+ 
+ /// Useful for debugging
+@@ -1562,6 +1753,13 @@ fn glRenderbufferStorageOES(
+             stencils.remove(&bound);
+         }
+     }
++    // Kestrel Lab (Android, OpenGL ES 2.0)
++    renderbuffer_storage_changed(
++        env,
++        bound,
++        "glRenderbufferStorage",
++        (internalformat, width, height),
++    );
+ }
+ /// `GL_OES_stencil8`'s format. iOS only has stencil packed with depth
+ /// (`GL_OES_packed_depth_stencil`), so a separate stencil renderbuffer
+@@ -1575,6 +1773,7 @@ fn glFramebufferRenderbufferOES(
+     renderbuffertarget: GLenum,
+     renderbuffer: GLuint,
+ ) {
++    let guest_renderbuffer = renderbuffer;
+     let renderbuffer = match fbo_names(env).borrow().renderbuffers.get(&renderbuffer) {
+         _ if renderbuffer == 0 => 0,
+         Some(&host) => host,
+@@ -1600,6 +1799,26 @@ fn glFramebufferRenderbufferOES(
+             attached(gles, gles11::STENCIL_ATTACHMENT_OES),
+         )
+     });
++    // Kestrel Lab (Android, OpenGL ES 2.0): kept for
++    // renderbuffer_storage_changed, and noted in the log.
++    if kept_attachments(env).is_some() {
++        let (framebuffer, status) = with_ctx_and_mem(env, |gles, _mem| unsafe {
++            (bound_framebuffer(gles, target), gles.CheckFramebufferStatusOES(target))
++        });
++        keep_attachment(env, framebuffer, attachment, renderbuffer);
++        if note_attach() {
++            log!(
++                "glFramebufferRenderbuffer({:#x}, {:#x}, {:#x}, {} = host {}) on framebuffer {} (host): status {:#x}",
++                target,
++                attachment,
++                renderbuffertarget,
++                guest_renderbuffer,
++                renderbuffer,
++                framebuffer,
++                status,
++            );
++        }
++    }
+     if depth == 0
+         || depth == stencil
+         || !current_ctx_host_object(env)
+@@ -1637,7 +1856,27 @@ fn glFramebufferTexture2DOES(
+ ) {
+     with_ctx_and_mem(env, |gles, _mem| unsafe {
+         gles.FramebufferTexture2DOES(target, attachment, textarget, texture, level)
+-    })
++    });
++    // Kestrel Lab (Android, OpenGL ES 2.0): a texture replaces any
++    // renderbuffer there.
++    if kept_attachments(env).is_some() {
++        let (framebuffer, status) = with_ctx_and_mem(env, |gles, _mem| unsafe {
++            (bound_framebuffer(gles, target), gles.CheckFramebufferStatusOES(target))
++        });
++        keep_attachment(env, framebuffer, attachment, 0);
++        if note_attach() {
++            log!(
++                "glFramebufferTexture2D({:#x}, {:#x}, {:#x}, texture {}, level {}) on framebuffer {} (host): status {:#x}",
++                target,
++                attachment,
++                textarget,
++                texture,
++                level,
++                framebuffer,
++                status,
++            );
++        }
++    }
+ }
+ fn glGetFramebufferAttachmentParameterivOES(
+     env: &mut Environment,
+@@ -1689,27 +1928,37 @@ fn glCheckFramebufferStatusOES(env: &mut Environment, target: GLenum) -> GLenum
+ }
+ fn glDeleteFramebuffersOES(env: &mut Environment, n: GLsizei, framebuffers: ConstPtr<GLuint>) {
+     let names = fbo_names(env);
+-    with_ctx_and_mem(env, |gles, mem| {
++    let hosts: Vec<GLuint> = with_ctx_and_mem(env, |gles, mem| {
+         let n_usize: GuestUSize = n.try_into().unwrap();
+         let map = &mut names.borrow_mut().framebuffers;
+         // Names that weren't made are ignored, as in OpenGL.
+         let hosts: Vec<GLuint> = (0..n_usize)
+             .filter_map(|i| map.remove(&mem.read(framebuffers + i)))
+             .collect();
+-        unsafe { gles.DeleteFramebuffersOES(hosts.len() as _, hosts.as_ptr()) }
+-    })
++        unsafe { gles.DeleteFramebuffersOES(hosts.len() as _, hosts.as_ptr()) };
++        hosts
++    });
++    // Kestrel Lab (Android, OpenGL ES 2.0)
++    if let Some(list) = kept_attachments(env) {
++        list.retain(|(f, _, _)| !hosts.contains(f));
++    }
+ }
+ fn glDeleteRenderbuffersOES(env: &mut Environment, n: GLsizei, renderbuffers: ConstPtr<GLuint>) {
+     let names = fbo_names(env);
+-    with_ctx_and_mem(env, |gles, mem| {
++    let hosts: Vec<GLuint> = with_ctx_and_mem(env, |gles, mem| {
+         let n_usize: GuestUSize = n.try_into().unwrap();
+         let map = &mut names.borrow_mut().renderbuffers;
+         // Names that weren't made are ignored, as in OpenGL.
+         let hosts: Vec<GLuint> = (0..n_usize)
+             .filter_map(|i| map.remove(&mem.read(renderbuffers + i)))
+             .collect();
+-        unsafe { gles.DeleteRenderbuffersOES(hosts.len() as _, hosts.as_ptr()) }
+-    })
++        unsafe { gles.DeleteRenderbuffersOES(hosts.len() as _, hosts.as_ptr()) };
++        hosts
++    });
++    // Kestrel Lab (Android, OpenGL ES 2.0)
++    if let Some(list) = kept_attachments(env) {
++        list.retain(|(_, _, r)| !hosts.contains(r));
++    }
+ }
+ fn glDiscardFramebufferEXT(
+     _env: &mut Environment,
+@@ -1736,9 +1985,21 @@ fn glRenderbufferStorageMultisampleAPPLE(
+     // apply scale hack, as glRenderbufferStorageOES does
+     let factor = env.options.scale_hack.get() as GLsizei;
+     let (width, height) = (width * factor, height * factor);
+-    with_ctx_and_mem(env, |gles, _mem| unsafe {
+-        gles.RenderbufferStorageMultisampleAPPLE(target, samples, internalformat, width, height)
+-    })
++    let bound = with_ctx_and_mem(env, |gles, _mem| unsafe {
++        gles.RenderbufferStorageMultisampleAPPLE(target, samples, internalformat, width, height);
++        let mut bound = 0;
++        if KESTREL_ANDROID {
++            gles.GetIntegerv(gles11::RENDERBUFFER_BINDING_OES, &mut bound);
++        }
++        bound as GLuint
++    });
++    // Kestrel Lab (Android, OpenGL ES 2.0)
++    renderbuffer_storage_changed(
++        env,
++        bound,
++        "glRenderbufferStorageMultisampleAPPLE",
++        (internalformat, width, height),
++    );
+ }
+ fn glResolveMultisampleFramebufferAPPLE(env: &mut Environment) {
+     with_ctx_and_mem(env, |gles, _mem| unsafe {
