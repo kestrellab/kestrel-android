@@ -119,6 +119,9 @@ sealed interface Page {
     data object Labs : Page
     /** A problem report to fill in, sent through Android's share sheet; what is known already filled in. */
     data class Report(val console: String? = null, val game: String = "", val error: String = "") : Page
+    /** Settings › Crash reports, and one of them. */
+    data object CrashReports : Page
+    data class CrashReport(val id: String) : Page
 }
 
 /** The player's settings. Each is Compose state, so a change shows at once everywhere. */

@@ -265,6 +265,7 @@ fun SettingsScreen() {
                 LinkRow("What's new", "What each update brought") { WhatsNew.open() }
                 LinkRow("Help", "Answers to common questions") { App.open(Page.Help) }
                 LinkRow("Report a problem", "A short form, then the share sheet") { Reports.problem() }
+                LinkRow("Crash reports", "Games that stopped, froze or didn't start, kept on this device") { App.open(Page.CrashReports) }
                 LinkRow("Send feedback", "Ideas are welcome") { Reports.feedback() }
             }
                 UpdatesCard()

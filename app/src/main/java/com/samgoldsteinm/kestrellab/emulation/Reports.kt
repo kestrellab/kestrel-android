@@ -112,6 +112,7 @@ object Reports {
             before?.uncaughtException(thread, error)
         }
         if (!main) return
+        Watchdog.afterRestart()
         val game = runCatching { playing.takeIf { it.exists() }?.readLines() }.getOrNull()
         val setAside = SaveStates.recover()
         if (setAside != null) AppLog.write("game", "the app closed while game $setAside's state was loading: that state is set aside, Play starts the game")
@@ -120,22 +121,32 @@ object Reports {
             game != null -> "Kestrel Lab closed while playing ${game.firstOrNull()}, with no message: the emulator stopped, or Android needed the memory."
             else -> null
         }?.let { it + stateNote(setAside) }
+        val first = pending
         crash.delete()
         playing.delete()
         // Android's own record says how the app ended, when it can (Android 11 and newer); it takes a moment to read.
         Thread {
-            val exit = AppLog.exits(KestrelApp.context) ?: return@Thread
-            if (game == null || pending?.startsWith("Kestrel Lab closed while playing") != true) return@Thread
-            val console = game.getOrNull(1) ?: "game's"
-            val why = when (exit.reason) {
-                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "the $console emulator crashed" + (exit.crash?.short?.ifEmpty { null }?.let { " ($it)" } ?: "")
-                android.app.ApplicationExitInfo.REASON_ANR -> "it stopped responding, and Android closed it"
-                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "Android needed the memory"
-                android.app.ApplicationExitInfo.REASON_SIGNALED -> "Android stopped it (signal ${exit.status})"
-                else -> return@Thread
-            }
-            pending = "Kestrel Lab closed while playing ${game.first()}: $why." + stateNote(setAside)
+            refine(game, setAside)
+            // Settings › Crash reports keeps it, with what Android said.
+            val what = pending ?: dismissed ?: first
+            if (what != null && game != null) CrashReports.record(CrashReport.Kind.Closed, null, what,
+                emulator = Regex("\\(([^)]*)\\)").find(game.first())?.groupValues?.get(1).orEmpty(), gameId = game.getOrNull(2),
+                gameTitle = game.getOrNull(3), console = game.getOrNull(1))
         }.apply { isDaemon = true }.start()
+    }
+
+    private fun refine(game: List<String>?, setAside: String?) {
+        val exit = AppLog.exits(KestrelApp.context) ?: return
+        if (game == null || pending?.startsWith("Kestrel Lab closed while playing") != true) return
+        val console = game.getOrNull(1) ?: "game's"
+        val why = when (exit.reason) {
+            android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "the $console emulator crashed" + (exit.crash?.short?.ifEmpty { null }?.let { " ($it)" } ?: "")
+            android.app.ApplicationExitInfo.REASON_ANR -> "it stopped responding, and Android closed it"
+            android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "Android needed the memory"
+            android.app.ApplicationExitInfo.REASON_SIGNALED -> "Android stopped it (signal ${exit.status})"
+            else -> return
+        }
+        pending = "Kestrel Lab closed while playing ${game.first()}: $why." + stateNote(setAside)
     }
 
     private fun stateNote(setAside: String?) = if (setAside == null) "" else
@@ -146,7 +157,9 @@ object Reports {
     fun playing(game: Game?, loading: Boolean = false) {
         runCatching {
             if (game == null) playing.delete()
-            else playing.writeText("${game.system.label} (${if (loading) game.system.core else runCatching { Native.coreName() }.getOrDefault("?")})\n${game.system.label}")
+            // Then the game's id and title, for the crash report the next start keeps.
+            else playing.writeText("${game.system.label} (${if (loading) game.system.core else runCatching { Native.coreName() }.getOrDefault("?")})\n${game.system.label}" +
+                "\n${game.id}\n${game.title.replace('\n', ' ')}")
         }
     }
 

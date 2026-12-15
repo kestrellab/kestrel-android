@@ -242,6 +242,8 @@ fun Player(game: Game) {
         if (Session.stage == Session.Stage.Playing && !Session.paused) InGameNotes(game, Modifier.align(Alignment.TopCenter).offset(y = with(density) { top.toDp() } + 10.dp))
         AnimatedVisibility(Session.stage == Session.Stage.Loading, enter = fadeIn(tween(0)), exit = fadeOut(tween(220))) { Loading(game) }
         if (Session.stage == Session.Stage.Failed) GameProblem(game)
+        // A game that stops making pictures: the watchdog's question, over everything but the menus.
+        GameWatch(game)
         AnimatedVisibility(Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) { RewindView(game) }
         if (Session.liningUp != null && Session.stage == Session.Stage.Playing && !Session.paused) LiningUp()
         if (Session.paused && Session.stage == Session.Stage.Playing && com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing != null) PictureAdjustOverlay()

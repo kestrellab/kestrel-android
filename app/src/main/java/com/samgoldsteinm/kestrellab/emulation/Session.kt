@@ -397,7 +397,10 @@ object Session {
                     1 -> App.notice = "Run-ahead set to 1 frame: 2 frames slowed the game down."
                     2 -> App.notice = "Run-ahead is off for now: it slowed the game down."
                     3, 4 -> App.notice = "Run-ahead is off: this game can't use it."
-                    5 -> App.notice = "This game stopped. Its file may be damaged, or this emulator can't play it."
+                    5 -> {
+                        App.notice = "This game stopped. Its file may be damaged, or this emulator can't play it."
+                        CrashReports.record(CrashReport.Kind.Stopped, game, "This game stopped. Its file may be damaged, or this emulator can't play it.", Native.coreName())
+                    }
                 }
             }
         }

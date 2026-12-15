@@ -177,6 +177,7 @@ fun GamePage(id: String) {
             val saveFiles = if (SaveImport.takes(game.system)) rememberSaveFileImport(game) else null
             if (saves.isNotEmpty() || game.system.states || saveFiles != null) SavesSection(game, saves, saveFiles)
             if (TexturePacks.supports(game.system)) TexturePackCard(game)
+            HowItRunsCard(game)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ArtworkTile(game)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

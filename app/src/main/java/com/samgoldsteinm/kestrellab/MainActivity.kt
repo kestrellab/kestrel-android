@@ -259,6 +259,8 @@ private fun Root() {
                         Page.WhatsNew -> com.samgoldsteinm.kestrellab.ui.WhatsNewScreen()
                         Page.Labs -> com.samgoldsteinm.kestrellab.ui.LabsScreen()
                         is Page.Report -> com.samgoldsteinm.kestrellab.ui.ReportScreen(page)
+                        Page.CrashReports -> com.samgoldsteinm.kestrellab.ui.CrashReportsScreen()
+                        is Page.CrashReport -> com.samgoldsteinm.kestrellab.ui.CrashReportScreen(page.id)
                     }
                 }
             }
