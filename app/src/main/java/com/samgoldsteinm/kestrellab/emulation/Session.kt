@@ -231,7 +231,7 @@ object Session {
                         else GameSettings[game].wii ?: WiiController.suggested(Discs.wiiCode(Uri.parse(game.uri)))
                     withContext(Dispatchers.Main) { this@Session.wii = wii }
                     val chosen = if (guest) online!!.options else game.system.options() + GameLanguage.options(game.system, GameSettings[game].language) +
-                        Resolution.options(game.system, GameSettings[game].resolution) + GameSettings[game].patches(game.system) + GameSettings[game].view(game.system) +
+                        Resolution.options(game.system, GameSettings[game].resolution, GameSettings[game].performance()) + GameSettings[game].patches(game.system) + GameSettings[game].view(game.system) +
                         listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() }) +
                         // The Wii's pointer: the right stick of a controller, or a finger on the picture or an iPhone that is turned.
                         (if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected && !PhonePads.aims) "1" else "2")) +

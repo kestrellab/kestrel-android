@@ -37,6 +37,7 @@ import com.samgoldsteinm.kestrellab.emulation.PadSource
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.PictureShape
 import com.samgoldsteinm.kestrellab.emulation.Resolution
+import com.samgoldsteinm.kestrellab.emulation.PerformanceProfile
 import com.samgoldsteinm.kestrellab.emulation.RunAhead
 import com.samgoldsteinm.kestrellab.emulation.ScreenEffect
 import com.samgoldsteinm.kestrellab.emulation.SoundLatency
@@ -84,6 +85,7 @@ fun EffectPreviewHeader() {
     else Txt("Each preview is a piece of a sample picture, close up. Open this from a game's pause menu to see the game's own picture.", 12f, weight = 500,
         colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 6.dp))
 }
+fun performanceOptions() = PerformanceProfile.entries.map { Option(it, it.label, it.detail) }
 fun latencyOptions() = SoundLatency.entries.map { Option(it, it.label, it.detail) }
 fun aheadOptions() = RunAhead.entries.map { Option(it, it.label) }
 fun touchPictureOptions() = TouchPicture.entries.map { Option(it, it.label, it.detail) }
@@ -109,6 +111,8 @@ fun GameSettingsRows(game: Game) {
             GameSettings.change(game) { copy(keepEffect = it) }
         }
     val sharpness = Resolution.choices(system)
+    if (PerformanceProfile.supports(system)) PickRow("Performance", following(Prefs.performance, performanceOptions()), own.performance,
+        if (own.resolution != null) "This game's own resolution wins over it" else "Used the next time this game starts") { GameSettings.change(game) { copy(performance = it) } }
     if (sharpness.isNotEmpty()) PickRow("Resolution", listOf(Option<String?>(null, "Default (${Resolution.label(system, Resolution.usual(system).orEmpty())})")) + sharpness.mapIndexed { index, it ->
             Option(it, Resolution.label(system, it), if (index == 0) "The console's own" else if (index >= 2) "Heavy. If the game slows down, pick a lower one" else "") },
         own.resolution, "Used the next time this game starts") { GameSettings.change(game) { copy(resolution = it) } }
@@ -127,6 +131,10 @@ fun GameSettingsRows(game: Game) {
     if (system == GameSystem.Vita) PickRow("Vita touch input", com.samgoldsteinm.kestrellab.emulation.VitaTouch.entries.map { Option(it, it.label, it.detail) }, own.vitaTouch) {
         GameSettings.change(game) { copy(vitaTouch = it) }
     }
+    if (system == GameSystem.GameCube || system == GameSystem.Wii)
+        SwitchRow("Widescreen", "Draws more of the scene at the sides. Some games show glitches at the edges. Used the next time this game starts.", own.widescreen) {
+            GameSettings.change(game) { copy(widescreen = it) }
+        }
     if (system == GameSystem.Ps2) {
         SwitchRow("Widescreen", "Uses the game's widescreen patch, where there is one. Used the next time this game starts.", own.widescreen) { GameSettings.change(game) { copy(widescreen = it) } }
         SwitchRow("Sharper picture", "Uses the game's patch against flickering lines, where there is one. Used the next time this game starts.", own.sharper) { GameSettings.change(game) { copy(sharper = it) } }

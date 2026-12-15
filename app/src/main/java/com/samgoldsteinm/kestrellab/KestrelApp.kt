@@ -214,6 +214,8 @@ object Prefs {
     var playerName by text("online.name")
     var resumeGames by flag("play.resume", true)
     var rewind by flag("play.rewind", true)
+    /** Quality, Balanced or Performance for every game whose console has a choice of resolution; a game can have its own. */
+    var performance by choice("performanceProfile", com.samgoldsteinm.kestrellab.emulation.PerformanceProfile.Balanced)
     var volume by number("sound.volume", 1f)
     var settingsPart by choice("settings.part", SettingsPart.Display)
 }

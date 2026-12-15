@@ -134,6 +134,32 @@ object Resolution {
     fun usual(system: GameSystem): String? = known[system]?.let { system.options()[it.first] }
     fun options(system: GameSystem, own: String?): Map<String, String> =
         known[system]?.takeIf { own in it.second }?.let { mapOf(it.first to own!!) }.orEmpty()
+
+    /** A game's resolution: its own choice when it has one, else the performance profile's, else the console's usual. */
+    fun options(system: GameSystem, own: String?, profile: PerformanceProfile): Map<String, String> =
+        options(system, own).ifEmpty { options(system, profile.resolution(choices(system), usual(system))) }
+}
+
+/**
+ * How a game trades sharpness for speed, on the consoles with a choice of resolution, as on the iPhone. Balanced sets
+ * nothing: each console keeps its usual resolution. Performance is the console's own (the lowest); Quality is one step
+ * above the usual. Only the resolution changes, and a resolution chosen for one game always wins.
+ */
+enum class PerformanceProfile(val label: String, val detail: String) {
+    Quality("Quality", "Sharper picture, one step up in resolution. Needs a strong device and runs warmer."),
+    Balanced("Balanced", "Kestrel Lab's usual settings for each console."),
+    Performance("Performance", "The console's own resolution. Smoothest and coolest-running.");
+
+    /** The resolution this profile picks from a console's choices (lowest first), or null to leave it as it is. */
+    fun resolution(choices: List<String>, usual: String?): String? = when (this) {
+        Balanced -> null
+        Performance -> choices.firstOrNull()
+        Quality -> if (usual == null) choices.getOrNull(1) else choices.indexOf(usual).takeIf { it >= 0 }?.let { choices.getOrNull(it + 1) }
+    }
+
+    companion object {
+        fun supports(system: GameSystem) = Resolution.choices(system).isNotEmpty()
+    }
 }
 
 /** The Lynx picture's turn, as Handy's handy_rot names it. Automatic follows the cartridge; the others are for games whose header doesn't say. */
@@ -190,6 +216,8 @@ data class GameChoices(
     /** Adjust picture: where the player put the picture, held upright and held sideways. */
     val pictureUpright: PicturePlacement? = null,
     val pictureSideways: PicturePlacement? = null,
+    /** Quality, Balanced or Performance for this game; null follows Settings. */
+    val performance: PerformanceProfile? = null,
 ) {
     /** The Wii U's screen, the Lynx's turn and the Vita's touch: options the emulators read again whenever they change. */
     fun view(system: GameSystem): Map<String, String> = when (system) {
@@ -198,8 +226,14 @@ data class GameChoices(
         Vita -> mapOf("vita3k_touch" to vitaTouch.option)
         else -> emptyMap()
     }
-    fun patches(system: GameSystem): Map<String, String> = if (system != Ps2) emptyMap() else
-        mapOf("armsx2_widescreen_patches" to if (widescreen) "enabled" else "disabled", "armsx2_no_interlacing_patches" to if (sharper) "enabled" else "disabled")
+    fun patches(system: GameSystem): Map<String, String> = when (system) {
+        Ps2 -> mapOf("armsx2_widescreen_patches" to if (widescreen) "enabled" else "disabled", "armsx2_no_interlacing_patches" to if (sharper) "enabled" else "disabled")
+        // Dolphin's widescreen hack: more of the scene at the sides. Only set when chosen, so the emulator's own default
+        // (off) is untouched otherwise; it changes only what is drawn, not the console's memory.
+        GameCube, Wii -> if (widescreen) mapOf("dolphin_widescreen_hack" to "enabled") else emptyMap()
+        else -> emptyMap()
+    }
+    fun performance() = performance ?: Prefs.performance
     fun effect(system: GameSystem) = (effect?.takeIf { it.suits(system) } ?: ScreenEffect.default(system)).takeIf { ScreenEffect.supports(system) } ?: ScreenEffect.None
     fun ahead(system: GameSystem) = if (system in RunAhead.systems) runAhead ?: Prefs.runAhead else RunAhead.Off
     fun smooth() = smooth ?: Prefs.smoothPicture
@@ -231,6 +265,7 @@ data class GameChoices(
         if (swapScreens) put("swapScreens", true)
         pictureUpright?.let { put("pictureUpright", it.write()) }
         pictureSideways?.let { put("pictureSideways", it.write()) }
+        performance?.let { put("performance", it.name) }
     }
 
     companion object {
@@ -239,7 +274,7 @@ data class GameChoices(
         fun read(from: JSONObject) = readFirst(from).copy(lynxRotation = from.pick<LynxRotation>("lynxRotation") ?: LynxRotation.Automatic,
             vitaTouch = from.pick<VitaTouch>("vitaTouch") ?: VitaTouch.Front, screens = from.pick<ScreenLayout>("screens") ?: ScreenLayout.Automatic,
             swapScreens = from.optBoolean("swapScreens"), pictureUpright = PicturePlacement.read(from.optString("pictureUpright").ifEmpty { null }),
-            pictureSideways = PicturePlacement.read(from.optString("pictureSideways").ifEmpty { null }))
+            pictureSideways = PicturePlacement.read(from.optString("pictureSideways").ifEmpty { null }), performance = from.pick<PerformanceProfile>("performance"))
 
         private fun readFirst(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick<TouchPicture>("touchPicture"),
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),

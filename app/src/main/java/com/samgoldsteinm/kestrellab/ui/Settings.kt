@@ -175,6 +175,8 @@ fun SettingsScreen() {
                         preview = { EffectPreview(it) }, header = { EffectPreviewHeader() }) { Prefs.televisionEffect = it }
                     PickRow("Picture with touch buttons", touchPictureOptions(), Prefs.touchPicture, "Only while the touch buttons show. Not for DS games.") { Prefs.touchPicture = it }
                     SwitchRow("Smooth picture", "Softens the pixels instead of keeping them sharp. Not used with a screen effect.", Prefs.smoothPicture) { Prefs.smoothPicture = it }
+                    PickRow("Performance", performanceOptions(), Prefs.performance, "For N64, Dreamcast, PSP, GameCube, Wii, 3DS, PS2 and Vita. A game can have its own; " +
+                        "a resolution chosen for a game wins. Used the next time a game starts.") { Prefs.performance = it }
                     SwitchRow("Ambient glow", "The game's own colours, blurred and dimmed, around the picture. NES, SNES, Game Boy, N64 and PSP.", Prefs.ambientGlow) { Prefs.ambientGlow = it }
                 }
                 Card("While playing") {
