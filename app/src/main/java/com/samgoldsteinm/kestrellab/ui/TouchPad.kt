@@ -350,7 +350,7 @@ fun TouchPad(layout: TouchLayout?, skin: SkinArt? = null) {
  * buttons lit, sticks leaning by `lean` and `lean2`. `px` is the screen's density.
  */
 fun DrawScope.drawGlassPad(layout: TouchLayout, held: Int, latched: Int, lean: Offset, lean2: Offset, measurer: TextMeasurer, px: Float, fontScale: Float,
-                           brand: Color, tint: Color?) {
+                           brand: Brush, tint: Color?) {
     val under = android.graphics.Paint().apply {
         isAntiAlias = true
         color = android.graphics.Color.argb(120, 0, 0, 0)
