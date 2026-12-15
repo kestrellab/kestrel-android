@@ -147,6 +147,7 @@ fun SettingsScreen() {
     val context = LocalContext.current
     val add = rememberAddGames()
     var removing by remember { mutableStateOf<String?>(null) }
+    var refetching by remember { mutableStateOf(false) }
     val part = Prefs.settingsPart
     SettingsPage("Settings", tabs = {
         Row(Modifier.widthIn(max = 720.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
@@ -190,6 +191,10 @@ fun SettingsScreen() {
                     PickRow("Sound delay", latencyOptions(), Prefs.latency) { Prefs.latency = it }
                 }
                 AchievementsCard()
+                AchievementConsolesCard()
+                Card("Kestrel Labs", "Experiments, each off until you turn it on.") {
+                    LinkRow("Kestrel Labs", if (Labs.showTouches) "Show touches is on" else "Show touches, for recordings") { App.open(Page.Labs) }
+                }
             }
             SettingsPart.Library -> {
                 Card("Games", "The games stay where they are. Kestrel Lab can only read the folders you choose, and never changes them.") {
@@ -210,6 +215,7 @@ fun SettingsScreen() {
                     val all = Art.All
                     LinkRow(if (all.running) "Stop looking for covers" else "Find all missing covers",
                         if (all.running) "${all.done} of ${all.total}, ${all.found} found" else all.report ?: "Looks every game without one up now") { if (all.running) all.stop() else all.start() }
+                    if (!all.running) LinkRow("Fetch all artwork again", "Every game's automatic artwork looked up afresh. Pictures you picked yourself stay.") { refetching = true }
                 }
                 Card("Manuals") {
                     LinkRow("Game manuals", if (Manuals.Batch.running) "Looking: ${Manuals.Batch.done} of ${Manuals.Batch.total}, ${Manuals.Batch.found} found"
@@ -222,6 +228,7 @@ fun SettingsScreen() {
                     SwitchRow("Rumble", "Shakes the controller when the game does, or taps this device gently without one.", Prefs.rumble) { Prefs.rumble = it }
                     if (Prefs.rumble) SliderRow("Rumble strength", "${(Prefs.rumbleStrength * 100).toInt()}%", Prefs.rumbleStrength, 0.1f..1f) { Prefs.rumbleStrength = it }
                 }
+                ControllerHelpCard()
                 PhonePadsCard()
                 PadClientCard()
                 Card("Touch buttons") {
@@ -250,10 +257,11 @@ fun SettingsScreen() {
                 }
             }
             SettingsPart.About -> {
-                Card("Help and feedback", "Emails open in your email app, with this device's details filled in and no game titles. Nothing is sent until you send it. " +
-                    "The app's log (in Help) stays on this device unless you share it.") {
+                Card("Help and feedback", "A report goes through Android's share sheet and feedback opens your email app, each with this device's details and no game titles. " +
+                    "Nothing is sent until you send it. The app's log stays on this device unless you share it.") {
+                LinkRow("What's new", "What each update brought") { WhatsNew.open() }
                 LinkRow("Help", "Answers to common questions") { App.open(Page.Help) }
-                LinkRow("Report a problem") { Reports.problem() }
+                LinkRow("Report a problem", "A short form, then the share sheet") { Reports.problem() }
                 LinkRow("Send feedback", "Ideas are welcome") { Reports.feedback() }
             }
                 UpdatesCard()
@@ -266,6 +274,8 @@ fun SettingsScreen() {
             }
         }
     }
+    if (refetching) Ask("Fetch all artwork again?", "Every game's covers and art found automatically are looked up again, and replaced where something is found. " +
+        "Pictures you chose yourself (from this version on), and games whose artwork you removed, stay as they are.", "Fetch again", { refetching = false }) { Art.All.start(again = true) }
     removing?.let { folder ->
         Ask("Remove ${Library.folderName(folder)}?", "Its games leave the library. The files, saves and save states are kept.", "Remove",
             { removing = null }) { Library.removeFolder(folder) }
@@ -296,6 +306,21 @@ private fun UpdatesCard() {
 }
 
 private const val MB = 1024 * 1024
+
+/** Which button does what in the menus, for a controller (MainActivity and the screens' PadKeys). */
+@Composable
+private fun ControllerHelpCard() {
+    Card("A controller in the menus") {
+        listOf("Move" to "D-pad or left stick", "Choose, or play the game in front" to "A", "Back" to "B", "The game's page, or more for the one in front" to "X",
+            "Favourite" to "Y", "Previous or next console" to "L1 and R1", "Quick menu" to "Start",
+            "The game's menu while playing" to "Start and Select together, or the Home button", "Back to the game from its menu" to "Start").forEach { (what, button) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Txt(what, 14f, weight = 600, modifier = Modifier.weight(1f))
+                Txt(button, 14f, weight = 700, colour = colours.v)
+            }
+        }
+    }
+}
 
 /** The code that lets a phone in, as a picture for its camera and as a number. */
 @Composable

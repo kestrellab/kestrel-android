@@ -107,6 +107,12 @@ sealed interface Page {
     /** What to bring from the iPhone, or to send to it: the list of consoles, or one of them. */
     data class WifiGet(val system: String? = null, /** From Google Drive, not over Wi-Fi. */ val drive: Boolean = false) : Page
     data class WifiSend(val system: String? = null) : Page
+    /** docs/whats-new.md, after an update and from Settings › About. */
+    data object WhatsNew : Page
+    /** Kestrel Labs: experiments, off until the player turns them on. */
+    data object Labs : Page
+    /** A problem report to fill in, sent through Android's share sheet; what is known already filled in. */
+    data class Report(val console: String? = null, val game: String = "", val error: String = "") : Page
 }
 
 /** The player's settings. Each is Compose state, so a change shows at once everywhere. */

@@ -40,7 +40,7 @@ and how far the work is. It is kept up to date with each build.
 | Box art by name | libretro-thumbnails, written. SteamGridDB and ScreenScraper need logins, kept in GitHub secrets: to do |
 | Collections, genres, release years | To do |
 | Adding games | Android's folder picker. Games stay where they are and are read in place. Zip: written. 7z: to do |
-| What's new, tips, welcome pages, help and feedback, 9 languages | To do |
+| What's new, tips, welcome pages, help and feedback, 9 languages | What's new (docs/whats-new.md, bundled by the build), help, the report form (share sheet) and feedback written. Welcome pages and tips: to do. English only |
 
 ### Playing
 
@@ -50,13 +50,13 @@ and how far the work is. It is kept up to date with each build.
 | Touch buttons, skins, moving buttons | One built-in set with size and opacity. Editing and skins: to do |
 | Controllers, remapping, several players | Standard Android controllers, with mappings for a console or a game, rumble and held touch buttons |
 | Save states, resume | Written. Each records its core; another core refuses it with a sentence |
-| Run-ahead, screen effects, sound delay, language, per-game settings, clock, frame rate | Written. To do: the effects' live preview in Settings, and the offer to turn one off when a game slows |
+| Run-ahead, screen effects, sound delay, language, per-game settings, clock, frame rate | Written. The offer to turn one off when a game slows, with Keep per game: written. To do: the effects' live preview in Settings |
 | Rewind and its timeline | Written: the moments are kept in the host, `ui/Rewind.kt` shows them |
 | Cheats, picture adjust, core options | To do (step 5) |
 | Save backup and import | Written: `library/SaveFiles.kt`. A backup has the iPhone's layout; save states are only for this app |
-| Settings still to port | Welcome and what's new, Kestrel Labs |
+| Settings still to port | Welcome pages. Kestrel Labs has Show touches; heavy rewind and PS2 speed-ups for any game: to do |
 | Core choice per console and game | To do, after the first core of each console |
-| RetroAchievements | Written: rcheevos v12.5.0, cartridge games. Discs: to do. Signing in not yet tried |
+| RetroAchievements | Written: rcheevos v12.5.0, cartridge games, challenge badges, the list of consoles. Discs: to do. Signing in not yet tried |
 | Picture in Picture, playing on a TV | Second display written. Picture-in-picture: to do |
 | Game translation | To do: needs an on-device text reader with a free licence |
 | Online play by room code | Written: `netplay/` (the iPhone session's), `emulation/OnlinePlay.kt`, `ui/Online.kt`; docs/netplay.md is the design. The owner has played Super Mario Bros. online with it; other games and consoles are not yet tried on real devices |

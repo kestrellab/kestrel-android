@@ -83,6 +83,8 @@ object Art {
     fun file(id: String, kind: ArtKind = ArtKind.Box) = File(folder, "$id.${kind.ending}")
     /** Left when the player removes a game's pictures, so they aren't found again by themselves. */
     private fun removed(id: String) = File(folder, "$id.removed")
+    /** Left when the player picks a picture of their own, so Fetch all artwork again leaves the game's artwork alone. */
+    private fun mine(id: String) = File(folder, "$id.mine")
 
     /** Which shapes each game has, so nothing looks on the disk while it is drawn. */
     private val kinds = mutableStateMapOf<String, Set<ArtKind>>()
@@ -399,6 +401,7 @@ object Art {
         KestrelApp.scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching { put(game.id, KestrelApp.context.contentResolver.openInputStream(picture)!!.use { it.readBytes() }, kind) }.getOrDefault(false)
+                    .also { if (it) runCatching { mine(game.id).writeText("") } }
             }
             if (ok) changed(game.id, kind)
             App.notice = if (ok) "That's its ${kind.caption.lowercase()} now." else "That picture couldn't be used. Try another."
@@ -419,6 +422,7 @@ object Art {
 
     private fun clear(id: String) {
         ArtKind.entries.forEach { file(id, it).delete() }
+        mine(id).delete()
         for (mark in listOf("nohero2", "nowide2", "noportrait2")) File(folder, "$id.$mark").delete()
     }
 
@@ -557,6 +561,7 @@ object Art {
 
     suspend fun use(game: Game, choice: Choice, kind: ArtKind = ArtKind.Box): Boolean {
         val ok = runCatching { withContext(Dispatchers.IO) { choice.whole() }?.let { put(game.id, it, kind) } }.getOrNull() == true
+        if (ok) withContext(Dispatchers.IO) { runCatching { mine(game.id).writeText("") } }
         if (ok) changed(game.id, kind)
         return ok
     }
@@ -590,7 +595,11 @@ object Art {
         ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { decoder, _, _ -> decoder.setTargetSampleSize(8) }
     }.isSuccess
 
-    /** Every game without a cover, looked up one after another, four at a time, however recently there was none. */
+    /**
+     * Every game without a cover, looked up one after another, four at a time, however recently there was none. Again:
+     * every game's automatic artwork, looked up afresh and replaced where something is found; pictures the player chose
+     * and games whose artwork they removed are left alone.
+     */
     object All {
         var running by mutableStateOf(false)
             private set
@@ -604,7 +613,7 @@ object Art {
             private set
         private var job: Job? = null
 
-        fun start() {
+        fun start(again: Boolean = false) {
             if (running) return
             running = true
             total = 0
@@ -616,7 +625,9 @@ object Art {
                 var stopped = true
                 try {
                     val games = Library.games
-                    val waiting = ArrayDeque(withContext(Dispatchers.IO) { games.filter { !file(it.id).exists() && !removed(it.id).exists() } })
+                    val waiting = ArrayDeque(withContext(Dispatchers.IO) {
+                        games.filter { !removed(it.id).exists() && if (again) !mine(it.id).exists() else !file(it.id).exists() }
+                    })
                     total = waiting.size
                     List(4) {
                         launch {
@@ -627,9 +638,16 @@ object Art {
                                 working[game.id] = true
                                 try {
                                     val data = withContext(Dispatchers.IO) { withTimeout(30_000) { find(game) } }
-                                    if (data != null && put(game.id, data)) {
+                                    if (data != null && !(again && mine(game.id).exists()) && put(game.id, data)) {
                                         found++
-                                        changed(game.id)
+                                        // The other shapes are looked for again when next shown (only once this one came, so the connection works).
+                                        if (again) {
+                                            withContext(Dispatchers.IO) {
+                                                listOf(ArtKind.Wide, ArtKind.Portrait, ArtKind.Banner).forEach { file(game.id, it).delete() }
+                                                for (mark in listOf("nohero2", "nowide2", "noportrait2")) File(folder, "${game.id}.$mark").delete()
+                                            }
+                                            forget(game.id)
+                                        } else changed(game.id)
                                     }
                                 } catch (_: TimeoutCancellationException) {
                                     unasked++
@@ -650,9 +668,9 @@ object Art {
                     running = false
                     report = when {
                         stopped -> "Stopped after $done of $total. $found found."
-                        total == 0 -> "Every game has a cover."
+                        total == 0 -> if (again) "No game has artwork found automatically." else "Every game has a cover."
                         unasked == total -> "The places covers come from didn't answer. Check the connection and try again."
-                        else -> "Found $found of $total." + if (unasked > 0) " $unasked couldn't be asked about: try those again later." else ""
+                        else -> (if (again) "Fetched again for $found of $total. Your own picks stayed." else "Found $found of $total.") + if (unasked > 0) " $unasked couldn't be asked about: try those again later." else ""
                     }
                 }
             }

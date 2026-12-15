@@ -71,6 +71,25 @@ android {
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
 
+// docs/whats-new.md, which is also each release's notes, goes into the app as assets/whats-new.md for the What's New page.
+abstract class WhatsNewAsset : DefaultTask() {
+    @get:InputFile abstract val notes: RegularFileProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+    @TaskAction fun copy() {
+        val folder = output.get().asFile.apply { mkdirs() }
+        notes.get().asFile.copyTo(File(folder, "whats-new.md"), overwrite = true)
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val task = tasks.register<WhatsNewAsset>("whatsNewAsset" + variant.name.replaceFirstChar { it.uppercase() }) {
+            notes.set(rootProject.layout.projectDirectory.file("docs/whats-new.md"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(task, WhatsNewAsset::output)
+    }
+}
+
 kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
 
 dependencies {

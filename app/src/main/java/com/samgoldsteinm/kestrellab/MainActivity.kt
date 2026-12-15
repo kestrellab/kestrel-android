@@ -5,6 +5,7 @@ import com.samgoldsteinm.kestrellab.emulation.PadClient
 import android.content.Intent
 import com.samgoldsteinm.kestrellab.emulation.PhonePads
 import com.samgoldsteinm.kestrellab.ui.raised
+import com.samgoldsteinm.kestrellab.ui.showTouches
 import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
             Library.load()
             SelfTest.begin(this@MainActivity)
             com.samgoldsteinm.kestrellab.emulation.Achievements.start()
+            com.samgoldsteinm.kestrellab.ui.WhatsNew.atStart()
         }
         KestrelApp.scope.launch { com.samgoldsteinm.kestrellab.sync.Updates.start(applicationContext) }
         setContent { KestrelTheme { Root() } }
@@ -220,7 +222,8 @@ private fun Root() {
     Box(Modifier.fillMaxSize().background(colours.graphite)) {
         val playing = App.playing
         if (playing != null) {
-            Player(playing)
+            // Kestrel Labs › Show touches watches over the whole game, its buttons and its menus.
+            Box(Modifier.fillMaxSize().showTouches(com.samgoldsteinm.kestrellab.ui.Labs.showTouches)) { Player(playing) }
         } else {
             // Only the screen in front is there at all, so a controller can't wander into one behind it.
             Crossfade(App.pages.lastOrNull(), animationSpec = tween(180), label = "page") { page ->
@@ -249,6 +252,9 @@ private fun Root() {
                         is Page.WifiGet -> WifiGetScreen(page.system, page.drive)
                         Page.Drive -> DriveScreen()
                         is Page.WifiSend -> WifiSendScreen(page.system)
+                        Page.WhatsNew -> com.samgoldsteinm.kestrellab.ui.WhatsNewScreen()
+                        Page.Labs -> com.samgoldsteinm.kestrellab.ui.LabsScreen()
+                        is Page.Report -> com.samgoldsteinm.kestrellab.ui.ReportScreen(page)
                     }
                 }
             }
