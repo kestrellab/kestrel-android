@@ -163,6 +163,8 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private var resynced = 0L
     private var stalled = 0L
     private var stallShown = false
+    /** Message types already said not to be understood: each is logged once. */
+    private val unknown = HashSet<Int>()
 
     // The ticker's.
     private var probed = 0L
@@ -170,6 +172,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private var showed = 0L
 
     init {
+        log(if (hosting) "opening a room for ${describe(game)}" else "joining room $wanted")
         names[0] = if (hosting) this.name else null
         if (hosting) start(0, 1)
         thread(name = "netplay-lobby", isDaemon = true) { enter() }
@@ -184,6 +187,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             game = game?.copy(options = options)
             if (frameRate > 1) this.frameRate = frameRate
             attached = true
+            log("the game is running here: ${options.size} options go to whoever joins, at ${"%.2f".format(java.util.Locale.US, frameRate)} frames a second")
             show()
         }
         welcome()
@@ -195,6 +199,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             if (closed || hosting || accepted || players[0] == null) return
             accepted = true
             syncing = true
+            log("the host's game is open here: connecting")
             show()
         }
         answer()
@@ -203,6 +208,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     /** The joiner can't play the host's game. `why` is for the host to read ("they don't have the game"), `problem` for here. */
     fun decline(why: String, problem: String? = null, code: String? = null) {
         val to = synchronized(lock) { hostId }
+        log("can't join: $why${code?.let { " (code $it)" }.orEmpty()}")
         end(problem) { if (to != null) lobby.signal(to, buildJsonObject { put("kind", "no"); put("why", why); code?.let { put("code", it) } }) }
     }
 
@@ -211,6 +217,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
      * host that can change waits for the answer, and this device stays for a minute for its second welcome.
      */
     fun declineBuild(can: List<String>, problem: String) {
+        log("another emulator build than the host's; this device has ${can.joinToString()}")
         val (to, stay) = synchronized(lock) {
             val stay = twoWay && !closed
             if (stay) {
@@ -229,7 +236,10 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     }
 
     /** Leaves the room. From any thread. */
-    fun leave() = end(null)
+    fun leave() {
+        if (synchronized(lock) { !closed }) log("this player left the room")
+        end(null)
+    }
 
     /**
      * Before each frame. 0: not yet, ask again in a moment. 1: run one. 2: run one, then ask again at once, because this game is
@@ -248,6 +258,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         if (taking >= 0) { if (large()) startMatch(game, taking) else give(game, taking) }
         if (loading != null) load(game, loading.first, loading.second)
         val starting = synchronized(lock) { restartFor.also { restartFor = null } }
+        if (starting != null) log("starting the game again for the match (generation ${starting.first}): ${starting.second.size} saves, ${starting.second.values.sumOf { it.size } / 1024} KB, clock ${starting.third}")
         if (starting != null && !game.restart(starting.second, starting.third) { restarted(starting.first) }) {
             end("This game can't be started again for a match")
             return alone(game)
@@ -350,7 +361,9 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     /** The game has started again for that start: the host counts itself ready, a joiner tells the host. */
     private fun restarted(at: Int) {
         synchronized(lock) {
-            if (closed || at != generation) return
+            if (closed) return
+            if (at != generation) return log("started again for generation $at, which is out of date")
+            log("started again for the match, ready (generation $at)")
             if (hosting) { selfReady = true; go() } else players[0]?.waiting?.addLast(message(READY, 4) { putInt(at) })
         }
     }
@@ -406,7 +419,9 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             return end("The lobby didn't answer. Check the internet connection and try again.")
         }
         synchronized(lock) { lobbyOpen = !closed; entered = true; show() }
+        log("in the lobby: room ${synchronized(lock) { code }}")
         lobby.listen(::heard)
+        log("the lobby's connection closed")
         val lost = synchronized(lock) {
             lobbyOpen = false
             if (hosting && !closed) tell("The lobby has gone, so no one else can join")
@@ -417,7 +432,9 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     }
 
     private fun heard(message: JsonObject) {
-        when (message.text("t")) {
+        val type = message.text("t")
+        if (type != "signal") log("the lobby: ${type ?: "a message without a type"}")
+        when (type) {
             "joined" -> {
                 val me = message.text("you")
                 synchronized(lock) { if (!hosting) hostId = message.text("host") }
@@ -463,6 +480,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             if (closed || !hosting || !gathered || !attached || game == null) return
             players.filterNotNull().filter { !it.welcomed }.map { player ->
                 player.welcomed = true
+                log("welcoming player ${player.slot + 1} to ${describe(game)}")
                 player.lobbyId to buildJsonObject {
                     put("kind", "welcome")
                     put("v", 2)
@@ -510,12 +528,15 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                     names[0] = host.name
                     names[slot] = name
                     game = GameDescription.from(theirs)
+                    log("the host's welcome (v ${data.text("v") ?: "1"}): ${describe(game)}, player ${slot + 1}, ${reach.size} addresses")
+                    game?.options?.takeIf { it.isNotEmpty() }?.let { all -> log("the host's options: " + all.entries.sortedBy { it.key }.joinToString(", ") { "${it.key}=${it.value}" }) }
                     show()
                 }
             }
             "full" -> return if (hosting) Unit else end(data.text("why")?.take(200) ?: "That room is full")
             "hello" -> synchronized(lock) {
                 val player = players.firstOrNull { hosting && it?.lobbyId == from } ?: return
+                log("player ${player.slot + 1} has the game and is connecting")
                 player.candidates = candidates(data)
                 reach = player.candidates
                 player.until = now() + 25 * SECOND
@@ -524,6 +545,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 val (player, console) = synchronized(lock) {
                     val player = players.firstOrNull { hosting && it?.lobbyId == from } ?: return
                     players[player.slot] = null
+                    log("player ${player.slot + 1} can't join: ${data.text("why").orEmpty()}${data.text("code")?.let { " (code $it)" }.orEmpty()}")
                     tell("${player.name} can't join: ${data.text("why").orEmpty()}")
                     player to game?.system
                 }
@@ -533,7 +555,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 }
                 return
             }
-            else -> return
+            else -> return log("a lobby signal not understood: ${data.text("kind") ?: "no kind"}")
         }
         run { socket.permit(reach.filter { it.isPublic }) }
     }
@@ -588,7 +610,11 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         if (data.size < 7 || data[0] != MARK) return
         val body = data.little()
         synchronized(lock) {
-            if (closed || body.getInt(3) != token) return
+            if (closed) return
+            if (body.getInt(3) != token) {
+                if (unknown.add(-1)) log("packets for another room (a different token): left unread")
+                return
+            }
             val sender = data[2].toInt()
             if (sender !in 0 until PLAYERS || (sender == 0) == hosting) return
             val player = players[sender] ?: return
@@ -629,6 +655,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                     }
                 }
                 INPUTS -> inputs(player, body)
+                else -> if (unknown.add(1000 + kind)) log("a packet not understood: kind ${kind and 0xFF}, ${data.size} bytes")
             }
         }
     }
@@ -639,6 +666,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         val left = body.remaining()
         when (message[0].toInt()) {
             HELLO -> if (hosting) {
+                log("player ${from.slot + 1} is connected and said hello")
                 from.hello = true
                 from.name = message.decodeToString(1).take(40).ifEmpty { "Player" }
                 names[from.slot] = from.name
@@ -654,6 +682,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 val count = body.getInt()
                 startClock = if (message[0].toInt() == START) body.getLong() else null
                 val most = if (startClock != null) MAX_PACKAGE else MAX_STATE
+                log("the host is ${if (startClock != null) "starting the match" else "sending its game"}: generation $generation, ${stateSize / 1024} KB in $count pieces${startClock?.let { ", clock $it" }.orEmpty()}")
                 if (stateSize !in (if (startClock != null) 0 else 1)..most || count !in 0..most / CHUNK + 1024) return end("The host's game can't be read")
                 if (count == 0) {
                     // An empty package: no saves to start from.
@@ -680,11 +709,12 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 val packed = ByteArray(all.sumOf { it!!.size })
                 all.fold(0) { at, piece -> piece!!.copyInto(packed, at); at + piece.size }
                 val whole = unzip(packed, stateSize) ?: return end("The host's game didn't arrive whole")
+                log("the host's ${if (startClock != null) "saves" else "game"} arrived whole (generation $generation)")
                 val clock = startClock
                 if (clock == null) arrived = generation to whole
                 else restartFor = Triple(generation, unpack(whole) ?: return end("The host's saves can't be read"), clock)
             }
-            READY -> if (hosting && left >= 4 && body.getInt() == generation) { from.ready = true; go() }
+            READY -> if (hosting && left >= 4 && body.getInt() == generation) { log("player ${from.slot + 1} is ready (generation $generation)"); from.ready = true; go() }
             GO -> if (!hosting && left >= 6 && body.getInt() == generation) {
                 val newDelay = body.get().toInt() and 0xFF
                 val newMask = body.get().toInt()
@@ -694,6 +724,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                     names[s] = name.decodeToString()
                 }
                 if (newDelay >= RING / 2) return end("The host's game can't be read")
+                log("go: generation $generation, $newDelay frames of delay, players ${(0 until PLAYERS).filter { newMask and (1 shl it) != 0 }.joinToString { "${it + 1}" }}")
                 start(newDelay, newMask)
                 tell("Playing with ${others()} · you're player ${slot + 1}")
             }
@@ -714,7 +745,8 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                     again()
                 }
             }
-            LEAVE -> drop(from, if (hosting) "${from.name} left" else "The host left")
+            LEAVE -> { log(if (hosting) "player ${from.slot + 1} said goodbye" else "the host said goodbye"); drop(from, if (hosting) "${from.name} left" else "The host left") }
+            else -> if (unknown.add(message[0].toInt())) log("a message not understood: type ${message[0].toInt() and 0xFF}, ${message.size} bytes")
         }
     }
 
@@ -760,6 +792,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
 
     /** The host: everyone gets its game again, and no one's runs until all have it. */
     private fun again() {
+        log("everyone gets the game again (generation ${generation + 1})")
         resynced = now()
         generation++
         syncing = true
@@ -784,6 +817,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private fun go() {
         val playing = players.filterNotNull().filter { it.inGame }
         if (!syncing || take || playing.any { !it.ready } || (large() && !selfReady)) return
+        log("go: generation $generation, players ${(listOf(0) + playing.map { it.slot }).joinToString { "${it + 1}" }}, round trip ${playing.joinToString { if (it.roundTrip < 0) "unknown" else "${it.roundTrip.toInt()} ms" }}")
         val newMask = playing.fold(1) { all, player -> all or (1 shl player.slot) }
         val worst = playing.maxOfOrNull { if (it.roundTrip < 0) 60.0 else it.roundTrip } ?: 0.0
         val newDelay = if (playing.isEmpty()) 0 else (ceil(worst / 2 * frameRate / 1000).toInt() + 2).coerceIn(2, 8)
@@ -883,7 +917,13 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         val theirs = hostChecks[at] ?: return
         ourChecks.remove(at)
         hostChecks.remove(at)
-        if (ours.contentEquals(theirs)) { matched = true; return }
+        if (ours.contentEquals(theirs)) {
+            // The first check and then one every half minute or so: enough to see that a room stayed in step.
+            if (!matched || at % (CHECK_EVERY * 6) == 0) log("in step at frame $at (${hex(ours)})")
+            matched = true
+            return
+        }
+        log("the games differ at frame $at (generation $generation): here ${hex(ours)}, the host's ${hex(theirs)}")
         // A large console's game is never sent again: the match is over.
         if (large()) return end("The two games no longer match. You're playing on alone.")
         if (!patience.allows(matched)) return
@@ -931,6 +971,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         if (player.path == null) {
             if (player.until == 0L || now < player.until) return
             if (!hosting) return end("Couldn't connect to the host")
+            log("couldn't connect to player ${player.slot + 1}")
             players[player.slot] = null
             return tell("Couldn't connect to ${player.name}")
         }
@@ -958,6 +999,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     }
 
     private fun drop(player: Player, why: String) {
+        log("player ${player.slot + 1} is gone: $why")
         if (!hosting) return end(why)
         if (players[player.slot] !== player) return
         goodbye(player)
@@ -973,7 +1015,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         synchronized(lock) {
             if (closed) return
             closed = true
-            if (why != null) log(why)
+            log(if (why != null) "the room ended: $why" else "the room closed")
             shown.value = shown.value.copy(phase = NetplayPhase.ENDED, problem = why, open = false)
         }
         // The app may have called from its main thread, which may not touch the network.
@@ -994,7 +1036,11 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
 
     // ---- What the player sees --------------------------------------------------------------------------------------
 
-    private fun tell(text: String) { notice = text; show() }
+    private fun tell(text: String) {
+        if (text != notice) log("shown: $text")
+        notice = text
+        show()
+    }
 
     private fun consoleName(id: String?) = id?.let { com.samgoldsteinm.kestrellab.library.GameSystem.of(it)?.label } ?: "this console"
 
@@ -1029,8 +1075,13 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     companion object {
         const val PLAYERS = 4
 
-        /** Where the session writes what happens. Never a code, a name or an address. */
+        /** Where the session writes what happens (AppLog's "online"): room codes, player numbers and what is shown, never an address. */
         @Volatile var log: (String) -> Unit = {}
+
+        private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+
+        /** A game in a line: the console, the emulator's build and how many options, without its title. */
+        private fun describe(game: GameDescription?) = game?.let { "${it.system} on ${it.build ?: it.core}, ${it.options.size} options" } ?: "no game"
 
         /** Opens a room for a game that this device runs. Its options may follow with [attach]. */
         fun host(game: GameDescription, name: String): NetplaySession = host(game, name, LobbyClient.ADDRESS)

@@ -72,9 +72,9 @@ object Session {
         val game = App.playing ?: return false
         KestrelApp.scope.launch {
             lock.withLock {
-                val room = online ?: return@withLock
-                if (App.playing?.id != game.id || stage != Stage.Playing) return@withLock
-                val again = startAgain ?: return@withLock
+                val room = online ?: return@withLock AppLog.write("online", "the match didn't start the game again: the room had ended")
+                if (App.playing?.id != game.id || stage != Stage.Playing) return@withLock AppLog.write("online", "the match didn't start the game again: the game was no longer playing")
+                val again = startAgain ?: return@withLock AppLog.write("online", "the match didn't start the game again: it can't be started again")
                 halt()
                 val wrong = withContext(Dispatchers.IO) {
                     Native.stop()
@@ -89,9 +89,14 @@ object Session {
                         Native.env("KESTREL_NETPLAY_RTC", clock.coerceAtLeast(1).toString())
                         Native.env("KESTREL_NETPLAY_GCI_A", saves.path)
                     }
-                    again(saves.path, battery.path, roomLater.flatMap { listOf(it.key, it.value) }.toTypedArray() + matchOptions(game.system, clock))
+                    val more = roomLater.flatMap { listOf(it.key, it.value) }.toTypedArray() + matchOptions(game.system, clock)
+                    // The options the match runs with: those of the first start, then these on top.
+                    AppLog.write("online", "the match starts the game again with ${files.size} saves (${files.keys.sorted().joinToString().ifEmpty { "none" }}), " +
+                        "clock $clock, and on top of the first start's options " + more.toList().chunked(2).joinToString(", ") { it.joinToString("=") })
+                    again(saves.path, battery.path, more)
                 }
                 if (wrong != null) {
+                    AppLog.write("online", "the match's game didn't start: $wrong")
                     problem = wrong
                     stage = Stage.Failed
                     room.failed(wrong)
@@ -103,6 +108,7 @@ object Session {
                 Native.speed(1f)
                 Native.room(room.room)
                 go()
+                AppLog.write("online", "the match's game is running: ${Native.coreName()}")
                 done()
             }
         }
@@ -503,7 +509,7 @@ object Session {
         Motion.stop()
         FreezeWatch.ended(game)
         Reports.playing(null)
-        AppLog.write("game", "leaving the ${game.system.label} game" + if (running) " after ${(System.currentTimeMillis() - since) / 1000} s" else " before it started")
+        AppLog.write("game", "leaving the ${game.system.label} game" + if (!running) " before it started" else if (since != 0L) " after ${(System.currentTimeMillis() - since) / 1000} s" else "")
         countTime()
         App.playing = null
         DiscSwitch.forget()

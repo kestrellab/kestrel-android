@@ -35,6 +35,11 @@ import kotlinx.coroutines.withContext
 
 /** Playing with friends by room code (docs/netplay.md): the part the screens and the game see. Main thread. */
 object OnlinePlay {
+    init {
+        // Every room's events go to the log the player can share (Help), under "online".
+        NetplaySession.log = { AppLog.write("online", it) }
+    }
+
     /**
      * The consoles whose emulator is built from the same source with the same patches here, on the iPhone and on
      * Windows, so that all of them run the same frames. Their names on the wire are the core's library.
@@ -293,6 +298,7 @@ object OnlinePlay {
                 if (App.playing != null && Session.online != null) {
                     Session.endOnline()
                     App.notice = (why ?: "The room was closed.").trimEnd('.') + ". You're playing on alone."
+                    AppLog.write("online", "shown over the game: ${App.notice}")
                 }
             }
         }
