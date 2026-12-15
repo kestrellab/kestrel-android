@@ -272,7 +272,12 @@ object Library {
     }
 
     fun addFiles(uris: List<Uri>) {
-        KestrelApp.scope.launch {
+        KestrelApp.scope.launch { addNow(uris) }
+    }
+
+    /** [addFiles], done before it returns: games, system files and manuals among the files, each where it goes. */
+    suspend fun addNow(uris: List<Uri>) {
+        run {
             val picked = withContext(Dispatchers.IO) {
                 uris.map { uri ->
                     val resolver = KestrelApp.context.contentResolver

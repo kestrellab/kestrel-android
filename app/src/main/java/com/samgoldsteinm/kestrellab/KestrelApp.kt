@@ -91,6 +91,8 @@ sealed interface Page {
     data object MenuMusic : Page
     data object SaveBackup : Page
     data object SaveImport : Page
+    /** Settings › Add files: anything, each sent where it belongs. */
+    data object AddFiles : Page
     /** What Kestrel Lab keeps, and where the games it downloads go. */
     data object Storage : Page
     /** Playing with friends; from a game's page, with that game. */

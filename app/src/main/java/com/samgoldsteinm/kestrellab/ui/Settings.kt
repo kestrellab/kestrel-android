@@ -201,6 +201,7 @@ fun SettingsScreen() {
                     }
                     LinkRow("Add a folder of games") { add.folder() }
                     LinkRow("Add game files") { add.files() }
+                    LinkRow("Add files", "Anything: games, system files, manuals, saves, save states and texture packs, each where it belongs") { App.open(Page.AddFiles) }
                     if (Library.data.folders.isNotEmpty()) LinkRow("Look for new games", "Also done each time Kestrel Lab opens") { Library.rescan() }
                     LinkRow("System files", "Files from your own consoles, which some games need") { App.open(Page.SystemFiles) }
                 }

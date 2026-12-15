@@ -82,6 +82,7 @@ import com.samgoldsteinm.kestrellab.ui.RewindKeys
 import com.samgoldsteinm.kestrellab.ui.SaveBackupScreen
 import com.samgoldsteinm.kestrellab.ui.StorageScreen
 import com.samgoldsteinm.kestrellab.ui.SaveImportScreen
+import com.samgoldsteinm.kestrellab.ui.AddFilesScreen
 import com.samgoldsteinm.kestrellab.ui.SettingsScreen
 import com.samgoldsteinm.kestrellab.ui.SystemFilesScreen
 import com.samgoldsteinm.kestrellab.ui.SwitchRow
@@ -234,6 +235,7 @@ private fun Root() {
                         Page.MenuMusic -> MenuMusicScreen()
                         Page.SaveBackup -> SaveBackupScreen()
                         Page.SaveImport -> SaveImportScreen()
+                        Page.AddFiles -> AddFilesScreen()
                         Page.Storage -> StorageScreen()
                         is Page.Online -> OnlineScreen(page.id)
                         is Page.GameSettings -> GameSettingsScreen(page.id)

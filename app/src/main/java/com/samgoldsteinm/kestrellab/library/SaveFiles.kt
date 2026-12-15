@@ -488,6 +488,39 @@ object SaveImport {
         else -> battery(game)
     }
 
+    /** The consoles whose saves come in as files here; PSP, Vita, Wii, Wii U and 3DS have Import saves on the game's page instead. */
+    fun takes(system: GameSystem) = system in cartridges || system in setOf(GameSystem.Ps1, GameSystem.N64, GameSystem.Ps2, GameSystem.GameCube,
+        GameSystem.Saturn, GameSystem.Dreamcast)
+
+    /**
+     * Of what a scan found, what can go into this one game, and the rest with the reason. `code`: the game's disc code
+     * (GameCube, Wii), when it is known: a save for another game, or another region of it, would sit on the card unread.
+     * Two saves for one place: the last one.
+     */
+    fun forGame(found: List<Found>, game: Game, code: String?): Pair<List<Found>, List<Pair<String, String>>> {
+        val left = mutableListOf<Pair<String, String>>()
+        val kept = mutableListOf<Found>()
+        for (one in found) {
+            val its = codeOf(one.kind)
+            when {
+                game.system !in one.systems -> left += one.name to "${one.kind.what.substringBefore(',')}: not a save for ${game.system.label}."
+                its != null && code != null && its != code.take(4) -> left += one.name to
+                    if (its.take(3) == code.take(3)) "It's a save for another region's copy of this game ($its); yours is ${code.take(4)}, which doesn't read it."
+                    else "It's a save for another game ($its); this one is ${code.take(4)}."
+                else -> { kept.removeAll { clash(it, one) }; kept += one }
+            }
+        }
+        return kept to left
+    }
+
+    /** [scan], for one game: what it found that can go into it, and everything left out, with the reason. Away from the main thread. */
+    fun scanFor(picked: List<Uri>, game: Game): Pair<List<Found>, List<Pair<String, String>>> {
+        val scan = scan(picked)
+        val code = if (game.system == GameSystem.GameCube || game.system == GameSystem.Wii) Discs.wiiCode(Uri.parse(game.uri)) else null
+        val (kept, left) = forGame(scan.found, game, code)
+        return kept to scan.left + left
+    }
+
     fun replaces(one: Found, game: Game) = target(one, game).let { it.isFile || it.isDirectory && it.list().orEmpty().isNotEmpty() }
 
     /** Whether two saves would take the same place in one game. */

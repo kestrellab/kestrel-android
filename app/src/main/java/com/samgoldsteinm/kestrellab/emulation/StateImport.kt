@@ -29,6 +29,32 @@ object StateImport {
     private const val RZIP_HEADER = 20
     private const val RZIP_MOST_CHUNK = 64L shl 20
 
+    /** The endings of in-game saves and memory cards: what Import saves takes, never a save state. */
+    private val saveEndings = setOf("gci", "gcs", "raw", "gcp", "sav", "srm", "sa1", "dsv", "mcr", "mcd", "mc", "gme", "vmp", "vgs", "ddf", "vm1",
+        "psm", "mci", "mcs", "psx", "psv", "ps2", "eep", "sra", "fla", "mpk", "bkr", "bcr", "vmu", "zip")
+
+    /** Whether this is RetroArch's state, or one compressed by it. */
+    fun isRetroArch(head: ByteArray) = starts(head, rastate) || starts(head, rzip)
+
+    /**
+     * Whether a file picked as a save state is an in-game save or a memory card instead: by its ending, or by what it
+     * starts with (Action Replay's and GameShark's GameCube saves, a PS2 card, a GameCube .gci by its directory entry).
+     * A save state from another emulator can't be told from a core's own; only what is certainly a save is said to be.
+     */
+    fun looksLikeSave(name: String, head: ByteArray, size: Long): Boolean {
+        if (isRetroArch(head)) return false
+        if (name.substringAfterLast('.', "").lowercase() in saveEndings) return true
+        fun text(count: Int) = String(head, 0, minOf(count, head.size), Charsets.ISO_8859_1)
+        if (text(12) == "DATELGC_SAVE" || text(6) == "GCSAVE" || text(28) == "Sony PS2 Memory Card Format ") return true
+        // A .gci: a 64-byte entry (game code and maker in letters and digits, a name) and as many 8 KB blocks as it says.
+        if (head.size >= 0x40 && size % 0x2000 == 0x40L && size > 0x40) {
+            val code = text(6)
+            val blocks = ((head[0x38].toInt() and 255) shl 8) or (head[0x39].toInt() and 255)
+            if (code.all { it in 'A'..'Z' || it in '0'..'9' } && head[8] != 0.toByte() && blocks.toLong() == size / 0x2000) return true
+        }
+        return false
+    }
+
     /** Copies `input` to `to`, giving up past [MOST]. */
     fun receive(input: InputStream, to: File) {
         var total = 0L

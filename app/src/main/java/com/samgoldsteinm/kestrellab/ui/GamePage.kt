@@ -1,6 +1,9 @@
 package com.samgoldsteinm.kestrellab.ui
 
 import com.samgoldsteinm.kestrellab.library.ConsoleSaves
+import com.samgoldsteinm.kestrellab.library.GameSystem
+import com.samgoldsteinm.kestrellab.library.SaveImport
+import com.samgoldsteinm.kestrellab.emulation.TexturePacks
 
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.library.CoverStyle
@@ -170,7 +173,9 @@ fun GamePage(id: String) {
                 Txt(if (left != null) "Continue" else "Play", 18f, weight = 800, lines = 1)
             }
             if (left != null) QuietButton("Start again", Modifier.fillMaxWidth()) { Session.play(game, fresh = true) }
-            if (saves.isNotEmpty() || game.system.states) SavesSection(game, saves)
+            val saveFiles = if (SaveImport.takes(game.system)) rememberSaveFileImport(game) else null
+            if (saves.isNotEmpty() || game.system.states || saveFiles != null) SavesSection(game, saves, saveFiles)
+            if (TexturePacks.supports(game.system)) TexturePackCard(game)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ArtworkTile(game)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -264,7 +269,7 @@ private fun ArtworkTile(game: Game) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SavesSection(game: Game, saves: List<SaveState>) {
+private fun SavesSection(game: Game, saves: List<SaveState>, saveFiles: SaveFileImport?) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf<SaveState?>(null) }
     var focused by remember { mutableStateOf<SaveState?>(null) }
@@ -274,6 +279,18 @@ private fun SavesSection(game: Game, saves: List<SaveState>) {
         if (uri == null || working) return@rememberLauncherForActivityResult
         working = true
         com.samgoldsteinm.kestrellab.KestrelApp.scope.launch {
+            // An in-game save or a memory card picked here goes where saves go: as a state it would load nothing.
+            val save = withContext(Dispatchers.IO) { runCatching { pickedIsSave(context, uri) }.getOrDefault(false) }
+            if (save) {
+                working = false
+                val note = "That's a save file, not a save state. "
+                when {
+                    saveFiles != null -> saveFiles.take(listOf(uri), note)
+                    ConsoleSaves.suits(game.system) -> App.notice = note + "Use Import saves, below, with a zip of the game's save folder."
+                    else -> App.notice = note + "${game.system.label} saves can't be imported here."
+                }
+                return@launch
+            }
             App.notice = try {
                 var problem: String? = null
                 val done = Session.withSaves(game.id) {
@@ -285,12 +302,17 @@ private fun SavesSection(game: Game, saves: List<SaveState>) {
                     catch (e: java.io.IOException) { "That file couldn't be read." }
                     catch (e: SecurityException) { "That file couldn't be read." }
                 }
-                if (!done) "Close the game first, then import the state." else problem ?: "Imported. It's under Saves; tap it to play from there."
+                if (!done) "Close the game first, then import the state." else problem ?: ("Imported. It's under Saves; tap it to play from there." +
+                    // Dolphin's states hold what was in the console's memory, not the memory card: the card stays this device's.
+                    if (game.system == GameSystem.GameCube || game.system == GameSystem.Wii) " It holds what the game had in memory then, not its memory card: " +
+                        "the game keeps saving to this device's card, and what it unlocked is in its save file." else "")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { "That didn't work. There may not be enough space." }
             working = false
         }
     }
     Txt("Saves", 18f, weight = 800, modifier = Modifier.padding(top = 4.dp))
+    if (saveFiles != null && game.system.states) Txt("A save file is what the game saved itself, with everything it unlocked; it's read when the game starts. " +
+        "A save state is a snapshot of one moment.", 12f, weight = 500, colour = Color.White.copy(alpha = 0.6f))
     if (saves.isNotEmpty()) Txt("Hold one to share or delete it.", 12f, weight = 500, colour = Color.White.copy(alpha = 0.6f))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         saves.forEach { save ->
@@ -308,8 +330,27 @@ private fun SavesSection(game: Game, saves: List<SaveState>) {
             runCatching { pick.launch(arrayOf("*/*")) }.onFailure { App.notice = "This device has no file picker." }
         }
     }
+    if (saveFiles != null) SaveFileTile(saveFiles)
     PadKeys { key -> (key == PadKey.Secondary && focused != null).also { if (it) menu = focused } }
     deleting?.let { save -> Ask("Delete this save?", "It can't be brought back.", "Delete", { deleting = null }) { deleting = null; Session.delete(save) } }
+}
+
+/** Whether a file picked as a save state is an in-game save or a memory card instead. */
+private fun pickedIsSave(context: android.content.Context, uri: android.net.Uri): Boolean {
+    val resolver = context.contentResolver
+    var name = uri.lastPathSegment.orEmpty().substringAfterLast('/')
+    var size = 0L
+    resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use {
+        if (it.moveToFirst()) { name = it.getString(0) ?: name; size = if (it.isNull(1)) 0L else it.getLong(1) }
+    }
+    val head = resolver.openInputStream(uri)?.use { input -> ByteArray(64).let { bytes -> bytes.copyOf(maxOf(0, input.readNBytesCompat(bytes))) } } ?: ByteArray(0)
+    return com.samgoldsteinm.kestrellab.emulation.StateImport.looksLikeSave(name, head, size)
+}
+
+private fun java.io.InputStream.readNBytesCompat(into: ByteArray): Int {
+    var got = 0
+    while (got < into.size) { val n = read(into, got, into.size - got); if (n < 0) break; got += n }
+    return got
 }
 
 /** The last card in Saves: a state from a file, RetroArch's included. */

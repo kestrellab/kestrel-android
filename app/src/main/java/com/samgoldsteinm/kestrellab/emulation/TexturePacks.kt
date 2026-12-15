@@ -1,10 +1,17 @@
 package com.samgoldsteinm.kestrellab.emulation
 
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import android.system.Os
 import android.util.Log
 import com.samgoldsteinm.kestrellab.KestrelApp
+import com.samgoldsteinm.kestrellab.library.Discs
+import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import java.io.File
+import java.io.IOException
+import java.util.zip.ZipInputStream
 
 /**
  * HD texture packs: one folder for each console, laid out as the iPhone's Texture Packs folder (and the catalog's
@@ -98,6 +105,152 @@ object TexturePacks {
         val parts = path.split('/')
         if (parts.size < 3 || parts[0] !in folders) return null
         return File(root, path)
+    }
+
+    // A game's own pack: what is there, adding one the player picked, and taking it away.
+
+    /** The pack name each game's last added pack went under, for a game whose file doesn't say its ID. */
+    private val names by lazy { KestrelApp.context.getSharedPreferences("texture-packs", Context.MODE_PRIVATE) }
+
+    /** The game's ID as its console's packs name it, read from the game file, else the one its last pack went under. Off the main thread. */
+    fun gameId(game: Game): String? = readId(game) ?: names.getString(game.id, null)
+
+    /** The ID in the game file: a GameCube or Wii disc's, a 3DS card's title ID, the name in an N64 ROM. Null when the file doesn't say. */
+    fun readId(game: Game): String? = runCatching {
+        val uri = Uri.parse(game.uri)
+        fun head(count: Int): ByteArray? = if (game.entry != null) null else KestrelApp.context.contentResolver.openInputStream(uri)?.use { input ->
+            val bytes = ByteArray(count)
+            var got = 0
+            while (got < count) { val n = input.read(bytes, got, count - got); if (n < 0) break; got += n }
+            bytes.copyOf(got)
+        }
+        when (game.system) {
+            GameSystem.GameCube, GameSystem.Wii -> if (game.entry == null) Discs.wiiCode(uri) else null
+            GameSystem.N3ds -> head(0x200)?.let(PackPlan::n3dsTitle)
+            GameSystem.N64 -> head(0x40)?.let(PackPlan::n64Name)
+            else -> null
+        }
+    }.getOrNull()
+
+    /** A game's pack: the folders it is in, how many files, how big. */
+    class Installed(val folders: List<String>, val files: Int, val bytes: Long)
+
+    /**
+     * The game's pack, or null: the folder named with its ID, or Dolphin's three-character folder, or a folder Dolphin
+     * matches by a gameids/<ID>.txt inside it. Off the main thread.
+     */
+    fun installed(game: Game, id: String?): Installed? {
+        val console = folder(game.system) ?: return null
+        val dolphin = game.system == GameSystem.GameCube || game.system == GameSystem.Wii
+        val wanted = listOfNotNull(id, id?.take(3)?.takeIf { dolphin }, names.getString(game.id, null)).distinct()
+        val folders = console.listFiles().orEmpty().filter { dir ->
+            dir.isDirectory && !dir.name.startsWith(".") &&
+                (dir.name in wanted || dolphin && id != null && listOf(id, id.take(3)).any { File(dir, "gameids/$it.txt").isFile })
+        }
+        var files = 0
+        var bytes = 0L
+        for (dir in folders) dir.walkTopDown().maxDepth(12).filter { it.isFile }.forEach { files++; bytes += it.length() }
+        return if (files == 0) null else Installed(folders.map { it.name }.sorted(), files, bytes)
+    }
+
+    /** Where a pack comes from: a zip, or a folder picked with Android's folder picker. */
+    sealed interface Source
+    class Zip(val uri: Uri) : Source
+    class Tree(val uri: Uri) : Source
+
+    class Added(val id: String, val files: Int, val bytes: Long, val left: Int)
+
+    /** Every file of a picked folder: its path (the folder's own name first), its document and its size. */
+    private fun walk(tree: Uri): List<Triple<String, Uri, Long>> {
+        val resolver = KestrelApp.context.contentResolver
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE)
+        val top = DocumentsContract.getTreeDocumentId(tree)
+        val topName = runCatching {
+            resolver.query(DocumentsContract.buildDocumentUriUsingTree(tree, top), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() ?: top.substringAfterLast('/').substringAfterLast(':')
+        val files = mutableListOf<Triple<String, Uri, Long>>()
+        val waiting = ArrayDeque(listOf(top to topName))
+        while (waiting.isNotEmpty() && files.size < 500_000) {
+            val (folder, path) = waiting.removeFirst()
+            resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder), columns, null, null, null)?.use {
+                while (it.moveToNext()) {
+                    val name = it.getString(1) ?: continue
+                    if (it.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) waiting.add(it.getString(0) to "$path/$name")
+                    else files += Triple("$path/$name", DocumentsContract.buildDocumentUriUsingTree(tree, it.getString(0)), if (it.isNull(3)) 0L else it.getLong(3))
+                }
+            }
+        }
+        return files
+    }
+
+    /** The paths in a pick, without copying anything. Throws [PackPlan.Problem] for a zip that can't be read. */
+    fun paths(source: Source): List<String> = when (source) {
+        is Tree -> walk(source.uri).map { it.first }
+        is Zip -> try {
+            KestrelApp.context.contentResolver.openInputStream(source.uri)!!.use { input ->
+                ZipInputStream(input.buffered()).use { zip -> generateSequence { zip.nextEntry }.filter { !it.isDirectory }.map { it.name }.take(500_000).toList() }
+            }
+        } catch (e: IOException) { throw PackPlan.Problem("That zip can't be opened.") } catch (e: IllegalArgumentException) { throw PackPlan.Problem("That zip can't be opened.") }
+    }
+
+    /**
+     * Copies a pack into this console's folder under the game's ID, replacing the pack that was there. `id`: the game's,
+     * when known (see [gameId]). `counted` hears how many files are in so far. Off the main thread. Throws
+     * [PackPlan.Problem] with words for the player, or IOException (no space, a file that can't be read).
+     */
+    fun install(game: Game, source: Source, id: String?, counted: (Int) -> Unit = {}): Added {
+        val console = folder(game.system)?.apply { mkdirs() } ?: throw PackPlan.Problem("${game.system.label} games can't use texture packs.")
+        val listed = if (source is Tree) walk(source.uri) else null
+        val plan = PackPlan.plan(listed?.map { it.first } ?: paths(source), game.system, id)
+        if (!safe(plan.id) || '/' in plan.id) throw PackPlan.Problem("That pack's name can't be used as a folder name.")
+        val wanted = plan.files.toMap()
+        listed?.let { all -> all.filter { PackPlan.clean(it.first) in wanted }.sumOf { it.third } }?.let { need ->
+            if (need > console.usableSpace - (64L shl 20)) throw PackPlan.Problem("There isn't enough space: the pack needs ${need shr 20} MB.")
+        }
+        val staging = File(console, ".adding-${plan.id}").apply { deleteRecursively(); mkdirs() }
+        var count = 0
+        var bytes = 0L
+        fun put(path: String, input: java.io.InputStream) {
+            val target = File(staging, wanted[path] ?: return)
+            target.parentFile!!.mkdirs()
+            target.outputStream().use { bytes += input.copyTo(it) }
+            if (++count % 50 == 0) counted(count)
+        }
+        try {
+            if (listed != null) {
+                val resolver = KestrelApp.context.contentResolver
+                for ((path, uri, _) in listed) PackPlan.clean(path)?.takeIf { it in wanted }?.let { clean -> resolver.openInputStream(uri)!!.use { put(clean, it) } }
+            } else {
+                KestrelApp.context.contentResolver.openInputStream((source as Zip).uri)!!.use { input ->
+                    ZipInputStream(input.buffered()).use { zip ->
+                        generateSequence { zip.nextEntry }.forEach { entry -> PackPlan.clean(entry.name)?.let { if (!entry.isDirectory) put(it, zip) } }
+                    }
+                }
+            }
+            if (count == 0) throw PackPlan.Problem("There are no textures in it.")
+            val target = File(console, plan.id)
+            val old = File(console, ".old-${plan.id}")
+            old.deleteRecursively()
+            if (target.exists() && !target.renameTo(old)) throw IOException("can't move the old pack")
+            if (!staging.renameTo(target)) { old.renameTo(target); throw IOException("can't put the pack in place") }
+            old.deleteRecursively()
+        } catch (e: IllegalArgumentException) {
+            throw PackPlan.Problem("That zip can't be opened.")
+        } finally {
+            staging.deleteRecursively()
+        }
+        if (readId(game) != plan.id) names.edit().putString(game.id, plan.id).apply()
+        counted(count)
+        return Added(plan.id, count, bytes, plan.files.size.let { plan.left + it - count })
+    }
+
+    /** Takes the game's pack away: the folders [installed] lists. Off the main thread. */
+    fun remove(game: Game, id: String?) {
+        val console = folder(game.system) ?: return
+        installed(game, id)?.folders?.forEach { File(console, it).deleteRecursively() }
+        names.edit().remove(game.id).apply()
     }
 
     private fun safe(path: String) = path.isNotEmpty() && !path.startsWith("/") && '\\' !in path && path.length < 1024 &&
