@@ -1,3 +1,4 @@
+- Old iPhone games drawn with OpenGL ES 2.0, such as Flappy Bird, that stay black: touchHLE's log (in Help, Share the app's log) now says how their first frames are drawn, read back and shown, to find where the picture is lost.
 - Help, Share the app's log now also holds the end of touchHLE's log, for an old iPhone game that stays black.
 - GameCube online: while the host waits in a room, the game runs at full speed; the room's exact (slower) settings start with the match.
 - Import saves takes many more kinds of save: GameCube saves (.gci, .gcs, .sav) and whole GameCube memory cards (.raw, .gcp), PlayStation memory cards (.mcr, .mcd, .gme, .vmp and others) and single PlayStation saves (.mcs, .psx, .psv), Nintendo 64 saves (.srm, .eep, .sra, .fla, .mpk), PS2 memory cards (.ps2), Saturn saves (.bkr, .bcr), Dreamcast VMUs (.bin, .vmu), and PSP, Vita, Wii, Wii U and 3DS save folders in a zip. Files it can't use are listed with the reason.

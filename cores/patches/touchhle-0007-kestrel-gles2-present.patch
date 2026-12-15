@@ -1,0 +1,463 @@
+diff --git a/src/frameworks/core_animation/ca_layer.rs b/src/frameworks/core_animation/ca_layer.rs
+index 1bd2663..c580189 100644
+--- a/src/frameworks/core_animation/ca_layer.rs
++++ b/src/frameworks/core_animation/ca_layer.rs
+@@ -42,7 +42,7 @@ use std::collections::{HashMap, HashSet};
+ #[derive(Clone)]
+ pub(super) struct CALayerHostObject {
+     /// Possibly nil, usually a UIView. This is a weak reference.
+-    delegate: id,
++    pub(super) delegate: id,
+     /// Sublayers in back-to-front order. These are strong references.
+     pub(super) sublayers: Vec<id>,
+     /// The superlayer. This is a weak reference.
+diff --git a/src/frameworks/core_animation/composition.rs b/src/frameworks/core_animation/composition.rs
+index 9d28963..ce787c2 100644
+--- a/src/frameworks/core_animation/composition.rs
++++ b/src/frameworks/core_animation/composition.rs
+@@ -27,10 +27,76 @@ use crate::gles::GLES; // constants only
+ use crate::image::Image;
+ use crate::matrix::Matrix;
+ use crate::mem::SafeWrite;
+-use crate::objc::{id, msg, msg_class, nil, release, retain, ObjC};
++use crate::objc::{id, msg, msg_class, nil, release, retain, Class, ObjC};
+ use crate::Environment;
++use std::sync::atomic::{AtomicU32, Ordering};
+ use std::time::{Duration, Instant};
+ 
++/// Kestrel Lab: notes in the log about the first composited frames of an
++/// OpenGL ES 2.0 game (whose frames are always composited), on Android, where
++/// such games have shown only black. A few frames only, never every frame.
++const ES2_NOTES: bool = cfg!(target_os = "android");
++/// Kestrel Lab: composited frames of an OpenGL ES 2.0 game so far.
++static ES2_COMPOSITIONS: AtomicU32 = AtomicU32::new(0);
++/// Kestrel Lab: OpenGL ES layer frames drawn into the frame being composited.
++static GL_LAYERS_DRAWN: AtomicU32 = AtomicU32::new(0);
++/// Kestrel Lab: OpenGL ES layer frames described in the log so far.
++static GL_LAYERS_NOTED: AtomicU32 = AtomicU32::new(0);
++
++fn es2_notes() -> bool {
++    ES2_NOTES && crate::frameworks::opengles::GLES2_IN_USE.load(Ordering::Relaxed)
++}
++
++/// Kestrel Lab: describes a layer and its sublayers in the log, back to
++/// front, at most `lines` of them.
++fn log_layer_tree(env: &mut Environment, layer: id, depth: usize, lines: &mut u32) {
++    if *lines == 0 {
++        return;
++    }
++    *lines -= 1;
++    let class: Class = msg![env; layer class];
++    let class = env.objc.get_class_name(class).to_owned();
++    let delegate = env.objc.borrow::<CALayerHostObject>(layer).delegate;
++    let view = if delegate != nil {
++        let view_class: Class = msg![env; delegate class];
++        env.objc.get_class_name(view_class).to_owned()
++    } else {
++        "no view".to_owned()
++    };
++    let host = env.objc.borrow::<CALayerHostObject>(layer);
++    log!(
++        "{:indent$}{:?} {} of {}: {}x{} at ({}, {}), z {}, hidden {}, opaque {}, opacity {}, background alpha {:?}, picture {}, {} sublayer(s)",
++        "",
++        layer,
++        class,
++        view,
++        host.bounds.size.width,
++        host.bounds.size.height,
++        host.position.x,
++        host.position.y,
++        host.z_position,
++        host.hidden,
++        host.opaque,
++        host.opacity,
++        host.background_color.as_ref().map(|c| c.a),
++        if host.presented_pixels.is_some() {
++            "OpenGL ES frame"
++        } else if host.contents != nil {
++            "image"
++        } else if host.cg_context.is_some() {
++            "drawn"
++        } else {
++            "none"
++        },
++        host.sublayers.len(),
++        indent = depth * 2,
++    );
++    let sublayers = host.sublayers.clone();
++    for sublayer in sublayers {
++        log_layer_tree(env, sublayer, depth + 1, lines);
++    }
++}
++
+ #[derive(Default)]
+ pub(super) struct State {
+     /// The texture, its framebuffer, and the texture's size.
+@@ -223,6 +289,14 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
+         })
+         .collect();
+ 
++    if es2_notes() && ES2_COMPOSITIONS.load(Ordering::Relaxed) == 0 {
++        log!("Layers of the first composited frame, back to front:");
++        let mut lines = 40;
++        for &layer in &window_layers {
++            log_layer_tree(env, layer, 1, &mut lines);
++        }
++    }
++
+     let screen_bounds: CGRect = {
+         let screen: id = msg_class![env; UIScreen mainScreen];
+         msg![env; screen bounds]
+@@ -581,6 +655,21 @@ pub fn recomposite_if_necessary(env: &mut Environment, force: bool) -> Option<In
+             )),
+         );
+     }
++    if es2_notes() {
++        let frame = ES2_COMPOSITIONS.fetch_add(1, Ordering::Relaxed).saturating_add(1);
++        let drawn = GL_LAYERS_DRAWN.swap(0, Ordering::Relaxed);
++        if matches!(frame, 1..=3 | 60 | 600) {
++            let error = unsafe { gles.GetError() };
++            log!(
++                "Composited frame {} ({}x{}): {} OpenGL ES layer frame(s) drawn into it; GL error {:#x}",
++                frame,
++                fb_width,
++                fb_height,
++                drawn,
++                error,
++            );
++        }
++    }
+     std::mem::drop(gles);
+     window.swap_window();
+ 
+@@ -925,6 +1014,26 @@ unsafe fn composite_layer_recursive(
+ 
+     // Draw texture, if any
+     if need_texture {
++        if let (true, Some((pixels, w, h))) = (es2_notes(), &host_obj.presented_pixels) {
++            GL_LAYERS_DRAWN.fetch_add(1, Ordering::Relaxed);
++            if GL_LAYERS_NOTED.fetch_add(1, Ordering::Relaxed) < 3 {
++                let lit = pixels
++                    .chunks_exact(4)
++                    .filter(|p| (p[0] | p[1] | p[2]) != 0)
++                    .count();
++                log!(
++                    "Compositing layer {:?}'s OpenGL ES frame ({}x{}, {} pixels not black): opacity {}, opaque {}, bounds {}x{}",
++                    layer,
++                    w,
++                    h,
++                    lit,
++                    opacity,
++                    host_obj.opaque,
++                    host_obj.bounds.size.width,
++                    host_obj.bounds.size.height,
++                );
++            }
++        }
+         let misc = env
+             .framework_state
+             .core_animation
+diff --git a/src/frameworks/opengles/eagl.rs b/src/frameworks/opengles/eagl.rs
+index d940fe9..21dfae1 100644
+--- a/src/frameworks/opengles/eagl.rs
++++ b/src/frameworks/opengles/eagl.rs
+@@ -24,7 +24,7 @@ use crate::Environment;
+ use std::cell::RefCell;
+ use std::collections::HashMap;
+ use std::rc::Rc;
+-use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+ use std::time::{Duration, Instant};
+ 
+ // These are used by the EAGLDrawable protocol implemented by CAEAGLayer.
+@@ -63,6 +63,32 @@ pub static GLES2_REFUSED: AtomicBool = AtomicBool::new(false);
+ /// always go through composition, as the fast path draws with ES 1.1.
+ pub static GLES2_IN_USE: AtomicBool = AtomicBool::new(false);
+ 
++/// Kestrel Lab: notes in the log about how the first frames are presented,
++/// on Android, where OpenGL ES 2.0 games have shown only black. A few frames
++/// only, never every frame.
++const PRESENT_NOTES: bool = cfg!(target_os = "android");
++
++/// Kestrel Lab: frames sent to `presentRenderbuffer:` so far.
++static PRESENTED_FRAMES: AtomicU32 = AtomicU32::new(0);
++
++/// Kestrel Lab: whether the log describes how this frame is presented.
++fn noted_frame(frame: u32) -> bool {
++    PRESENT_NOTES && matches!(frame, 1..=3 | 60 | 600)
++}
++
++/// Kestrel Lab: while an OpenGL ES 2.0 game makes its first three frames, its
++/// OpenGL ES errors are logged as `--log-gl-errors` does (once per call site),
++/// within a budget of calls, so a game that never presents isn't slowed for
++/// long. Android only.
++pub fn es2_logging_gl_errors() -> bool {
++    static CALLS: AtomicU32 = AtomicU32::new(0);
++    PRESENT_NOTES
++        && GLES2_IN_USE.load(Ordering::Relaxed)
++        && PRESENTED_FRAMES.load(Ordering::Relaxed) < 3
++        && CALLS.load(Ordering::Relaxed) < 200_000
++        && CALLS.fetch_add(1, Ordering::Relaxed) < 200_000
++}
++
+ fn allowed_api(env: &Environment, api: EAGLRenderingAPI) -> bool {
+     api == kEAGLRenderingAPIOpenGLES1
+         || (api == kEAGLRenderingAPIOpenGLES2 && env.options.allow_gles2)
+@@ -372,6 +398,9 @@ pub const CLASSES: ClassExports = objc_classes! {
+ 
+     let fullscreen_layer = find_fullscreen_eagl_layer(env);
+ 
++    let frame = PRESENTED_FRAMES.fetch_add(1, Ordering::Relaxed).saturating_add(1);
++    let note = noted_frame(frame);
++
+     // Unclear from documentation if this method requires the context to be
+     // current, but it would be weird if it didn't?
+     let window = env.window.as_mut().expect("OpenGL ES is not supported in headless mode");
+@@ -391,7 +420,15 @@ pub const CLASSES: ClassExports = objc_classes! {
+         .renderbuffer_drawable_bindings
+         .borrow()
+         .get(&renderbuffer) else {
+-        log_dbg!("Can't present a renderbuffer {:?} not bound to a drawable!", renderbuffer);
++        if note {
++            log!(
++                "Frame {}: can't present renderbuffer {:?}, it isn't bound to a drawable, so nothing is shown",
++                frame,
++                renderbuffer,
++            );
++        } else {
++            log_dbg!("Can't present a renderbuffer {:?} not bound to a drawable!", renderbuffer);
++        }
+         return false;
+     };
+ 
+@@ -403,6 +440,14 @@ pub const CLASSES: ClassExports = objc_classes! {
+             drawable,
+             renderbuffer,
+         );
++        if note {
++            log!(
++                "Frame {}: presenting renderbuffer {:?} of full-screen layer {:?} directly (fast path)",
++                frame,
++                renderbuffer,
++                drawable,
++            );
++        }
+         // re-borrow
+         unsafe {
+             present_renderbuffer(env, this);
+@@ -435,12 +480,20 @@ pub const CLASSES: ClassExports = objc_classes! {
+             renderbuffer,
+             drawable,
+         );
++        if note {
++            log!(
++                "Frame {}: no full-screen layer, presenting renderbuffer {:?} to layer {:?} by reading it back (slow path)",
++                frame,
++                renderbuffer,
++                drawable,
++            );
++        }
+         let pixels_vec = get_pixels_vec_for_presenting(env, drawable);
+         // re-borrow
+         let (pixels_vec, width, height) = {
+             let mut gles = super::sync_context(&mut env.framework_state.opengles, &mut env.objc, env.window.as_mut().unwrap(), env.current_thread);
+             unsafe {
+-                read_renderbuffer(gles.as_mut(), pixels_vec)
++                read_renderbuffer(gles.as_mut(), pixels_vec, note.then_some(frame))
+             }
+         };
+         present_pixels(env, drawable, pixels_vec, width, height);
+@@ -589,7 +642,16 @@ unsafe fn get_renderbuffer_size(gles: &mut dyn GLES) -> (GLsizei, GLsizei) {
+ /// The returned values are the [Vec], the width and height.
+ ///
+ /// The provided context must be current.
+-unsafe fn read_renderbuffer(gles: &mut dyn GLES, mut pixel_buffer: Vec<u8>) -> (Vec<u8>, u32, u32) {
++///
++/// Kestrel Lab: with `note` (a frame number), what was read is described in
++/// the log.
++unsafe fn read_renderbuffer(
++    gles: &mut dyn GLES,
++    mut pixel_buffer: Vec<u8>,
++    note: Option<u32>,
++) -> (Vec<u8>, u32, u32) {
++    // An error the app left, which would otherwise be blamed on the reading.
++    let app_error = if note.is_some() { gles.GetError() } else { 0 };
+     let renderbuffer: GLuint = get_int(gles, gles11::RENDERBUFFER_BINDING_OES) as _;
+     let (width, height) = get_renderbuffer_size(gles);
+     let width_u32: u32 = width.try_into().unwrap();
+@@ -609,6 +671,14 @@ unsafe fn read_renderbuffer(gles: &mut dyn GLES, mut pixel_buffer: Vec<u8>) -> (
+         gles11::RENDERBUFFER_OES,
+         renderbuffer,
+     );
++    let (status, internal_format) = if note.is_some() {
++        // GL_RENDERBUFFER_INTERNAL_FORMAT(_OES)
++        let mut format = 0;
++        gles.GetRenderbufferParameterivOES(gles11::RENDERBUFFER_OES, 0x8D44, &mut format);
++        (gles.CheckFramebufferStatusOES(gles11::FRAMEBUFFER_OES), format)
++    } else {
++        (0, 0)
++    };
+ 
+     // Force completion of any pending draws before reading
+     gles.Finish();
+@@ -640,6 +710,32 @@ unsafe fn read_renderbuffer(gles: &mut dyn GLES, mut pixel_buffer: Vec<u8>) -> (
+     );
+     pixel_buffer.set_len(size);
+ 
++    if let Some(frame) = note {
++        let read_error = gles.GetError();
++        let lit = pixel_buffer
++            .chunks_exact(4)
++            .filter(|p| (p[0] | p[1] | p[2]) != 0)
++            .count();
++        let transparent = pixel_buffer.chunks_exact(4).filter(|p| p[3] == 0).count();
++        let centre = ((height_u32 / 2) as usize * width_u32 as usize + (width_u32 / 2) as usize) * 4;
++        let centre = pixel_buffer.get(centre..centre + 4).unwrap_or(&[]);
++        log!(
++            "Frame {}: read back renderbuffer {} ({}x{}, format {:#x}, framebuffer status {:#x}); GL error left by the app {:#x}, after reading {:#x}; {} of {} pixels not black, {} with alpha 0; centre RGBA {:?}",
++            frame,
++            renderbuffer,
++            width,
++            height,
++            internal_format,
++            status,
++            app_error,
++            read_error,
++            lit,
++            pixel_buffer.len() / 4,
++            transparent,
++            centre,
++        );
++    }
++
+     // Clean up the framebuffer object since we no longer need it.
+     gles.DeleteFramebuffersOES(1, &src_framebuffer);
+ 
+diff --git a/src/frameworks/opengles/gles_guest.rs b/src/frameworks/opengles/gles_guest.rs
+index 7ea5ca3..e277a48 100644
+--- a/src/frameworks/opengles/gles_guest.rs
++++ b/src/frameworks/opengles/gles_guest.rs
+@@ -86,7 +86,7 @@ where
+         return U::default();
+     }
+ 
+-    let log_errors = env.options.log_gl_errors;
++    let log_errors = env.options.log_gl_errors || super::eagl::es2_logging_gl_errors();
+     let mut gles = super::sync_context(
+         &mut env.framework_state.opengles,
+         &mut env.objc,
+@@ -118,7 +118,7 @@ fn with_ctx_and_mem_no_skip<T, U>(env: &mut Environment, f: T) -> U
+ where
+     T: FnOnce(&mut dyn GLES, &mut Mem) -> U,
+ {
+-    let log_errors = env.options.log_gl_errors;
++    let log_errors = env.options.log_gl_errors || super::eagl::es2_logging_gl_errors();
+     let mut gles = super::sync_context(
+         &mut env.framework_state.opengles,
+         &mut env.objc,
+diff --git a/src/gles.rs b/src/gles.rs
+index 44a5bdb..3a38563 100644
+--- a/src/gles.rs
++++ b/src/gles.rs
+@@ -133,7 +133,12 @@ pub fn create_gles2_ctx(env: &mut Environment) -> Box<dyn GLESContext> {
+             _ => GLES1NativeContext::new_es2(window),
+         };
+         match native {
+-            Ok(ctx) => Box::new(ctx) as Box<dyn GLESContext>,
++            Ok(ctx) => {
++                // Kestrel Lab: SDL makes a new context current.
++                #[cfg(target_os = "android")]
++                log!("EGL: {}", describe_current_egl());
++                Box::new(ctx) as Box<dyn GLESContext>
++            }
+             Err(err) => {
+                 log!("Native OpenGL ES 2.0 failed: {}. Trying OpenGL 2.1.", err);
+                 Box::new(GLES1OnGL2Context::new(window).expect("No OpenGL ES 2.0!"))
+@@ -180,3 +185,87 @@ pub fn create_gles1_ctx_no_parent_stack(
+     }
+     gles1_ctx.expect("Couldn't create OpenGL ES 1.1 context!")
+ }
++
++/// Kestrel Lab: for the log, the EGL configs of the current context and of
++/// the window surface it draws to: their ids, what they can render
++/// (`EGL_RENDERABLE_TYPE`: 1 OpenGL ES 1, 4 OpenGL ES 2, 0x40 OpenGL ES 3) and
++/// their colour sizes. The window's was chosen for OpenGL ES 1.1.
++#[cfg(target_os = "android")]
++pub fn describe_current_egl() -> String {
++    use std::ffi::c_void;
++    type Ptr = *mut c_void;
++    const EGL_ALPHA_SIZE: i32 = 0x3021;
++    const EGL_BLUE_SIZE: i32 = 0x3022;
++    const EGL_GREEN_SIZE: i32 = 0x3023;
++    const EGL_RED_SIZE: i32 = 0x3024;
++    const EGL_CONFIG_ID: i32 = 0x3028;
++    const EGL_NONE: i32 = 0x3038;
++    const EGL_RENDERABLE_TYPE: i32 = 0x3040;
++    const EGL_DRAW: i32 = 0x3059;
++    const EGL_CONTEXT_CLIENT_VERSION: i32 = 0x3098;
++    unsafe {
++        let lib = sdl2_sys::SDL_LoadObject(c"libEGL.so".as_ptr() as *const _);
++        if lib.is_null() {
++            return "libEGL.so not found".to_string();
++        }
++        let get = |name: &std::ffi::CStr| sdl2_sys::SDL_LoadFunction(lib, name.as_ptr() as *const _);
++        let (display, context, surface, query_context, query_surface, choose, attrib) = (
++            get(c"eglGetCurrentDisplay"),
++            get(c"eglGetCurrentContext"),
++            get(c"eglGetCurrentSurface"),
++            get(c"eglQueryContext"),
++            get(c"eglQuerySurface"),
++            get(c"eglChooseConfig"),
++            get(c"eglGetConfigAttrib"),
++        );
++        if [display, context, surface, query_context, query_surface, choose, attrib]
++            .iter()
++            .any(|f| f.is_null())
++        {
++            return "EGL functions not found".to_string();
++        }
++        let display: extern "C" fn() -> Ptr = std::mem::transmute(display);
++        let context: extern "C" fn() -> Ptr = std::mem::transmute(context);
++        let surface: extern "C" fn(i32) -> Ptr = std::mem::transmute(surface);
++        let query_context: extern "C" fn(Ptr, Ptr, i32, *mut i32) -> u32 =
++            std::mem::transmute(query_context);
++        let query_surface: extern "C" fn(Ptr, Ptr, i32, *mut i32) -> u32 =
++            std::mem::transmute(query_surface);
++        let choose: extern "C" fn(Ptr, *const i32, *mut Ptr, i32, *mut i32) -> u32 =
++            std::mem::transmute(choose);
++        let attrib: extern "C" fn(Ptr, Ptr, i32, *mut i32) -> u32 = std::mem::transmute(attrib);
++
++        let (display, context, surface) = (display(), context(), surface(EGL_DRAW));
++        let describe_config = |id: i32| -> String {
++            let wanted = [EGL_CONFIG_ID, id, EGL_NONE];
++            let (mut config, mut count) = (std::ptr::null_mut(), 0);
++            if choose(display, wanted.as_ptr(), &mut config, 1, &mut count) == 0 || count < 1 {
++                return format!("config {} (not found)", id);
++            }
++            let get = |name| {
++                let mut value = -1;
++                attrib(display, config, name, &mut value);
++                value
++            };
++            format!(
++                "config {} (renderable {:#x}, RGBA sizes {}/{}/{}/{})",
++                id,
++                get(EGL_RENDERABLE_TYPE),
++                get(EGL_RED_SIZE),
++                get(EGL_GREEN_SIZE),
++                get(EGL_BLUE_SIZE),
++                get(EGL_ALPHA_SIZE),
++            )
++        };
++        let (mut context_config, mut version, mut surface_config) = (-1, -1, -1);
++        query_context(display, context, EGL_CONFIG_ID, &mut context_config);
++        query_context(display, context, EGL_CONTEXT_CLIENT_VERSION, &mut version);
++        query_surface(display, surface, EGL_CONFIG_ID, &mut surface_config);
++        format!(
++            "context (client version {}) has {}; window surface has {}",
++            version,
++            describe_config(context_config),
++            describe_config(surface_config),
++        )
++    }
++}
