@@ -61,6 +61,9 @@ import com.samgoldsteinm.kestrellab.music.Music
 import com.samgoldsteinm.kestrellab.sync.Drive
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.ui.ConsoleGrid
+import com.samgoldsteinm.kestrellab.ui.QuickControls
+import com.samgoldsteinm.kestrellab.ui.ScreenControls
+import com.samgoldsteinm.kestrellab.ui.StatusRow
 import com.samgoldsteinm.kestrellab.ui.HelpScreen
 import com.samgoldsteinm.kestrellab.ui.Ask
 import com.samgoldsteinm.kestrellab.ui.GamePage
@@ -213,6 +216,7 @@ private fun Root() {
         view.keepScreenOn = awake
         onDispose { view.keepScreenOn = false }
     }
+    ScreenControls()
     Box(Modifier.fillMaxSize().background(colours.graphite)) {
         val playing = App.playing
         if (playing != null) {
@@ -279,6 +283,7 @@ private fun QuickMenu() {
             .glow(colours.violet.copy(alpha = 0.3f), 24.dp, 26.dp).glow(Color.Black.copy(alpha = 0.55f), 24.dp, 20.dp, 10.dp).clip(RoundedCornerShape(24.dp)).background(colours.substrate).glass(24.dp, lifted = false)
             .clickable(null, null) {}.verticalScroll(rememberScrollState()).padding(18.dp), Arrangement.spacedBy(12.dp)) {
             Txt("Quick menu", 20f, weight = 800)
+            StatusRow(large = true)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 Palette.entries.forEachIndexed { index, palette ->
                     val size = if (Prefs.palette == palette) 40.dp else 34.dp
@@ -287,6 +292,7 @@ private fun QuickMenu() {
                     }
                 }
             }
+            QuickControls()
             SwitchRow("Console grid", "One full-screen grid, made for a controller.", App.grid) { App.useGrid(it) }
             SwitchRow("Hide game names", "", Prefs.hideNames) { Prefs.hideNames = it }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

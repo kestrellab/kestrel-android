@@ -98,6 +98,7 @@ fun ConsoleGrid(state: GridState) {
     }
 
     Aurora()
+    HideStatusBar()
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(barInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         // A short, wide screen gets one row of big covers that scrolls sideways; taller ones a grid.
         val shelf = maxHeight < 480.dp && maxWidth > maxHeight
@@ -134,8 +135,10 @@ fun ConsoleGrid(state: GridState) {
 
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                Logo(30.dp)
+                // Android's status bar makes way for the grid; the time, connection and battery are here instead.
+                if (narrow) StatusRow() else Logo(30.dp)
                 Spacer(Modifier.weight(1f))
+                if (!narrow) StatusRow()
                 BarGlass {
                     BarButton(Symbols.Sliders, "Quick menu") { App.quickMenu = true }
                     AddButton()
