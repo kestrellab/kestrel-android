@@ -1,3 +1,12 @@
+- Pause menu: Screenshot saves the game's picture to your pictures, in Pictures › Kestrel Lab. A brightness slider sits under Game sound; with a controller, L1 and R1 dim and brighten.
+- Restart asks first, so progress since your last save isn't lost by accident. Exit game asks too when you chose it with a controller, with Keep playing picked first.
+- A controller button can fast-forward while you hold it: in a mapping, give a button Fast forward while held.
+- Lynx: Rotate screen in the pause menu and the game's settings (Automatic, Off, Clockwise, Upside down, Anticlockwise), for games that don't turn the picture themselves.
+- PS Vita: Vita touch input, per game, in the pause menu and the game's settings: the front screen or the rear pad.
+- Quick menu: the time, the connection and the battery at the top; brightness, the device's volume, game sound, menu music (on or off, its level, Next track) and Keep awake, which keeps the screen on until Kestrel Lab is closed.
+- The console grid shows the time, the connection and the battery along its top, in place of Android's status bar.
+- Famicom Disk System games (.fds) play with the NES emulator. They need the Disk System's own startup program, disksys.rom, from a Disk System of your own: add it in Settings, System files.
+- MSX games can use run-ahead.
 - What's new: after an update, this list opens once with the lines you haven't seen marked New. It's also in Settings, About.
 - A game that doesn't start shows its cover, what went wrong in plain words, Send report (through Android's share sheet, with the details and the app's log) and Details, with Copy.
 - Report a problem is now a short form: the console, the game, what it said and what happened, with the app's log attached if you like. Send report opens the share sheet, so you pick the app and see everything before it goes. The notice after Kestrel Lab closed during a game opens it, filled in.
