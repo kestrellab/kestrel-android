@@ -261,6 +261,7 @@ private fun Root() {
                         is Page.Report -> com.samgoldsteinm.kestrellab.ui.ReportScreen(page)
                         Page.CrashReports -> com.samgoldsteinm.kestrellab.ui.CrashReportsScreen()
                         is Page.CrashReport -> com.samgoldsteinm.kestrellab.ui.CrashReportScreen(page.id)
+                        is Page.SaveExport -> com.samgoldsteinm.kestrellab.ui.SaveExportScreen(page.id)
                     }
                 }
             }

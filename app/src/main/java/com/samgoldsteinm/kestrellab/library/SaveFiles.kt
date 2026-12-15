@@ -207,8 +207,8 @@ object SaveImport {
     data object SaturnCart : Kind { override val what = "Saturn cartridge save memory"; override val slot = "bcr" }
     data object Vmu : Kind { override val what = "Dreamcast VMU, for controller 1"; override val slot = "vmu" }
     /** A save folder, put at `place` inside the game's saves folder, replacing what is there. `code` is the game's when the path says it. */
-    class Folder(val system: GameSystem, val place: String, val code: String?) : Kind {
-        override val what = "${system.label} save folder"
+    class Folder(val system: GameSystem, val place: String, val code: String?, label: String = "save folder") : Kind {
+        override val what = "${system.label} $label"
         override val slot = "folder-$place"
     }
 
@@ -330,6 +330,9 @@ object SaveImport {
                 // 3DS (Citra, Azahar): title/00040000/<game>/data
                 dir.name == "data" && hex(parent, 8) && grand in setOf("00040000", "00040002") ->
                     Folder(GameSystem.N3ds, "title/$grand/${parent.lowercase()}/data", null)
+                // 3DS extra data (Citra, Azahar): extdata/00000000/<id>, as Kestrel Lab exports it
+                hex(dir.name, 8) && parent == "00000000" && grand == "extdata" ->
+                    Folder(GameSystem.N3ds, "extdata/00000000/${dir.name.lowercase()}", null, "extra data")
                 // Wii U (Cemu): usr/save/00050000/<game>/user and meta
                 hex(dir.name, 8) && parent.lowercase() == "00050000" && ("user" in names || "meta" in names) ->
                     Folder(GameSystem.WiiU, "Cemu/save/${dir.name.lowercase()}", null)
@@ -478,10 +481,10 @@ object SaveImport {
     private fun named(game: Game, ending: String) =
         own(game).listFiles { file -> file.isFile && file.name.endsWith(ending) }?.singleOrNull() ?: File(own(game), game.originalName + ending)
     private fun ps2Card(game: Game) = own(game).listFiles { file -> file.isFile && file.name.lowercase().startsWith("mcd001.") }?.firstOrNull() ?: File(own(game), "Mcd001.ps2")
-    /** Dolphin's slot A folder for the game's region: the disc's own, else one already there, else the save's. */
+    /** Dolphin's slot A folder for the game's region: the disc's own, else the one the player chose, else one already there, else the save's. */
     private fun gcCard(game: Game, code: String): File {
         val made = File(own(game), "User/GC").listFiles()?.filter { File(it, "Card A").isDirectory }.orEmpty()
-        val region = codes[game.id]?.let(SaveFormats::gcRegion) ?: made.singleOrNull()?.name ?: SaveFormats.gcRegion(code)
+        val region = codes[game.id]?.let(SaveFormats::gcRegion) ?: SaveExport.chosenRegion(game)?.folder ?: made.singleOrNull()?.name ?: SaveFormats.gcRegion(code)
         return File(own(game), "User/GC/$region/Card A")
     }
     /** Azahar's SD card folder for the console's own two IDs: those already there, else the zeros it starts with. */

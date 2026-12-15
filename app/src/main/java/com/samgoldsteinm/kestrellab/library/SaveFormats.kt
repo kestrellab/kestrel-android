@@ -25,6 +25,10 @@ object SaveFormats {
         val maker get() = bytes.ascii(4, 2)
         /** The save's own name on the card, up to its first zero. */
         val title get() = bytes.copyOfRange(8, 40).let { it.copyOf(it.indexOf(0.toByte()).takeIf { end -> end >= 0 } ?: 32) }
+        /** How many 8 KB blocks it takes on a card. */
+        val blocks get() = (bytes.size - GC_ENTRY) / GC_BLOCK
+        /** The save's name as text, for a list. */
+        val name get() = String(title, Charsets.ISO_8859_1).trim()
         /** What Dolphin tells two saves apart by: game, maker and name. */
         fun same(head: ByteArray) = head.size >= 40 && (0 until 6).all { head[it] == bytes[it] } && (8 until 40).all { head[it] == bytes[it] }
 
@@ -106,6 +110,73 @@ object SaveFormats {
             saves += Gci(image.copyOfRange(at, at + GC_ENTRY) + data)
         }
         return saves.takeIf { it.isNotEmpty() }
+    }
+
+    private fun put16(to: ByteArray, at: Int, value: Int) { to[at] = (value shr 8).toByte(); to[at + 1] = value.toByte() }
+
+    /**
+     * Dolphin's checksums of a card's system block: the sum of its big-endian words, and the sum of each word inverted,
+     * with 0xFFFF written as 0 (GCMemcard CalculateMemcardChecksums).
+     */
+    fun gcChecksums(data: ByteArray, from: Int, count: Int): Pair<Int, Int> {
+        var sum = 0
+        var inverted = 0
+        for (at in from until from + count step 2) {
+            val word = data.be16(at)
+            sum = (sum + word) and 0xFFFF
+            inverted = (inverted + (word xor 0xFFFF)) and 0xFFFF
+        }
+        return (if (sum == 0xFFFF) 0 else sum) to (if (inverted == 0xFFFF) 0 else inverted)
+    }
+
+    private fun gcSign(card: ByteArray, at: Int, from: Int, count: Int) {
+        val (sum, inverted) = gcChecksums(card, from, count)
+        put16(card, at, sum)
+        put16(card, at + 2, inverted)
+    }
+
+    /**
+     * A whole memory card image (.raw) with these saves on it, laid out as Dolphin formats a card: the smallest of the
+     * usual sizes they fit, from Memory Card 251 up. A Japanese card is marked as Shift-JIS. Null when they don't fit
+     * on the largest card, or there are more than a card's 127.
+     */
+    fun gcCard(saves: List<Gci>, japanese: Boolean): ByteArray? {
+        if (saves.size > 127) return null
+        val used = saves.sumOf { it.blocks }
+        val megabits = intArrayOf(16, 32, 64, 128).firstOrNull { it * 16 - 5 >= used } ?: return null
+        val total = megabits * 16
+        val card = ByteArray(total * GC_BLOCK) { 0xFF.toByte() }
+        // Block 0, the header: no serial or format time (Dolphin takes the card's own when it loads it), the size and the encoding.
+        card.fill(0, 0, 0x26)
+        put16(card, 0x22, megabits)
+        put16(card, 0x24, if (japanese) 1 else 0)
+        gcSign(card, 0x1FC, 0, 0x1FC)
+        // Blocks 3 and 4, the block table: each block's next, 0xFFFF for a save's last.
+        val table = ByteArray(GC_BLOCK)
+        var next = 5
+        for ((index, save) in saves.withIndex()) {
+            val first = next
+            for (n in 0 until save.blocks) {
+                put16(table, 0x0A + (first + n - 5) * 2, if (n == save.blocks - 1) 0xFFFF else first + n + 1)
+                System.arraycopy(save.bytes, GC_ENTRY + n * GC_BLOCK, card, (first + n) * GC_BLOCK, GC_BLOCK)
+            }
+            next += save.blocks
+            // Blocks 1 and 2, the directory: the save's entry, pointing at where it now is.
+            val at = GC_BLOCK + index * GC_ENTRY
+            System.arraycopy(save.bytes, 0, card, at, GC_ENTRY)
+            put16(card, at + 0x36, first)
+            put16(card, at + 0x38, save.blocks)
+        }
+        put16(card, GC_BLOCK + 0x1FFA, 0)
+        gcSign(card, GC_BLOCK + 0x1FFC, GC_BLOCK, 0x1FFC)
+        System.arraycopy(card, GC_BLOCK, card, 2 * GC_BLOCK, GC_BLOCK)
+        put16(table, 4, 0)
+        put16(table, 6, total - 5 - used)
+        put16(table, 8, next - 1)
+        gcSign(table, 0, 4, GC_BLOCK - 4)
+        System.arraycopy(table, 0, card, 3 * GC_BLOCK, GC_BLOCK)
+        System.arraycopy(table, 0, card, 4 * GC_BLOCK, GC_BLOCK)
+        return card
     }
 
     /** Dolphin's folder for a region, from a game code's fourth letter (DiscIO CountryCodeToRegion). */
@@ -207,6 +278,45 @@ object SaveFormats {
         return out
     }
 
+    /**
+     * Each save on a card as a .mcs (MemcardRex, PSXGameEdit): its directory frame, then its blocks. A save whose chain
+     * of blocks is broken is left out.
+     */
+    fun ps1Saves(card: ByteArray): List<Ps1Save> {
+        if (card.size != PS1_CARD) return emptyList()
+        val saves = mutableListOf<Ps1Save>()
+        for (block in 1..15) {
+            if (card.u8(block * PS1_FRAME) != 0x51) continue
+            val name = card.ascii(block * PS1_FRAME + 0x0A, 20).trimEnd('\u0000')
+            val chain = mutableListOf<Int>()
+            var at = block
+            while (at in 1..15 && at !in chain) {
+                chain += at
+                val next = card.le16(at * PS1_FRAME + 8)
+                at = if (next == 0xFFFF) -1 else next + 1
+            }
+            if (at != -1) continue
+            val blocks = ByteArray(chain.size * 0x2000)
+            chain.forEachIndexed { n, b -> System.arraycopy(card, b * 0x2000, blocks, n * 0x2000, 0x2000) }
+            ps1Save(name, blocks)?.let { saves += it }
+        }
+        return saves
+    }
+
+    /** One save as a .mcs: a directory frame for it alone, then its blocks. */
+    fun ps1Mcs(save: Ps1Save): ByteArray {
+        val frame = ByteArray(PS1_FRAME)
+        frame[0] = 0x51
+        for (i in 0 until 4) frame[4 + i] = (save.blocks.size shr (8 * i)).toByte()
+        frame[8] = 0xFF.toByte()
+        frame[9] = 0xFF.toByte()
+        save.name.toByteArray(Charsets.ISO_8859_1).copyInto(frame, 0x0A)
+        var sum = 0
+        for (i in 0 until PS1_FRAME - 1) sum = sum xor (frame[i].toInt() and 255)
+        frame[PS1_FRAME - 1] = sum.toByte()
+        return frame + save.blocks
+    }
+
     /** The names of the saves on a card, for tests and for saying what is there. */
     fun ps1Names(card: ByteArray): List<String> = (1..15).filter { card.u8(it * PS1_FRAME) == 0x51 }.map { card.ascii(it * PS1_FRAME + 0x0A, 20).trimEnd('\u0000') }
 
@@ -257,6 +367,20 @@ object SaveFormats {
             data.copyInto(save, part.at)
         }
         return N64Result(save, left)
+    }
+
+    /**
+     * The parts of a combined save as standalone Mupen64Plus keeps them (.eep, .mpk, .sra, .fla), each only when it holds
+     * something: a part that is all one byte was never written. Empty for anything but a whole combined save.
+     */
+    fun n64Parts(save: ByteArray): List<Pair<N64Part, ByteArray>> {
+        if (save.size != N64_SIZE) return emptyList()
+        val parts = N64Part.entries
+        return parts.mapIndexedNotNull { i, part ->
+            val end = if (i + 1 < parts.size) parts[i + 1].at else N64_SIZE
+            val bytes = save.copyOfRange(part.at, end)
+            if (bytes.all { it == bytes[0] }) null else part to bytes
+        }
     }
 
     // Saturn (Beetle Saturn keeps only the bytes that mean something: 32 KB inside, 512 KB on a cartridge)

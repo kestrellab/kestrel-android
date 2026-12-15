@@ -3,6 +3,7 @@ package com.samgoldsteinm.kestrellab.ui
 import com.samgoldsteinm.kestrellab.library.ConsoleSaves
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.SaveImport
+import com.samgoldsteinm.kestrellab.library.SaveExport
 import com.samgoldsteinm.kestrellab.emulation.TexturePacks
 
 import com.samgoldsteinm.kestrellab.Prefs
@@ -176,6 +177,8 @@ fun GamePage(id: String) {
             if (left != null) QuietButton("Start again", Modifier.fillMaxWidth()) { Session.play(game, fresh = true) }
             val saveFiles = if (SaveImport.takes(game.system)) rememberSaveFileImport(game) else null
             if (saves.isNotEmpty() || game.system.states || saveFiles != null) SavesSection(game, saves, saveFiles)
+            if (SaveExport.offers(game.system)) GlassTile(Icons.Outlined.FileUpload, "Export saves", Modifier.fillMaxWidth(),
+                "In-game saves and memory cards, for other emulators") { App.open(Page.SaveExport(game.id)) }
             if (TexturePacks.supports(game.system)) TexturePackCard(game)
             HowItRunsCard(game)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

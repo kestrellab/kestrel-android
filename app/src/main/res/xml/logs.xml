@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What the FileProvider may hand out: only the shared copy of the log AppLog writes, and the copy of a save state SaveStates.shareCopy writes. -->
+<!-- What the FileProvider may hand out: only the shared copy of the log AppLog writes, the copy of a save state SaveStates.shareCopy writes, and a save SaveExport makes. -->
 <paths>
     <files-path name="log" path="logs/share/" />
     <files-path name="state" path="share/states/" />
+    <files-path name="saves" path="share/saves/" />
 </paths>
