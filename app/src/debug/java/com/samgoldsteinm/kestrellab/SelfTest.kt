@@ -153,7 +153,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -371,11 +371,54 @@ object SelfTest {
         check("both boots find the same graphics driver", missing.distinct().size <= 1, missing)
         // For tools/selftest.sh, to set beside the netplay-large part's lines from a fresh start of the app.
         afterClose?.forEachIndexed { i, memory -> say("AFTER-CLOSE gamecube ${(i + 1) * 120} $memory") }
-        // And a match boot after a game that ended normally, as an iPhone host's is.
-        val afterGame = match("after-game")
-        if (afterClose != null && afterGame != null) {
-            val differ = afterClose.indices.firstOrNull { afterClose[it] != afterGame[it] }
-            check("a match boot after an early close has the same memory as one after a whole game", differ == null, differ?.let { "first at frame ${(it + 1) * 120}" })
+        root.deleteRecursively()
+    }
+
+    /** Two GameCube match boots in one start of the app, with the options an iPhone host gives its room (one thread): the
+     *  first as a guest's (a cold start), the second as a host's, whose match starts the game again after playing it. A
+     *  room compares their memory every 120 frames. */
+    private suspend fun matchBoots() {
+        val assets = KestrelApp.context.assets
+        val record = java.nio.ByteBuffer.wrap(assets.open("netplay/recording.kinp").use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        check("the recording is one", record.int == 0x504E494B && record.get() == 1.toByte())
+        val players = record.get().toInt()
+        val frames = record.int
+        val pads = IntArray(frames * players * 5) { if (it % 5 == 0) record.int else record.short.toInt() }
+        val root = File(KestrelApp.context.filesDir, "match-boots").apply { deleteRecursively(); mkdirs() }
+        val system = File(root, "system").apply { mkdirs() }
+        val saves = File(root, "saves").apply { mkdirs() }
+        val content = File(root, "content").apply { mkdirs() }
+        val program = assets.open("netplay/gamecube/stir.dol").use { it.readBytes() }
+        val file = File(root, "stir.dol").apply { writeBytes(program) }
+        val room = OnlinePlay.roomOptions(GameSystem.GameCube) + mapOf("dolphin_main_cpu_thread" to "disabled", "kestrel_seed" to "1")
+        suspend fun boot(label: String): List<String>? {
+            Native.env("KESTREL_NETPLAY_RTC", "1000000000")
+            Native.env("KESTREL_NETPLAY_GCI_A", File(KestrelApp.context.cacheDir, "stir-card").apply { deleteRecursively(); mkdirs() }.path)
+            val problem = withContext(Dispatchers.IO) {
+                Native.start("libdolphin_libretro.so", program, file.path, system.path, saves.path, "", content.path,
+                    room.flatMap { listOf(it.key, it.value) }.toTypedArray(), false)
+            }
+            check("GameCube starts for the match ($label)", problem == null, problem)
+            if (problem != null) return null
+            val found = withContext(Dispatchers.Default) { Native.recorded(pads, players) }.orEmpty()
+            withContext(Dispatchers.IO) { Native.stop() }
+            Native.env("KESTREL_NETPLAY_RTC", null)
+            Native.env("KESTREL_NETPLAY_GCI_A", null)
+            val checks = frames / 120
+            check("GameCube plays the recording through ($label)", found.size == checks * 2 + 2, found.size)
+            if (found.size != checks * 2 + 2) return null
+            KestrelApp.context.getExternalFilesDir("netdump")?.let { dump ->
+                File(dump, "gamecube-$label-00120.state").writeBytes(found[checks * 2]); File(dump, "gamecube-$label-00120.ram").writeBytes(found[checks * 2 + 1])
+            }
+            val memory = (0 until checks).map { i -> found[i * 2 + 1].joinToString("") { "%02x".format(it) } }
+            memory.forEachIndexed { i, m -> say("BOOT $label ${(i + 1) * 120} $m") }
+            return memory
+        }
+        val cold = boot("cold")
+        val again = boot("again")
+        if (cold != null && again != null) {
+            val differ = cold.indices.firstOrNull { cold[it] != again[it] }
+            check("a match boot after a whole game has the same memory as a cold one (one thread)", differ == null, differ?.let { "first at frame ${(it + 1) * 120}" })
         }
         root.deleteRecursively()
     }
