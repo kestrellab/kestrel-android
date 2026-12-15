@@ -248,7 +248,7 @@ object Session {
                         val there = File(system, "bluemsx/Machines/Shared Roms/$name")
                         if (mine.isFile) mine.copyTo(there, overwrite = true) else there.delete()
                     }
-                    if (game.system == GameSystem.Ps2) Os.setenv("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path, true)
+                    if (game.system == GameSystem.Ps2) Native.env("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path)
                     // This emulator opens the disc's own file, not the .cue that names it.
                     val file = if (game.system == GameSystem.Ps2 && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
                     // Only a large console's match sets these (restartForMatch).

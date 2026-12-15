@@ -337,7 +337,7 @@ object SelfTest {
         // What an emulator says along the way, kept in the log. The PlayStation 2 last: it is the newest, and a crash there
         // would otherwise hide what follows.
         for (system in GameSystem.entries.sortedBy { it == GameSystem.Ps2 }) {
-            if (system == GameSystem.Ps2) android.system.Os.setenv("KESTREL_CORE_LOG_ALL", "1", true)
+            if (system == GameSystem.Ps2) Native.env("KESTREL_CORE_LOG_ALL", "1")
             // The CI's emulator is an x86 machine translating ARM code, and its translation stops ARMSX2 at once ("setjmp
             // cookie mismatch", builds 69 to 72), before the emulator says a word. A real ARM device has no translation.
             // Vita3K's memory reads the ARM fault details its own signal handler is given, which a translation doesn't give it.
