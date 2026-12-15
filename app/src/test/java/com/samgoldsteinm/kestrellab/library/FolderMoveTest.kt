@@ -141,9 +141,13 @@ class FolderMoveTest {
     @Test fun sameLooksAtTheBytesWhenTheDatesDiffer() {
         val a = make(temp.newFolder("x"), "f", "same", date = 1_000_000_000_000L)
         val b = make(temp.newFolder("y"), "f", "same", date = 1_500_000_000_000L)
-        val c = make(temp.newFolder("z"), "f", "diff", date = 1_500_000_000_000L)
+        val c = make(temp.newFolder("z"), "f", "diff", date = 1_600_000_000_000L)
         assertTrue(FolderMove.same(a, b))
         assertFalse(FolderMove.same(b, c))
+        // The same length and date are taken as a copy while copying; deleting looks at the bytes.
+        val d = make(temp.newFolder("w"), "f", "diff", date = 1_500_000_000_000L)
+        assertTrue(FolderMove.same(b, d))
+        assertFalse(FolderMove.sameBytes(b, d))
         assertArrayEquals(a.readBytes(), b.readBytes())
     }
 }

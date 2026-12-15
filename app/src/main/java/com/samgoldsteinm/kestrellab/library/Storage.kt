@@ -193,6 +193,9 @@ object Storage {
     var stuck by mutableStateOf<String?>(null)
         private set
     private var bringJob: Job? = null
+    /** From the start until the move has looked at everything: the library doesn't look for games put in by hand meanwhile. */
+    @Volatile var settling = false
+        private set
 
     /** The hidden folder a volume's visible one replaces, paired with it. */
     private fun pairs(): List<Pair<File, File>> = hiddenRoots().mapNotNull { old ->
@@ -212,7 +215,9 @@ object Storage {
      */
     fun begin() {
         if (bringJob?.isActive == true) return
+        settling = true
         bringJob = KestrelApp.scope.launch {
+          try {
             val left = withContext(Dispatchers.IO) {
                 runCatching { roots().forEach { root -> root.mkdirs(); File(root, ".nomedia").let { if (!it.exists()) it.createNewFile() } } }
                 Kind.entries.any { File(context.filesDir, it.folder).exists() } || gamesLeft().isNotEmpty()
@@ -233,6 +238,11 @@ object Storage {
             } finally {
                 bringing = null
             }
+          } finally {
+            settling = false
+            // Then games put into the Games folders by hand are looked for.
+            KestrelApp.scope.launch { while (!Library.loaded) delay(100); Library.scanOwn() }
+          }
         }
     }
 
@@ -296,7 +306,7 @@ object Storage {
     }
 
     /** Both on this device's own storage, where a rename may do on Android 10. */
-    private fun sameDisk(from: File, root: File) = from.path.startsWith("/storage/emulated/") && root.path.startsWith("/storage/emulated/")
+    private fun sameDisk(from: File, root: File) = android.os.Build.VERSION.SDK_INT < 30 && from.path.startsWith("/storage/emulated/") && root.path.startsWith("/storage/emulated/")
 
     /**
      * Nintendo 64's emulator kept its caches and the link to its texture packs in the system folder. A shared folder can't

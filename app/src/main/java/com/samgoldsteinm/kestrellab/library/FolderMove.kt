@@ -167,7 +167,8 @@ object FolderMove {
     }
 
     /**
-     * The second half, once the app uses the new folder: each old file with an identical copy there is deleted. One that
+     * The second half, once the app uses the new folder: each old file with an identical copy there (byte for byte: this
+     * is where files are deleted) is deleted. One that
      * has none (written to the old folder after the switch) is moved in, beside anything of that name. `moved` is told of
      * each, before the old one goes, so records that name it can follow. Links and empty folders go; the files left in
      * the old folder are counted.
@@ -178,8 +179,8 @@ object FolderMove {
             check()
             val there = File(to, relative)
             try {
-                val target = if (there.exists() && same(file, there)) there else {
-                    val (name, step) = Places.place(relative, { File(to, it).exists() }, { same(file, File(to, it)) })
+                val target = if (there.exists() && sameBytes(file, there)) there else {
+                    val (name, step) = Places.place(relative, { File(to, it).exists() }, { sameBytes(file, File(to, it)) })
                     File(to, name).also { if (step == Places.Step.Copy) copy(file, it, check = check) }
                 }
                 moved(file, target)

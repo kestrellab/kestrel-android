@@ -315,7 +315,7 @@ object Library {
      */
     fun scanOwn(quiet: Boolean = true) {
         KestrelApp.scope.launch {
-            if (Share.moving || Share.status != null || com.samgoldsteinm.kestrellab.sync.Drive.status != null || Storage.moving != null || Storage.bringing != null) return@launch
+            if (Share.moving || Share.status != null || com.samgoldsteinm.kestrellab.sync.Drive.status != null || Storage.moving != null || Storage.settling) return@launch
             val known = data.games.mapTo(HashSet()) { it.uri }
             val copies = data.games.mapTo(HashSet()) { game -> game.fileName.map { if (it in "/\\:*?\"<>|") '-' else it }.joinToString("") }
             val found = withContext(Dispatchers.IO) {
