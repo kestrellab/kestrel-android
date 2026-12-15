@@ -109,7 +109,7 @@ fun RewindTimeline(game: Game) {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
                 Txt(if (chosen == null) "Now" else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(chosen.time)),
                     17f, weight = 800, colour = colours.v, modifier = Modifier.padding(horizontal = 20.dp), lines = 1)
-                LazyRow(Modifier.fillMaxWidth().height(if (small) 120.dp else 150.dp), row, PaddingValues(horizontal = 20.dp), Arrangement.spacedBy(12.dp),
+                LazyRow(Modifier.fillMaxWidth().height(if (small) 120.dp else 150.dp), row, PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     itemsIndexed(list, key = { _, save -> save.file.name }) { i, save ->
                         Moment(rememberSavePicture(save), if (save.series) timeOf(save) else save.label, manual = !save.automatic, chosen = i == index, small) {
