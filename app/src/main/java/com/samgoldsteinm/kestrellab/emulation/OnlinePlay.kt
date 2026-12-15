@@ -140,7 +140,7 @@ object OnlinePlay {
         // GameCube (docs/online-cores.md, section 6, and the iPhone's Netplay): the cached interpreter on one thread, the
         // sound chip's program read rather than run, nothing the graphics chip draws read back by the game, and nothing that
         // lets one device run ahead of another.
-        GameSystem.GameCube -> mapOf("dolphin_cpu_core" to "5", "dolphin_main_cpu_thread" to "enabled", "dolphin_dsp_hle" to "enabled",
+        GameSystem.GameCube -> mapOf("dolphin_cpu_core" to "4", "dolphin_main_cpu_thread" to "disabled", "dolphin_dsp_hle" to "enabled",
             "dolphin_dsp_jit" to "disabled", "dolphin_fast_disc_speed" to "disabled", "dolphin_vi_skip" to "disabled",
             "dolphin_cheats_enabled" to "disabled", "dolphin_gc_sp1" to "255", "dolphin_skip_gc_bios" to "enabled",
             "dolphin_emulation_speed" to "1.0", "dolphin_efb_access_enable" to "disabled", "dolphin_bbox_enabled" to "disabled",
