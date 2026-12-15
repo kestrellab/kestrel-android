@@ -26,6 +26,12 @@ object Native {
     /** What each player's two motors should do, eight bits each, player 1's strong one lowest. */
     external fun rumble(): Long
     external fun run(on: Boolean)
+    /** The cheats that are on, in the way this console's emulator takes them (CheatWay's number, Cheats.kt): codes, or
+     *  numbers. How many it took; -1 when it takes none that way. */
+    external fun cheats(way: Int, codes: Array<String>, words: IntArray): Int
+    /** What the online cheat lists know the game by: a 3DS title ID, or a GameCube or Wii disc ID and revision
+     *  ("GXXE01 1"); empty when there is none. */
+    external fun cheatId(): String
     /** An option changed while the game runs. Only some emulators look at one again. */
     external fun option(key: String, value: String)
     /** Sets (or, with null, unsets) an environment variable where the emulators read it, which Os.setenv doesn't reach on a

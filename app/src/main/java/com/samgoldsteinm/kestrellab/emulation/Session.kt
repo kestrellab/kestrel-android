@@ -280,6 +280,8 @@ object Session {
                         note = open(state)
                         if (automatic) SaveStates.opening(null)
                     }
+                    // The player's cheats, before the first frame; none in a room.
+                    Cheats.started(game, online != null)
                     null
                 }
                 if (App.playing?.id != game.id) return@withLock // left while it was loading; `leave` is waiting to stop it
@@ -499,6 +501,7 @@ object Session {
         online = null
         if (running) halt()
         Motion.stop()
+        FreezeWatch.ended(game)
         Reports.playing(null)
         AppLog.write("game", "leaving the ${game.system.label} game" + if (running) " after ${(System.currentTimeMillis() - since) / 1000} s" else " before it started")
         countTime()
@@ -534,6 +537,7 @@ object Session {
     /** The app went out of sight: Android may end it at any time, so the game is saved now. */
     fun background() {
         foreground = false
+        FreezeWatch.away(true)
         val game = App.playing ?: return
         if (stage != Stage.Playing) return
         if (online?.waits?.invoke() == true) {
@@ -554,6 +558,7 @@ object Session {
 
     fun foreground() {
         foreground = true
+        FreezeWatch.away(false)
         if (!away) return
         away = false
         if (App.playing != null && stage == Stage.Playing) if (online != null || !paused) go()

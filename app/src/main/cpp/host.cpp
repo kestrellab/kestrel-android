@@ -803,6 +803,14 @@ struct Core {
     void (*unload_game)();
     void *(*get_memory_data)(unsigned);
     size_t (*get_memory_size)(unsigned);
+    // The player's cheats (Cheats.kt): what each emulator takes, when it does. None of them is needed to play.
+    void (*cheat_reset)() = nullptr;
+    void (*cheat_set)(unsigned, bool, const char *) = nullptr;
+    bool (*dolphin_cheats)(const uint32_t *, size_t) = nullptr;   // cores/patches/dolphin-0007
+    bool (*dolphin_disc)(char *, uint16_t *) = nullptr;
+    bool (*psp_cheats)(const uint32_t *, size_t) = nullptr;       // ppsspp-0002
+    void (*dreamcast_cheats)(const uint32_t *, unsigned) = nullptr; // flycast-0002
+    uint64_t (*title_3ds)() = nullptr;                              // azahar-0006
 
     // A core stays loaded once opened, as on the iPhone: unloading a library whose threads or thread-locals are
     // still winding down can crash, and retro_deinit already frees what a game used.
@@ -826,6 +834,14 @@ struct Core {
         FIND(get_system_av_info); FIND(set_controller_port_device); FIND(reset); FIND(run); FIND(serialize_size);
         FIND(serialize); FIND(unserialize); FIND(load_game); FIND(unload_game); FIND(get_memory_data); FIND(get_memory_size);
 #undef FIND
+        auto extra = [&](auto &slot, const char *symbol) { slot = reinterpret_cast<std::decay_t<decltype(slot)>>(dlsym(library, symbol)); };
+        extra(cheat_reset, "retro_cheat_reset");
+        extra(cheat_set, "retro_cheat_set");
+        extra(dolphin_cheats, "texel_dolphin_set_direct_cheats");
+        extra(dolphin_disc, "texel_dolphin_get_disc_id");
+        extra(psp_cheats, "retro_texel_set_psp_cheats");
+        extra(dreamcast_cheats, "retro_texel_set_dreamcast_ram_cheats");
+        extra(title_3ds, "retro_texel_get_3ds_title_id");
         return ok;
     }
 };
@@ -1162,6 +1178,53 @@ public:
         work.push_back(std::move(job));
         wake.notify_all();
         answered.wait(hold, [&] { return finished >= ticket || !alive; });
+    }
+
+    // The player's cheats (Cheats.kt, CheatWay), on the game's thread. 0 and 4: retro_cheat_set, one code each. 1 and 2:
+    // Dolphin's and PPSSPP's direct writes, pairs of words. 3: Flycast's RAM writes and 5: our own, each an offset, a width
+    // in bytes and a value. How many were taken; -1 when this emulator takes none of that way.
+    struct MemoryWrite { uint32_t offset, width, value; };
+    std::vector<MemoryWrite> memoryWrites;
+    int cheats(int way, const std::vector<std::string> &codes, const std::vector<uint32_t> &words) {
+        switch (way) {
+        case 0: case 4:
+            if (!core.cheat_reset || !core.cheat_set) return -1;
+            core.cheat_reset();
+            for (size_t i = 0; i < codes.size(); i++) core.cheat_set(unsigned(i), true, codes[i].c_str());
+            return int(codes.size());
+        case 1:
+            if (!core.dolphin_cheats) return -1;
+            return core.dolphin_cheats(words.data(), words.size() / 2) ? int(words.size() / 2) : 0;
+        case 2:
+            if (!core.psp_cheats) return -1;
+            return core.psp_cheats(words.data(), words.size() / 2) ? int(words.size() / 2) : 0;
+        case 3:
+            if (!core.dreamcast_cheats) return -1;
+            core.dreamcast_cheats(words.data(), unsigned(words.size() / 3));
+            return int(words.size() / 3);
+        case 5: {
+            memoryWrites.clear();
+            const size_t size = core.get_memory_data(RETRO_MEMORY_SYSTEM_RAM) ? core.get_memory_size(RETRO_MEMORY_SYSTEM_RAM) : 0;
+            if (!size) return -1;
+            for (size_t i = 0; i + 2 < words.size(); i += 3) {
+                const uint32_t offset = words[i], width = words[i + 1];
+                if ((width == 1 || width == 2 || width == 4) && offset < size && width <= size - offset)
+                    memoryWrites.push_back({offset, width, words[i + 2]});
+            }
+            return int(memoryWrites.size());
+        }
+        default:
+            return -1;
+        }
+    }
+    // Our own memory cheats, after each frame: the values stay as the player set them. Least significant byte first.
+    void writeCheats() {
+        auto *memory = static_cast<uint8_t *>(core.get_memory_data(RETRO_MEMORY_SYSTEM_RAM));
+        const size_t size = memory ? core.get_memory_size(RETRO_MEMORY_SYSTEM_RAM) : 0;
+        for (const auto &write : memoryWrites) {
+            if (write.offset >= size || write.width > size - write.offset) continue;
+            for (uint32_t i = 0; i < write.width; i++) memory[write.offset + i] = uint8_t(write.value >> (8 * i));
+        }
     }
 
     // An option changed while the game runs; the emulator hears of it when it next asks. On the game's thread.
@@ -1769,6 +1832,7 @@ private:
             } else {
                 keyboardFrame();
                 if (ahead > 0 && pace < 1.01f) runAhead(); else core.run();
+                if (!memoryWrites.empty()) writeCheats();
                 if (achieving) kra_do_frame();
                 frames++;
                 keepMoment();
@@ -2343,6 +2407,40 @@ JNI(void, viewport)(JNIEnv *, jobject, jint left, jint top, jint right, jint bot
 }
 
 JNI(void, run)(JNIEnv *, jobject, jboolean on) { if (auto host = game()) host->run(on); }
+JNI(jint, cheats)(JNIEnv *env, jobject, jint way, jobjectArray codes, jintArray words) {
+    auto host = game();
+    if (!host) return -1;
+    std::vector<std::string> list;
+    for (jsize i = 0; codes && i < env->GetArrayLength(codes); i++) {
+        auto code = static_cast<jstring>(env->GetObjectArrayElement(codes, i));
+        list.push_back(text(env, code));
+        env->DeleteLocalRef(code);
+    }
+    std::vector<uint32_t> numbers(words ? size_t(env->GetArrayLength(words)) : 0);
+    if (!numbers.empty()) env->GetIntArrayRegion(words, 0, jsize(numbers.size()), reinterpret_cast<jint *>(numbers.data()));
+    int taken = -1;
+    host->call([&] { taken = host->cheats(way, list, numbers); });
+    return taken;
+}
+// What the online cheat lists know the game by: a 3DS title ID, or a GameCube or Wii disc ID and its revision ("GXXE01 1").
+JNI(jstring, cheatId)(JNIEnv *env, jobject) {
+    auto host = game();
+    std::string id;
+    if (host) host->call([&] {
+        if (host->core.title_3ds) {
+            if (const uint64_t title = host->core.title_3ds()) {
+                char hex[17];
+                snprintf(hex, sizeof hex, "%016llX", static_cast<unsigned long long>(title));
+                id = hex;
+            }
+        } else if (host->core.dolphin_disc) {
+            char disc[7] = {};
+            uint16_t revision = 0;
+            if (host->core.dolphin_disc(disc, &revision)) id = std::string(disc) + " " + std::to_string(revision);
+        }
+    });
+    return env->NewStringUTF(id.c_str());
+}
 JNI(void, reset)(JNIEnv *, jobject) { if (auto host = game()) host->restart(); }
 // An environment variable the cores read (KESTREL_NETPLAY_RTC and so on), set here rather than with Os.setenv: on a device
 // that runs this app's ARM code by translation (an x86 emulator or Chromebook), that code has a C library and an
