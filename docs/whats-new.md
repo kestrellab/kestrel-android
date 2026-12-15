@@ -1,3 +1,4 @@
+- Fixed: a game whose "where you left it" save state closes the app while loading, such as one made by an earlier GameCube emulator, now starts from the beginning the next time; the state stays in its save states.
 - Old iPhone games: games that open Game Center's leaderboard or achievements screen, such as Flappy Bird, carry on instead of stopping.
 - Home: in the Cinema look, a controller outlines only the game in front, not the whole row.
 - Online play for Sega Saturn, Nintendo 64, GameCube and Neo Geo CD, between Android devices on the same build. A GameCube match starts every device from the host's saves, and how far each trigger is pressed reaches the game.
