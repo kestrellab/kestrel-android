@@ -486,7 +486,8 @@ private fun SettingsPanel(game: Game, back: () -> Unit) {
     // This console's own choices, its other colours among them; or whatever Settings has.
     val following = lookChoices(null).firstOrNull { it.id == Prefs.padLook.lowercase() }?.name ?: "The console's own"
     PickRow("Touch buttons' look", listOf(Option<String?>(null, "As in Settings", following)) + lookOptions(game.system),
-        Prefs.consoleLook(game.system)?.lowercase(), "For every ${game.system.label} game") { Prefs.setConsoleLook(game.system, it) }
+        Prefs.consoleLook(game.system)?.lowercase(), "For every ${game.system.label} game",
+        preview = { LookPreview(game.system, it ?: settingsLook(game.system)) }) { Prefs.setConsoleLook(game.system, it) }
     SwitchRow("Vibration", "A small tap for each touch button.", Prefs.vibration) { Prefs.vibration = it }
     SliderRow("Touch buttons", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
     SliderRow("Touch button size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }

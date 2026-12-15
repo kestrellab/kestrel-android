@@ -31,6 +31,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import com.samgoldsteinm.kestrellab.Prefs
@@ -339,78 +341,85 @@ fun TouchPad(layout: TouchLayout?, skin: SkinArt? = null) {
             drawSkin(skin, held or Pads.latched, lean, lean2)
             return@Canvas
         }
-        val px = density.density
-        val under = android.graphics.Paint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.argb(120, 0, 0, 0)
-            maskFilter = android.graphics.BlurMaskFilter(3.5f * px, android.graphics.BlurMaskFilter.Blur.NORMAL)
-        }
+        drawGlassPad(layout, held, Pads.latched, lean, lean2, measurer, density.density, density.fontScale, p.brand, Prefs.padTint.colour)
+    }
+}
 
-        val tint = Prefs.padTint.colour
-        /** A cap of glass, clear or tinted: its shadow on the picture, its body, the light on its upper half, and a bright edge. */
-        fun cap(shape: Path, on: Boolean) {
-            val box = shape.getBounds()
-            val down = (if (on) 1f else 3f) * px
-            drawIntoCanvas {
-                val canvas = it.nativeCanvas
-                val saved = canvas.save()
-                canvas.clipOutPath(shape.asAndroidPath())
-                canvas.translate(0f, down)
-                canvas.drawPath(shape.asAndroidPath(), under)
-                canvas.restoreToCount(saved)
-            }
-            drawPath(shape, Color.Black.copy(alpha = if (on) 0.12f else 0.30f))
-            tint?.let { drawPath(shape, it, alpha = if (on) 0.3f else 0.62f) }
-            if (on) drawPath(shape, p.brand, alpha = 0.55f)
-            drawPath(shape, Color.White.copy(alpha = if (on) 0.22f else 0.08f))
-            drawPath(shape, Brush.verticalGradient(0f to Color.White.copy(alpha = if (on) 0.14f else 0.26f), 0.55f to Color.Transparent,
-                1f to Color.Black.copy(alpha = 0.16f), startY = box.top, endY = box.bottom))
-            drawPath(shape, Brush.linearGradient(0f to Color.White.copy(alpha = 0.85f), 0.4f to Color.White.copy(alpha = 0.32f),
-                0.7f to Color.White.copy(alpha = 0.20f), 1f to Color.White.copy(alpha = 0.50f), start = box.topLeft, end = box.bottomRight), style = Stroke(1.3f * px))
+/**
+ * The glass buttons of `layout`, as the touch layer draws them while playing and the list of looks shows them: `held`
+ * buttons lit, sticks leaning by `lean` and `lean2`. `px` is the screen's density.
+ */
+fun DrawScope.drawGlassPad(layout: TouchLayout, held: Int, latched: Int, lean: Offset, lean2: Offset, measurer: TextMeasurer, px: Float, fontScale: Float,
+                           brand: Color, tint: Color?) {
+    val under = android.graphics.Paint().apply {
+        isAntiAlias = true
+        color = android.graphics.Color.argb(120, 0, 0, 0)
+        maskFilter = android.graphics.BlurMaskFilter(3.5f * px, android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
+
+    /** A cap of glass, clear or tinted: its shadow on the picture, its body, the light on its upper half, and a bright edge. */
+    fun cap(shape: Path, on: Boolean) {
+        val box = shape.getBounds()
+        val down = (if (on) 1f else 3f) * px
+        drawIntoCanvas {
+            val canvas = it.nativeCanvas
+            val saved = canvas.save()
+            canvas.clipOutPath(shape.asAndroidPath())
+            canvas.translate(0f, down)
+            canvas.drawPath(shape.asAndroidPath(), under)
+            canvas.restoreToCount(saved)
         }
-        val lettering = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 0.5f * px), 2f * px)
-        for (key in layout.keys) {
-            val on = (held or Pads.latched) and key.button != 0
-            val half = if (key.pill) key.r * 1.9f else key.r
-            val corner = Offset(key.x - half, key.y - key.r)
-            val size = Size(half * 2, key.r * 2)
-            val round = CornerRadius(key.r)
-            cap(Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(corner.x, corner.y, corner.x + size.width, corner.y + size.height, round)) }, on)
-            val points = key.r * (if (key.pill) (if (key.label.length > 6) 0.72f else if (key.label.length > 1) 0.85f else 1f) else (1.5f / key.label.length).coerceIn(0.42f, 0.75f)) / density.density / density.fontScale
-            val text = measurer.measure(key.label, TextStyle(Color.White, points.sp, FontWeight(800), fontFamily = Rounded, shadow = lettering))
-            drawText(text, topLeft = Offset(key.x - text.size.width / 2f, key.y - text.size.height / 2f))
-        }
-        for ((stick, lean) in listOf(layout.stick to lean, layout.second to lean2)) if (stick != null) {
-            fun round(at: Offset, r: Float) = Path().apply { addOval(androidx.compose.ui.geometry.Rect(at, r)) }
-            val middle = Offset(stick.x, stick.y)
-            cap(round(middle, stick.r), false)
-            cap(round(middle + lean * (stick.r * 0.5f), stick.r * 0.56f), lean != Offset.Zero)
-        }
-        // The d-pad: one rounded cross, each arm lighting on its own.
-        val r = layout.padR
-        val arm = r * 0.36f
-        val cross = Path().apply {
-            addRoundRect(androidx.compose.ui.geometry.RoundRect(layout.padX - arm, layout.padY - r, layout.padX + arm, layout.padY + r, CornerRadius(arm * 0.5f)))
-            op(this, Path().apply {
-                addRoundRect(androidx.compose.ui.geometry.RoundRect(layout.padX - r, layout.padY - arm, layout.padX + r, layout.padY + arm, CornerRadius(arm * 0.5f)))
-            }, androidx.compose.ui.graphics.PathOperation.Union)
-        }
-        cap(cross, false)
-        fun arm(button: Int, x: Float, y: Float) {
-            if (held and button == 0) return
-            val middle = Offset(layout.padX + x * (r + arm) / 2, layout.padY + y * (r + arm) / 2)
-            val half = if (x != 0f) Size((r - arm) / 2, arm) else Size(arm, (r - arm) / 2)
-            drawRoundRect(p.brand, Offset(middle.x - half.width, middle.y - half.height), Size(half.width * 2, half.height * 2), CornerRadius(arm * 0.5f), alpha = 0.6f)
-        }
-        arm(Pad.LEFT, -1f, 0f); arm(Pad.RIGHT, 1f, 0f); arm(Pad.UP, 0f, -1f); arm(Pad.DOWN, 0f, 1f)
-        // An arrow on each arm.
-        for ((x, y) in listOf(-1f to 0f, 1f to 0f, 0f to -1f, 0f to 1f)) {
-            val tip = Offset(layout.padX + x * r * 0.80f, layout.padY + y * r * 0.80f)
-            val back = Offset(layout.padX + x * r * 0.64f, layout.padY + y * r * 0.64f)
-            val half = r * 0.10f
-            drawPath(Path().apply { moveTo(tip.x, tip.y); lineTo(back.x + y * half, back.y + x * half); lineTo(back.x - y * half, back.y - x * half); close() },
-                Color.White.copy(alpha = 0.7f))
-        }
+        drawPath(shape, Color.Black.copy(alpha = if (on) 0.12f else 0.30f))
+        tint?.let { drawPath(shape, it, alpha = if (on) 0.3f else 0.62f) }
+        if (on) drawPath(shape, brand, alpha = 0.55f)
+        drawPath(shape, Color.White.copy(alpha = if (on) 0.22f else 0.08f))
+        drawPath(shape, Brush.verticalGradient(0f to Color.White.copy(alpha = if (on) 0.14f else 0.26f), 0.55f to Color.Transparent,
+            1f to Color.Black.copy(alpha = 0.16f), startY = box.top, endY = box.bottom))
+        drawPath(shape, Brush.linearGradient(0f to Color.White.copy(alpha = 0.85f), 0.4f to Color.White.copy(alpha = 0.32f),
+            0.7f to Color.White.copy(alpha = 0.20f), 1f to Color.White.copy(alpha = 0.50f), start = box.topLeft, end = box.bottomRight), style = Stroke(1.3f * px))
+    }
+    val lettering = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 0.5f * px), 2f * px)
+    for (key in layout.keys) {
+        val on = (held or latched) and key.button != 0
+        val half = if (key.pill) key.r * 1.9f else key.r
+        val corner = Offset(key.x - half, key.y - key.r)
+        val size = Size(half * 2, key.r * 2)
+        val round = CornerRadius(key.r)
+        cap(Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(corner.x, corner.y, corner.x + size.width, corner.y + size.height, round)) }, on)
+        val points = key.r * (if (key.pill) (if (key.label.length > 6) 0.72f else if (key.label.length > 1) 0.85f else 1f) else (1.5f / key.label.length).coerceIn(0.42f, 0.75f)) / px / fontScale
+        val text = measurer.measure(key.label, TextStyle(Color.White, points.sp, FontWeight(800), fontFamily = Rounded, shadow = lettering))
+        drawText(text, topLeft = Offset(key.x - text.size.width / 2f, key.y - text.size.height / 2f))
+    }
+    for ((stick, lean) in listOf(layout.stick to lean, layout.second to lean2)) if (stick != null) {
+        fun round(at: Offset, r: Float) = Path().apply { addOval(androidx.compose.ui.geometry.Rect(at, r)) }
+        val middle = Offset(stick.x, stick.y)
+        cap(round(middle, stick.r), false)
+        cap(round(middle + lean * (stick.r * 0.5f), stick.r * 0.56f), lean != Offset.Zero)
+    }
+    // The d-pad: one rounded cross, each arm lighting on its own.
+    val r = layout.padR
+    val arm = r * 0.36f
+    val cross = Path().apply {
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(layout.padX - arm, layout.padY - r, layout.padX + arm, layout.padY + r, CornerRadius(arm * 0.5f)))
+        op(this, Path().apply {
+            addRoundRect(androidx.compose.ui.geometry.RoundRect(layout.padX - r, layout.padY - arm, layout.padX + r, layout.padY + arm, CornerRadius(arm * 0.5f)))
+        }, androidx.compose.ui.graphics.PathOperation.Union)
+    }
+    cap(cross, false)
+    fun arm(button: Int, x: Float, y: Float) {
+        if (held and button == 0) return
+        val middle = Offset(layout.padX + x * (r + arm) / 2, layout.padY + y * (r + arm) / 2)
+        val half = if (x != 0f) Size((r - arm) / 2, arm) else Size(arm, (r - arm) / 2)
+        drawRoundRect(brand, Offset(middle.x - half.width, middle.y - half.height), Size(half.width * 2, half.height * 2), CornerRadius(arm * 0.5f), alpha = 0.6f)
+    }
+    arm(Pad.LEFT, -1f, 0f); arm(Pad.RIGHT, 1f, 0f); arm(Pad.UP, 0f, -1f); arm(Pad.DOWN, 0f, 1f)
+    // An arrow on each arm.
+    for ((x, y) in listOf(-1f to 0f, 1f to 0f, 0f to -1f, 0f to 1f)) {
+        val tip = Offset(layout.padX + x * r * 0.80f, layout.padY + y * r * 0.80f)
+        val back = Offset(layout.padX + x * r * 0.64f, layout.padY + y * r * 0.64f)
+        val half = r * 0.10f
+        drawPath(Path().apply { moveTo(tip.x, tip.y); lineTo(back.x + y * half, back.y + x * half); lineTo(back.x - y * half, back.y - x * half); close() },
+            Color.White.copy(alpha = 0.7f))
     }
 }
 

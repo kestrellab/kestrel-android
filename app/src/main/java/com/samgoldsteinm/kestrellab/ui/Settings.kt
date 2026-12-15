@@ -126,8 +126,9 @@ fun LinkRow(title: String, detail: String = "", action: () -> Unit) {
 }
 
 @Composable
-fun ChoiceRow(title: String, detail: String, picked: Boolean, action: () -> Unit) {
+fun ChoiceRow(title: String, detail: String, picked: Boolean, leading: (@Composable () -> Unit)? = null, action: () -> Unit) {
     Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f, action = action).padding(vertical = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        leading?.invoke()
         Column(Modifier.weight(1f)) {
             Txt(title, 15f, weight = 600)
             if (detail.isNotEmpty()) Txt(detail, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
@@ -223,7 +224,9 @@ fun SettingsScreen() {
                 PhonePadsCard()
                 PadClientCard()
                 Card("Touch buttons") {
-                PickRow("Look", lookOptions(null), Prefs.padLook.lowercase(), "Every console's housing; a game's settings has its console's own colours too") { Prefs.padLook = it }
+                val shown = remember { previewSystem() }
+                PickRow("Look", lookOptions(null), Prefs.padLook.lowercase(), "Every console's housing; a game's settings has its console's own colours too",
+                    preview = { LookPreview(shown, it) }) { Prefs.padLook = it }
                 SliderRow("How clearly they show", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
                 SliderRow("Size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }
                 PickRow("Colour", PadTint.entries.map { Option(it, it.label) }, Prefs.padTint, "The glass of every touch button") { Prefs.padTint = it }

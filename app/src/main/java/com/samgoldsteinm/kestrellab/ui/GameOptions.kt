@@ -50,7 +50,7 @@ class Option<out T>(val value: T, val label: String, val detail: String = "")
 
 /** A setting with several choices: its name, what is chosen now, and the list when it is pressed. */
 @Composable
-fun <T> PickRow(title: String, options: List<Option<T>>, chosen: T, detail: String = "", pick: (T) -> Unit) {
+fun <T> PickRow(title: String, options: List<Option<T>>, chosen: T, detail: String = "", preview: (@Composable (T) -> Unit)? = null, pick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f) { open = true }.padding(vertical = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -64,7 +64,10 @@ fun <T> PickRow(title: String, options: List<Option<T>>, chosen: T, detail: Stri
         title = { Txt(title, 20f, weight = 800) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                options.forEach { option -> ChoiceRow(option.label, option.detail, option.value == chosen) { open = false; pick(option.value) } }
+                options.forEach { option ->
+                    val leading: (@Composable () -> Unit)? = preview?.let { show -> @Composable { show(option.value) } }
+                    ChoiceRow(option.label, option.detail, option.value == chosen, leading) { open = false; pick(option.value) }
+                }
             }
         })
 }

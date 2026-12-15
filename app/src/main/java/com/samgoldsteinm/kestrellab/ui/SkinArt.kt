@@ -149,26 +149,9 @@ private val directions = listOf(UP, DOWN, LEFT, RIGHT, UP or LEFT, UP or RIGHT, 
 /** Draws everything once. Slow enough to keep off the main thread; nothing in it runs again while playing. */
 fun renderSkin(place: SkinPlacement): SkinArt {
     val l = place.layout
-    val st = place.style
     val s = place.scale
-    val bare = Bitmap.createBitmap(place.width, place.height, Bitmap.Config.ARGB_8888)
-    val c = Canvas(bare)
-    c.save()
-    c.translate(place.ox, place.oy)
-    c.scale(s, s)
-    val screen = RectF(-place.ox / s, -place.oy / s, (place.width - place.ox) / s, (place.height - place.oy) / s)
-    val art = Art(l, st)
-    art.shell(c, screen)
-    art.recesses(c)
-    art.lens(c)
-    c.restore()
-    // The opening, on the very pixels the picture is given.
-    c.drawRect(place.picture, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
-    c.save()
-    c.translate(place.ox, place.oy)
-    c.scale(s, s)
-    art.stamp(c)
-    c.restore()
+    val art = Art(l, place.style)
+    val bare = housing(place, art)
 
     val base = bare.copy(Bitmap.Config.ARGB_8888, true)
     val bc = Canvas(base)
@@ -216,6 +199,45 @@ fun renderSkin(place: SkinPlacement): SkinArt {
     }
     bare.recycle()
     return SkinArt(base.asImageBitmap(), presses, dpad, caps)
+}
+
+/** The housing alone, with its opening: no controls. */
+private fun housing(place: SkinPlacement, art: Art): Bitmap {
+    val s = place.scale
+    val bare = Bitmap.createBitmap(place.width, place.height, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bare)
+    c.save()
+    c.translate(place.ox, place.oy)
+    c.scale(s, s)
+    val screen = RectF(-place.ox / s, -place.oy / s, (place.width - place.ox) / s, (place.height - place.oy) / s)
+    art.shell(c, screen)
+    art.recesses(c)
+    art.lens(c)
+    c.restore()
+    // The opening, on the very pixels the picture is given.
+    c.drawRect(place.picture, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
+    c.save()
+    c.translate(place.ox, place.oy)
+    c.scale(s, s)
+    art.stamp(c)
+    c.restore()
+    return bare
+}
+
+/**
+ * The skin at rest in one picture, drawn by the very code the game's touch controls use: a look's preview in the list of
+ * looks. Slow enough to keep off the main thread.
+ */
+fun renderSkinPicture(place: SkinPlacement): ImageBitmap {
+    val art = Art(place.layout, place.style)
+    val picture = housing(place, art)
+    val c = Canvas(picture)
+    c.translate(place.ox, place.oy)
+    c.scale(place.scale, place.scale)
+    // As while playing: the controls, then the stick tops over them.
+    for (control in place.layout.controls) if (control.part != SkinPart.Stick) art.control(c, control, pressed = false, print = true)
+    for (control in place.layout.controls) if (control.part == SkinPart.Stick) art.stickCap(c, control)
+    return picture.asImageBitmap()
 }
 
 private object Letters {
