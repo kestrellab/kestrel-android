@@ -1,3 +1,4 @@
+- Home: in the Cinema look, a controller outlines only the game in front, not the whole row.
 - Online play for Sega Saturn, Nintendo 64, GameCube and Neo Geo CD, between Android devices on the same build. A GameCube match starts every device from the host's saves, and how far each trigger is pressed reaches the game.
 - Storage: choose which downloaded games to move to the SD card; a game's files move together.
 - Help: share the log of the last old iPhone game, to find out why one shows a black screen.
