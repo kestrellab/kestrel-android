@@ -102,6 +102,11 @@ fun GameSettingsRows(game: Game) {
         own.resolution, "Used the next time this game starts") { GameSettings.change(game) { copy(resolution = it) } }
     if (system == GameSystem.Wii) PickRow("Wii controller", listOf(Option<WiiController?>(null, "Automatic", "The one this game is known for")) +
             WiiController.entries.map { Option(it, it.label, it.detail) }, own.wii, "Used the next time this game starts") { GameSettings.change(game) { copy(wii = it) } }
+    if (system == GameSystem.Lynx) PickRow("Rotate screen", com.samgoldsteinm.kestrellab.emulation.LynxRotation.entries.map { Option(it, it.label) }, own.lynxRotation,
+        "For games that don't turn the picture themselves") { GameSettings.change(game) { copy(lynxRotation = it) } }
+    if (system == GameSystem.Vita) PickRow("Vita touch input", com.samgoldsteinm.kestrellab.emulation.VitaTouch.entries.map { Option(it, it.label, it.detail) }, own.vitaTouch) {
+        GameSettings.change(game) { copy(vitaTouch = it) }
+    }
     if (system == GameSystem.Ps2) {
         SwitchRow("Widescreen", "Uses the game's widescreen patch, where there is one. Used the next time this game starts.", own.widescreen) { GameSettings.change(game) { copy(widescreen = it) } }
         SwitchRow("Sharper picture", "Uses the game's patch against flickering lines, where there is one. Used the next time this game starts.", own.sharper) { GameSettings.change(game) { copy(sharper = it) } }
@@ -184,7 +189,7 @@ fun MappingScreen(system: GameSystem?, mapping: String?) {
 private fun MappingEditor(mapping: Mapping) {
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    val jobs = listOf(Option(0, "Nothing")) + consoleButtons(mapping.system).map { Option(it.first, it.second) }
+    val jobs = listOf(Option(0, "Nothing")) + consoleButtons(mapping.system).map { Option(it.first, it.second) } + Option(com.samgoldsteinm.kestrellab.emulation.Pad.FAST, "Fast forward while held")
     SettingsPage(mapping.name) {
         Card("${mapping.system.label}: what each button does") {
             PadSource.entries.forEach { source ->

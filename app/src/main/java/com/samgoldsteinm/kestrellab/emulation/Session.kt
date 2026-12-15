@@ -192,6 +192,7 @@ object Session {
         paused = false
         rewinding = false
         speed = 1f
+        speedBeforeHold = null
         KestrelApp.scope.launch {
             lock.withLock {
                 var note: String? = null
@@ -563,6 +564,34 @@ object Session {
         if (online != null) return
         speed = value
         Native.speed(value)
+    }
+
+    /** The speed before a fast-forward button was held, to go back to when it is let go; null while none is held. */
+    private var speedBeforeHold: Float? = null
+
+    /** A controller button mapped to fast forward: at least twice the speed while it is held, then as it was. */
+    fun holdFast(on: Boolean) {
+        if (on) {
+            if (speedBeforeHold != null || online != null || stage != Stage.Playing || paused) return
+            speedBeforeHold = speed
+            changeSpeed(maxOf(2f, speed))
+        } else {
+            val before = speedBeforeHold ?: return
+            speedBeforeHold = null
+            changeSpeed(before)
+        }
+    }
+
+    /** What the game shows now, saved to the device's pictures (Pictures/Kestrel Lab), with a word for the player. */
+    fun screenshot() {
+        val game = App.playing ?: return
+        if (stage != Stage.Playing) return
+        KestrelApp.scope.launch {
+            App.notice = withContext(Dispatchers.IO) {
+                val picture = Screenshots.take() ?: return@withContext "There's no picture to save yet."
+                Screenshots.save(picture, game.title)
+            }
+        }
     }
 
     fun changeVolume(value: Float) {

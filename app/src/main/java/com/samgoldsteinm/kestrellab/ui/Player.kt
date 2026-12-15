@@ -63,6 +63,12 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.TouchApp
+import com.samgoldsteinm.kestrellab.emulation.LynxRotation
+import com.samgoldsteinm.kestrellab.emulation.VitaTouch
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -319,13 +325,42 @@ private val cardRim = Brush.linearGradient(0f to Color.White.copy(alpha = 0.50f)
 
 private enum class Panel { Actions, Saves, Settings, Buttons, Achievements }
 
+/** What the pause menu asks before it does it. */
+private enum class Question { Restart, Exit }
+
+/** The pause menu's short word for each turn of the Lynx's picture. */
+private val LynxRotation.short get() = when (this) {
+    LynxRotation.Automatic -> "auto"; LynxRotation.Off -> "off"; LynxRotation.Clockwise -> "right"; LynxRotation.UpsideDown -> "180°"; LynxRotation.Anticlockwise -> "left"
+}
+
 @Composable
 private fun PauseCard(game: Game) {
     val p = colours
     val start = remember { FocusRequester() }
     var panel by remember { mutableStateOf(Panel.Actions) }
     val saves = rememberSaves(game)
+    var asking by remember { mutableStateOf<Question?>(null) }
     BackHandler(panel != Panel.Actions) { panel = Panel.Actions }
+    // The shoulder buttons dim and brighten the screen, as on the iPhone.
+    PadKeys { key ->
+        when (key) {
+            PadKey.Left -> { SystemControls.nudgeBrightness(-1f / 16); true }
+            PadKey.Right -> { SystemControls.nudgeBrightness(1f / 16); true }
+            else -> false
+        }
+    }
+    when (asking) {
+        Question.Restart -> return Check(Icons.Rounded.Refresh, "Restart this game?", "Progress since your last save will be lost.", "Restart", { asking = null }) {
+            asking = null
+            Session.restart()
+        }
+        Question.Exit -> return Check(Icons.Rounded.Close, "Exit game?", if (Session.online == null && Prefs.resumeGames && game.system.states)
+            "${game.title} closes. Next time it goes on from here." else "${game.title} closes. Progress since your last save will be lost.", "Exit", { asking = null }) {
+            asking = null
+            Session.leave()
+        }
+        null -> {}
+    }
 
     BoxWithConstraints(Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(14.dp)) {
         val wide = maxWidth >= 585.dp
@@ -361,6 +396,7 @@ private fun PauseCard(game: Game) {
                 }
                 KestrelSlider(Prefs.volume) { Session.changeVolume(it) }
             }
+            LevelRow(Icons.Rounded.BrightnessMedium, "Brightness", SystemControls.shownBrightness()) { SystemControls.brightness = it.coerceAtLeast(0.02f) }
         }
 
         @Composable
@@ -386,7 +422,26 @@ private fun PauseCard(game: Game) {
                             Action(Icons.Rounded.SportsEsports, "Buttons", Modifier.weight(1f)) { panel = Panel.Buttons }
                         if (com.samgoldsteinm.kestrellab.emulation.Achievements.game != null)
                             Action(Icons.Rounded.EmojiEvents, "Achievements", Modifier.weight(1f)) { panel = Panel.Achievements }
-                        Action(Icons.Rounded.Refresh, "Restart", Modifier.weight(1f), enabled = !room) { Session.restart() }
+                        Action(Icons.Rounded.Refresh, "Restart", Modifier.weight(1f), enabled = !room) { asking = Question.Restart }
+                    }
+                    ActionRow {
+                        Action(Icons.Rounded.PhotoCamera, "Screenshot", Modifier.weight(1f)) { Session.screenshot() }
+                        if (game.system == GameSystem.Lynx) {
+                            val turn = GameSettings[game].lynxRotation
+                            Action(Icons.Rounded.ScreenRotation, "Rotate", Modifier.weight(1f), value = turn.short, lit = turn != LynxRotation.Automatic) {
+                                val next = turn.next()
+                                GameSettings.change(game) { copy(lynxRotation = next) }
+                                App.notice = "Screen rotation: ${next.label}"
+                            }
+                        }
+                        if (game.system == GameSystem.Vita) {
+                            val touch = GameSettings[game].vitaTouch
+                            Action(Icons.Rounded.TouchApp, "Touch", Modifier.weight(1f), value = if (touch == VitaTouch.Front) "front" else "rear", lit = touch != VitaTouch.Front) {
+                                val next = touch.next()
+                                GameSettings.change(game) { copy(vitaTouch = next) }
+                                App.notice = "Vita touch input: ${next.label}"
+                            }
+                        }
                     }
                     if (game.system == GameSystem.Wii) ActionRow {
                         Action(Icons.Rounded.AdsClick, "Line up the pointer", Modifier.weight(1f)) { Session.lineUpPointer() }
@@ -397,7 +452,8 @@ private fun PauseCard(game: Game) {
                         if (Session.canRewind) Action(Icons.Rounded.FastRewind, "Rewind", Modifier.weight(1f)) { Session.openRewind() }
                         if (room) Action(Icons.Rounded.Close, "Leave the room", Modifier.weight(1f)) { Session.endOnline() }
                         if (Manuals.of(game) != null) Action(Icons.AutoMirrored.Rounded.MenuBook, "Manual", Modifier.weight(1f)) { App.reading = game }
-                        Action(Icons.Rounded.Close, "Exit game", Modifier.weight(1f), destructive = true) { Session.leave() }
+                        // A stray press on a controller can't end the game: it asks first. A tap is meant.
+                        Action(Icons.Rounded.Close, "Exit game", Modifier.weight(1f), destructive = true) { if (App.controller) asking = Question.Exit else Session.leave() }
                     }
                 }
                 Panel.Saves -> SavesPanel(saves) { panel = Panel.Actions }
@@ -424,6 +480,35 @@ private fun PauseCard(game: Game) {
         }
     }
     LaunchedEffect(Unit) { runCatching { start.requestFocus() } }
+}
+
+/** A question in place of the pause menu, by touch or controller, with the safe answer first and chosen. */
+@Composable
+private fun Check(icon: ImageVector, title: String, text: String, go: String, keep: () -> Unit, action: () -> Unit) {
+    val p = colours
+    val first = remember { FocusRequester() }
+    val shape = RoundedCornerShape(22.dp)
+    BackHandler { keep() }
+    Column(Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(24.dp).widthIn(max = 380.dp).clickable(null, null) {}
+        .glow(Color.Black.copy(alpha = 0.6f), 22.dp, 18.dp, 10.dp).clip(shape).background(p.graphite)
+        .background(Brush.linearGradient(listOf(p.violet.copy(alpha = 0.14f), p.substrate))).border(1.dp, cardRim, shape).padding(18.dp),
+        Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, null, Modifier.size(22.dp), p.rose)
+            Txt(title, 19f, weight = 800)
+        }
+        Txt(text, 14f, weight = 500, colour = Wafer.copy(alpha = 0.75f))
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f).focusRequester(first).tap(12.dp, lift = 1.03f) { keep() }.raised(12.dp, 8.dp).height(46.dp), Alignment.Center) {
+                Txt("Keep playing", 14f, lines = 1)
+            }
+            Box(Modifier.weight(1f).tap(12.dp, lift = 1.03f) { action() }.glass(12.dp, 0f, lifted = false).background(p.rose.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                .height(46.dp), Alignment.Center) {
+                Txt(go, 14f, lines = 1)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
 
 @Composable
@@ -502,7 +587,7 @@ private fun ButtonsPanel(game: Game, back: () -> Unit) {
     }
     if (active != null) {
         Txt("${active.name}: what each button does", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(top = 10.dp))
-        val jobs = listOf(Option(0, "Nothing")) + consoleButtons(system).map { Option(it.first, it.second) }
+        val jobs = listOf(Option(0, "Nothing")) + consoleButtons(system).map { Option(it.first, it.second) } + Option(com.samgoldsteinm.kestrellab.emulation.Pad.FAST, "Fast forward while held")
         PadSource.entries.forEach { source ->
             PickRow(source.label, jobs, active.job(source)) { job -> Mappings.update(active.copy(jobs = active.jobs + (source to job))) }
         }

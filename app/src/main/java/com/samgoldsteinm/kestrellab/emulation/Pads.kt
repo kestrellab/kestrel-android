@@ -33,6 +33,8 @@ object Pad {
     const val R3 = 1 shl 15
     /** A keypad's key, 0 to 11 for 1-9, *, 0, #: the cores' keypad patch reads them on every port (docs/online-cores.md, section 3). */
     fun key(i: Int) = 1 shl (16 + i)
+    /** Not the console's: a controller button mapped to it fast-forwards while it is held. Never sent to the game. */
+    const val FAST = 1 shl 30
 }
 
 /** Controllers and the touch buttons, gathered into what each player is holding. */
@@ -273,6 +275,8 @@ object Pads {
     private fun send(pad: Held?) {
         val port = pad?.port ?: 0
         var buttons = meaning((pad?.keys ?: 0) or (pad?.sticks ?: 0)) or if (port == 0) (touch and hold.inv()) or latched else 0
+        fast(port, buttons and Pad.FAST != 0)
+        buttons = buttons and Pad.FAST.inv()
         if (analogTriggers) {
             // The depth the game is given: the trigger's own, or all the way when L2 or R2 is pressed some other way.
             buttons = buttons and 0xFFFF
@@ -290,6 +294,15 @@ object Pads {
         Native.input(port, buttons, x, y, x2, y2)
     }
 
+    /** The players holding a button mapped to fast forward, a bit each: the game goes fast while any does. */
+    private var fasting = 0
+
+    private fun fast(port: Int, on: Boolean) {
+        val next = if (on) fasting or (1 shl port) else fasting and (1 shl port).inv()
+        if ((next != 0) != (fasting != 0)) Session.holdFast(next != 0)
+        fasting = next
+    }
+
     /** Lets go of everything: nothing stays pressed while the menu is open or when the next game starts. */
     fun release() {
         touch = 0
@@ -298,6 +311,10 @@ object Pads {
         touchX2 = 0
         touchY2 = 0
         latched = 0
+        if (fasting != 0) {
+            fasting = 0
+            Session.holdFast(false)
+        }
         held.values.forEach { it.keys = 0; it.sticks = 0; it.axes.fill(0); it.left = 0; it.right = 0 }
         point(null)
         first = IntArray(5)
