@@ -1,0 +1,109 @@
+Kestrel Lab: a game closed before its first frame (a guest restarting for a match, Exit straight away) crashed in
+free(): retro_unload_game took the signal stack Android gave the thread for one Dolphin had allocated. Only the
+stack and handler set up by InstallExceptionHandler on this thread are taken down, and the boot parameters of a
+game that never started are released. Shutdown only: no change to emulation.
+
+diff --git a/Source/Core/Core/MemTools.cpp b/Source/Core/Core/MemTools.cpp
+index 871bb3f..c01244b 100644
+--- a/Source/Core/Core/MemTools.cpp
++++ b/Source/Core/Core/MemTools.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include "Core/MemTools.h"
+ 
++#include <atomic>
+ #include <cstdlib>
+ 
+ #include "Common/CommonFuncs.h"
+@@ -307,18 +308,38 @@ static void sigsegv_handler(int sig, siginfo_t* info, void* raw_context)
+   raise(sig);
+ }
+ 
++// Kestrel Lab: the signal stack set up here for this thread, and the one the thread had before. A libretro
++// frontend can close a game before its first frame, when no thread installed the handler, and the thread that
++// closes a game need not be the one that installed it. Only what was set up here, on this thread, is taken down:
++// a stack the system gave the thread (Android maps one for every thread) is never passed to free().
++static thread_local void* s_signal_stack = nullptr;
++static thread_local stack_t s_previous_stack{};
++static std::atomic<bool> s_handler_installed{false};
++
+ void InstallExceptionHandler()
+ {
+-  stack_t signal_stack;
++  if (!s_signal_stack)
++  {
++    stack_t signal_stack;
+ #ifdef __FreeBSD__
+-  signal_stack.ss_sp = (char*)malloc(SIGSTKSZ);
++    signal_stack.ss_sp = (char*)malloc(SIGSTKSZ);
+ #else
+-  signal_stack.ss_sp = malloc(SIGSTKSZ);
++    signal_stack.ss_sp = malloc(SIGSTKSZ);
+ #endif
+-  signal_stack.ss_size = SIGSTKSZ;
+-  signal_stack.ss_flags = 0;
+-  if (sigaltstack(&signal_stack, nullptr) != 0)
+-    PanicAlertFmt("sigaltstack failed: {}", Common::LastStrerrorString());
++    signal_stack.ss_size = SIGSTKSZ;
++    signal_stack.ss_flags = 0;
++    if (sigaltstack(&signal_stack, &s_previous_stack) != 0)
++    {
++      PanicAlertFmt("sigaltstack failed: {}", Common::LastStrerrorString());
++      free(signal_stack.ss_sp);
++    }
++    else
++    {
++      s_signal_stack = signal_stack.ss_sp;
++    }
++  }
++  if (s_handler_installed.exchange(true))
++    return;
+   struct sigaction sa{};
+   sa.sa_sigaction = &sigsegv_handler;
+   sa.sa_flags = SA_SIGINFO;
+@@ -331,13 +352,24 @@ void InstallExceptionHandler()
+ 
+ void UninstallExceptionHandler()
+ {
+-  stack_t signal_stack;
+-  stack_t old_stack;
+-  signal_stack.ss_flags = SS_DISABLE;
+-  if (!sigaltstack(&signal_stack, &old_stack) && !(old_stack.ss_flags & SS_DISABLE))
++  stack_t current;
++  if (s_signal_stack && !sigaltstack(nullptr, &current) && current.ss_sp == s_signal_stack &&
++      !(current.ss_flags & SS_ONSTACK))
+   {
+-    free(old_stack.ss_sp);
++    // The thread gets back the stack it had (or none, if it had none).
++    stack_t previous = s_previous_stack;
++    if (previous.ss_flags & SS_DISABLE)
++      previous.ss_flags = SS_DISABLE;
++    else
++      previous.ss_flags = 0;
++    if (!sigaltstack(&previous, nullptr))
++    {
++      free(s_signal_stack);
++      s_signal_stack = nullptr;
++    }
+   }
++  if (!s_handler_installed.exchange(false))
++    return;
+   sigaction(SIGSEGV, &old_sa_segv, nullptr);
+ #ifdef __APPLE__
+   sigaction(SIGBUS, &old_sa_bus, nullptr);
+diff --git a/Source/Core/DolphinLibretro/Boot.cpp b/Source/Core/DolphinLibretro/Boot.cpp
+index 24b8976..c21e72e 100644
+--- a/Source/Core/DolphinLibretro/Boot.cpp
++++ b/Source/Core/DolphinLibretro/Boot.cpp
+@@ -1001,6 +1001,11 @@ void retro_unload_game(void)
+   Core::UndeclareAsCPUThread();
+   Core::UndeclareAsGPUThread();
+   Libretro::ResetDiskControlState();
++
++  // Kestrel Lab: a game closed before its first frame never started its emulation thread. What it was to boot
++  // (and the disc that holds open) goes now, and the next game starts its thread again.
++  Core::g_boot_params.reset();
++  Libretro::g_emuthread_launched = false;
+ }
+ 
+ namespace Libretro

@@ -19,7 +19,6 @@
     <application
         android:name=".KestrelApp"
         android:allowBackup="true"
-        android:allowNativeHeapPointerTagging="false"
         android:appCategory="game"
         android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_before_12"
