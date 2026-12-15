@@ -156,7 +156,9 @@ object Share : Source {
      * They are the app's own copies, unlike every other game in the library. When the chosen card is missing nothing is
      * put on this device instead: the player is told, and chooses.
      */
-    private fun received(): File = File(Storage.gamesRoot() ?: throw SyncProblem(Storage.missingWords), Places.GAMES)
+    private fun receiving(): File = File(Storage.gamesRoot() ?: throw SyncProblem(Storage.missingWords), Places.GAMES)
+    /** The same, for reading: this device's when the chosen card is missing. */
+    val received: File get() = File(Storage.gamesRoot() ?: storage, Places.GAMES)
     /** A received file or folder, wherever it is kept now; a move can have left a game's files on two volumes. */
     private fun receivedFile(path: String): File? = receivedEverywhere(path).firstOrNull()
     private fun receivedEverywhere(path: String): List<File> = Storage.roots().mapNotNull { Layout.inside(File(it, Places.GAMES), path)?.takeIf(File::exists) }
@@ -1193,7 +1195,7 @@ object Share : Source {
     private suspend fun addGame(fetch: (Blob, File) -> Unit, offer: Offer, game: SharedGame) {
         val blob = offer.files.values.first()
         val target = withContext(Dispatchers.IO) {
-            val plain = File(received(), Layout.received(game))
+            val plain = File(receiving(), Layout.received(game))
             // Two different games can have the same file name.
             val file = if (plain.exists() && fingerprint(plain.inputStream()) != blob) File(plain.parentFile, "${blob.hash.take(8)} ${plain.name}") else plain
             if (!file.exists()) fetch(blob, file)
@@ -1233,7 +1235,7 @@ object Share : Source {
 
     private fun keep(fetch: (Blob, File) -> Unit, offer: Offer, game: SharedGame) {
         val place = Layout.kept(game, offer.key)
-        together(fetch, offer.files, Layout.inside(received(), place) ?: throw damaged())
+        together(fetch, offer.files, Layout.inside(receiving(), place) ?: throw damaged())
         remember { it.copy(kept = it.kept.filter { old -> old.key != offer.key } + Kept(offer.key, game.system, game.title, game.launch, place, offer.files.size)) }
     }
 
