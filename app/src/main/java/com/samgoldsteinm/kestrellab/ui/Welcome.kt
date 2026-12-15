@@ -86,7 +86,6 @@ private class TourPage(val icon: ImageVector, val title: String, val text: Strin
 @Composable
 fun WelcomeScreen() {
     val context = LocalContext.current
-    val games = rememberAddGames()
     val pages = remember {
         listOf(
             TourPage(Icons.Rounded.VideogameAsset, "Welcome to Kestrel Lab",
@@ -150,7 +149,12 @@ fun WelcomeScreen() {
             Row(Modifier.widthIn(max = 560.dp).fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
                 if (last) {
                     QuietButton("Start playing", Modifier.weight(1f)) { finish() }
-                    BrandButton("Add games", Modifier.weight(1f).focusRequester(first)) { finish(); games.files() }
+                    // The picker is opened by Add files, which stays on screen to hear what was chosen.
+                    BrandButton("Add games", Modifier.weight(1f).focusRequester(first)) {
+                        finish()
+                        com.samgoldsteinm.kestrellab.library.AddFiles.pickOnOpen = true
+                        App.open(Page.AddFiles)
+                    }
                 } else {
                     if (at > 0) QuietButton("Back", Modifier.weight(1f)) { go(at - 1) }
                     BrandButton("Continue", Modifier.weight(1f).focusRequester(first)) { go(at + 1) }

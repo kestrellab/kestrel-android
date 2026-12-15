@@ -63,6 +63,8 @@ object AddFiles {
 
     /** Files Add games picked on the home screen, for this screen to look at when it opens. */
     @Volatile var pending: List<Uri>? = null
+    /** The welcome tour's Add games: the file picker opens as the page does. */
+    @Volatile var pickOnOpen = false
 
     /** Folders unpacked into and not yet put in place or cleared away. */
     private val staging = mutableListOf<File>()
@@ -177,7 +179,8 @@ object AddFiles {
         fun take(name: String, shown: String, uri: Uri, size: Long, staged: Staged?, depth: Int) {
             if (job?.isActive == false) return
             val head = head(uri, 512)
-            val archive = Archives.kind(name, head)
+            // Only a file named as an archive is one here: a game that is a zip inside (.ipa, .vpk, .apk) is a game.
+            val archive = Archives.kind(name, head)?.takeIf { name.substringAfterLast('.', "").lowercase() in Archives.endings }
             val zipLocked = archive == Archives.Kind.Zip && runCatching { Archives.zipLocked(source(uri, size)) }.getOrDefault(false)
             val zipEntries = if (archive == Archives.Kind.Zip && !zipLocked) runCatching { TexturePacks.paths(TexturePacks.Zip(uri)) }.getOrNull() else null
             if (archive == Archives.Kind.Zip && !zipLocked && zipEntries == null) { left += shown to "This zip can't be opened."; return }

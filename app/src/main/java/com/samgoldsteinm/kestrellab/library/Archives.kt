@@ -32,7 +32,8 @@ import javax.crypto.spec.SecretKeySpec
  *
  * 7z, tar and the packers are read by Apache Commons Compress and XZ for Java, both pure Java and built from their source
  * at the version in build.gradle.kts. Commons Compress doesn't read 7z's PPMd or BCJ2 packing (7-Zip uses neither unless
- * asked), which is said in words when it is met. RAR isn't read: see [RAR_WORDS].
+ * asked), which is said in words when it is met. RAR isn't read: unrar's licence doesn't fit GPL-3.0, and the free
+ * readers there are (libarchive's) are native code that would have to be built into the app first. [RAR_WORDS] says so.
  *
  * Plain Kotlin, no Android: the unit tests run it on archives they make.
  */
@@ -40,8 +41,7 @@ object Archives {
     enum class Kind(val label: String) { Zip("zip"), SevenZip("7z"), Tar("tar"), Gzip("gzip"), Xz("xz"), Bzip2("bzip2"), Rar("RAR") }
 
     /** Why RAR is left out, for the player. */
-    const val RAR_WORDS = "Kestrel Lab can't open RAR files: the only RAR unpacker that can be used in a free app like this one " +
-        "would have to be added to the app first. Unpack it with another app, then add what was inside."
+    const val RAR_WORDS = "Kestrel Lab can't open RAR files. Unpack it with another app, then add what was inside."
 
     /** Endings of archives, which are looked into when added. */
     val endings = setOf("zip", "7z", "rar", "tar", "gz", "tgz", "xz", "txz", "bz2", "tbz", "tbz2")

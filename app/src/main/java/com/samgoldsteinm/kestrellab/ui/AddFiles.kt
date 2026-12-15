@@ -93,7 +93,10 @@ fun AddFilesScreen() {
     }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { look(it, null) }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { tree -> look(emptyList(), tree) } }
-    LaunchedEffect(Unit) { AddFiles.pending?.let { picked -> AddFiles.pending = null; look(picked, null) } }
+    LaunchedEffect(Unit) {
+        AddFiles.pending?.let { picked -> AddFiles.pending = null; look(picked, null) }
+        if (AddFiles.pickOnOpen) { AddFiles.pickOnOpen = false; runCatching { files.launch(arrayOf("*/*")) }.onFailure { App.notice = "This device has no file picker." } }
+    }
     fun putInPlace() {
         val now = review ?: return
         val games = consoles.toMap()
