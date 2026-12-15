@@ -229,14 +229,15 @@ object Storage {
      * deleted. Stopped at any moment, every game is in one place or the other and the library points to one that is whole;
      * moving again carries on (Places.place finds a copy that was already made).
      */
-    fun move() {
-        if (job?.isActive == true) return
+    /** `only`: the chosen games' groups, from [movable]; null moves them all. */
+    fun move(only: Set<String>? = null) {
+        if (job?.isActive == true || only?.isEmpty() == true) return
         report = null
         job = KestrelApp.scope.launch {
             moving = "Getting ready"
             moved = 0f
             report = try {
-                moveAll()
+                moveAll(only)
             } catch (stopped: CancellationException) {
                 "Stopped. What was moved is there, and the rest is where it was. Move again to carry on."
             } catch (missing: CardMissing) {
@@ -249,17 +250,36 @@ object Storage {
         }
     }
 
-    private suspend fun moveAll(): String {
+    /** A game, or file, that can be moved: its files, which go together. */
+    class Movable(val group: String, val title: String, val bytes: Long, val files: Int)
+
+    /** Every game the app keeps itself that isn't where new ones go, largest first. Off the main thread; empty when the place is missing. */
+    fun movable(): List<Movable> {
+        val target = gamesRoot() ?: return emptyList()
+        val items = pending(target)
+        return items.groupBy { Places.group(it.second) }.map { (group, files) ->
+            val title = files.firstNotNullOfOrNull { (file, _) -> Library.games.firstOrNull { it.isCopy && Uri.parse(it.uri).path == file.path }?.title }
+                ?: Places.groupTitle(group)
+            Movable(group, title, files.sumOf { it.first.length() }, files.size)
+        }.sortedByDescending { it.bytes }
+    }
+
+    /** The files a move takes, each with its path below the app's folder. */
+    private fun pending(target: File): List<Pair<File, String>> {
+        val there = target.canonicalPath
+        return roots().filter { it.canonicalPath != there }.flatMap { root ->
+            listOf(Places.GAMES, Places.DRIVE).flatMap { folder -> filesUnder(File(root, folder)) }
+                .map { it to it.relativeTo(root).invariantSeparatorsPath }.filter { Places.moves(it.second) }
+        }
+    }
+
+    private suspend fun moveAll(only: Set<String>? = null): String {
         while (!Library.loaded) delay(50)
         if (Drive.status != null || Share.moving || Share.status != null) return "Wait until Google Drive or the iPhone has finished, then move them."
         val target = gamesRootOrThrow()
         val name = if (saved.isEmpty()) "this device" else "the $cardName"
         val (items, needed) = withContext(Dispatchers.IO) {
-            val there = target.canonicalPath
-            val items = roots().filter { it.canonicalPath != there }.flatMap { root ->
-                listOf(Places.GAMES, Places.DRIVE).flatMap { folder -> filesUnder(File(root, folder)) }
-                    .map { it to it.relativeTo(root).invariantSeparatorsPath }.filter { Places.moves(it.second) }
-            }
+            val items = pending(target).filter { only == null || Places.group(it.second) in only }
             items to items.sumOf { it.first.length() }
         }
         if (items.isEmpty()) return "Everything is on $name already."

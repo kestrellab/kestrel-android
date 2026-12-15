@@ -9,6 +9,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,6 +33,12 @@ fun StorageScreen() {
     val usage by produceState<Storage.Usage?>(null, key, Storage.saved) { value = null; value = withContext(Dispatchers.IO) { runCatching { Storage.usage() }.getOrNull() } }
     val missing = volumes.let { list -> list != null && Storage.saved.isNotEmpty() && list.none { it.path == Storage.saved } }
     val there = if (Storage.saved.isEmpty()) "this device" else "the ${Storage.cardName}"
+    // Choosing which games to move: the list, and what is ticked (by each game's group of files).
+    var choosing by remember { mutableStateOf(false) }
+    var ticked by remember { mutableStateOf(emptySet<String>()) }
+    val movable by produceState<List<Storage.Movable>?>(null, key, Storage.saved, choosing) {
+        value = if (!choosing) null else withContext(Dispatchers.IO) { runCatching { Storage.movable() }.getOrNull() }
+    }
 
     SettingsPage("Storage") {
         Card("Where games Kestrel Lab downloads go", "Games from Google Drive and from your iPhone, and the copies old iPhone games are played from. " +
@@ -63,8 +70,38 @@ fun StorageScreen() {
                 missing -> Txt("Choose a place that is here first.", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 10.dp))
                 use == null -> Txt("Adding it up…", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 10.dp))
                 use.elsewhere == 0L -> Txt("Everything is on $there already.", 14f, weight = 600, colour = Wafer.copy(alpha = 0.75f), modifier = Modifier.padding(vertical = 10.dp))
-                else -> LinkRow("Move them to $there", "${use.elsewhereFiles} ${if (use.elsewhereFiles == 1) "file" else "files"}, ${Places.size(use.elsewhere)}, " +
-                    "are somewhere else") { Storage.move() }
+                else -> {
+                    LinkRow("Move them all to $there", "${use.elsewhereFiles} ${if (use.elsewhereFiles == 1) "file" else "files"}, ${Places.size(use.elsewhere)}, " +
+                        "are somewhere else") { Storage.move() }
+                    LinkRow(if (choosing) "Close the list" else "Choose which games", if (choosing) "" else "Tick the ones to move to $there") {
+                        choosing = !choosing
+                        ticked = emptySet()
+                    }
+                }
+            }
+            if (choosing && moving == null && !missing) {
+                val list = movable
+                when {
+                    list == null -> Txt("Looking…", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 10.dp))
+                    list.isEmpty() -> Txt("Everything is on $there already.", 14f, weight = 600, colour = Wafer.copy(alpha = 0.75f), modifier = Modifier.padding(vertical = 10.dp))
+                    else -> {
+                        val all = list.map { it.group }.toSet()
+                        val chosen = list.filter { it.group in ticked }
+                        LinkRow(if (ticked.containsAll(all)) "Tick none" else "Tick all", "${list.size} ${if (list.size == 1) "game" else "games"}") {
+                            ticked = if (ticked.containsAll(all)) emptySet() else all
+                        }
+                        list.forEach { game ->
+                            SwitchRow(game.title, Places.size(game.bytes) + if (game.files > 1) " · ${game.files} files" else "", game.group in ticked) { on ->
+                                ticked = if (on) ticked + game.group else ticked - game.group
+                            }
+                        }
+                        if (chosen.isNotEmpty()) LinkRow("Move the ${chosen.size} chosen to $there", Places.size(chosen.sumOf { it.bytes })) {
+                            Storage.move(chosen.map { it.group }.toSet())
+                            choosing = false
+                            ticked = emptySet()
+                        }
+                    }
+                }
             }
             Storage.report?.let { Txt(it, 13f, weight = 600, colour = colours.v, modifier = Modifier.padding(vertical = 8.dp)) }
         }

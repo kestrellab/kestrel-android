@@ -94,4 +94,20 @@ class PlacesTest {
         assertEquals("4.2 GB", Places.size(4_240_000_000))
         assertEquals("1.2 TB", Places.size(1_200_000_000_000))
     }
+
+    @Test fun aGamesFilesAreChosenTogether() {
+        val sheet = Places.group("Games/PlayStation/Crash [abc123de].cue")
+        assertEquals(sheet, Places.group("Games/PlayStation/Crash [99887766].bin"))
+        assertEquals("Games/PlayStation/Crash", sheet)
+        assertEquals("Crash", Places.groupTitle(sheet))
+        // Another game in the same folder is apart.
+        assertTrue(sheet != Places.group("Games/PlayStation/Spyro [abc123de].cue"))
+        // An old iPhone game's copy, and a download under way, are each one of their own.
+        assertEquals("Games/Flappy Bird v1.1.ipa", Places.group("Games/Flappy Bird v1.1.ipa"))
+        assertEquals("Flappy Bird v1.1", Places.groupTitle("Games/Flappy Bird v1.1.ipa"))
+        assertEquals("Drive/0123abcd", Places.group("Drive/0123abcd"))
+        // A received file without a hash in its name is a game of its own.
+        assertEquals("Games/NES/Tetris.nes", Places.group("Games/NES/Tetris.nes"))
+        assertEquals("Tetris", Places.groupTitle("Games/NES/Tetris.nes"))
+    }
 }

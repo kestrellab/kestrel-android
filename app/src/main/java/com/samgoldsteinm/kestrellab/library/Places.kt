@@ -72,6 +72,26 @@ object Places {
         return parts.size >= 2 && parts[0] in setOf(GAMES, DRIVE) && parts.none { it.isEmpty() || it.startsWith(".") || it.endsWith(".part") }
     }
 
+    /**
+     * Which game a file belongs to, for choosing games to move: the files of one game travel together. Received files are
+     * named "<title> [<hash>].<ending>" (Catalog.game), so a disc's sheet and its tracks share their folder and title; any
+     * other file is a game of its own.
+     */
+    fun group(relative: String): String {
+        val folder = relative.substringBeforeLast('/', "")
+        val file = relative.substringAfterLast('/')
+        val title = Regex("""^(.*) \[[0-9a-fA-F]{6,}]""").find(file)?.groupValues?.get(1)
+        return if (title == null || kind(relative) != Kind.Received) relative else "$folder/$title"
+    }
+
+    /** The name a group is shown by when no game in the library names it. */
+    fun groupTitle(group: String): String {
+        val name = group.substringAfterLast('/')
+        // A grouped title has no ending left; a single file loses its ending and any " [hash]".
+        return if (group != name && kind(group) == Kind.Received && Regex("""\.[A-Za-z0-9]{1,12}$""").find(name) == null) name
+        else name.substringBeforeLast('.').replace(Regex(""" \[[0-9a-fA-F]{6,}]$"""), "").ifEmpty { name }
+    }
+
     enum class Kind { Received, OldIphone, Downloading, Other }
 
     /**
