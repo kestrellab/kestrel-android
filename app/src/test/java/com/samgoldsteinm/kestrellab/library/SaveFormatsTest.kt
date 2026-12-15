@@ -103,7 +103,7 @@ class SaveFormatsTest {
         assertEquals(0x51, card[0x80].toInt()); assertEquals(0x53, card[0x100].toInt())
         assertEquals(1, card[0x88].toInt()) // the next block, less one
         assertArrayEquals(blocks, card.copyOfRange(0x2000, 0x6000))
-        for (frame in 1..2) assertEquals(0, (0 until 0x80).fold(0) { sum, i -> sum xor (card[frame * 0x80 + i].toInt() and 255) })
+        for (frame in 1..2) { val sum: Int = (0 until 0x80).fold(0) { acc, i -> acc xor (card[frame * 0x80 + i].toInt() and 255) }; assertEquals(0, sum) }
         // The same save again replaces it; a card can't hold more than 15 blocks.
         val again = SaveFormats.ps1Put(card, SaveFormats.Ps1Save("BASLUS-99999KESTREL", bytes("SC") + ByteArray(0x2000 - 2)))!!
         assertEquals(listOf("BASLUS-99999KESTREL"), SaveFormats.ps1Names(again))
