@@ -71,14 +71,6 @@ object Session {
     fun restartForMatch(files: Map<String, ByteArray>, clock: Long, done: () -> Unit): Boolean {
         val game = App.playing ?: return false
         KestrelApp.scope.launch {
-            // Dolphin can't be closed in its first seconds: its start-up threads are still running and closing it then
-            // crashes the app (seen on a guest, which starts the game and restarts it a second later for the match).
-            if (game.system == GameSystem.GameCube || game.system == GameSystem.Wii) {
-                val until = System.currentTimeMillis() + 30_000
-                while (System.currentTimeMillis() < until && App.playing?.id == game.id &&
-                    (since == 0L || System.currentTimeMillis() - since < DOLPHIN_SETTLE)) delay(250)
-                AppLog.write("online", "restarting the game for the match, ${(System.currentTimeMillis() - since) / 1000} s after it started")
-            }
             lock.withLock {
                 val room = online ?: return@withLock
                 if (App.playing?.id != game.id || stage != Stage.Playing) return@withLock
@@ -159,7 +151,6 @@ object Session {
         private set
     private var watch: Job? = null
     private var since = 0L
-    private const val DOLPHIN_SETTLE = 10_000L
     private var foreground = true
     private var away = false // out of sight, with the room still open
 

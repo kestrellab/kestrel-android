@@ -1,5 +1,4 @@
 - Fixed: closing a GameCube or Wii game in its first moments (leaving while it loads, or a guest's game starting again for the match) no longer closes the app.
-- Fixed: joining a GameCube or Wii room no longer closes the app: the game now finishes starting before it restarts for the match.
 - Pause menu: Screenshot saves the game's picture to your pictures, in Pictures › Kestrel Lab. A brightness slider sits under Game sound; with a controller, L1 and R1 dim and brighten.
 - Restart asks first, so progress since your last save isn't lost by accident. Exit game asks too when you chose it with a controller, with Keep playing picked first.
 - A controller button can fast-forward while you hold it: in a mapping, give a button Fast forward while held.
