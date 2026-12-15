@@ -1,3 +1,7 @@
+- Cheats, for each game, from its page or the pause menu: turn each on or off, type one in, change or delete it, or add a file of codes. Each console takes its own kinds: Game Genie, Pro Action Replay, GameShark, Action Replay, CodeBreaker, CWCheat, Gateway and direct memory writes, and the screen says which. They go in when the game starts and at once from the pause menu, and stay off in online rooms.
+- Find cheats for this game looks them up in the libretro cheat database (Dolphin's own lists for GameCube and Wii, Sharkive for 3DS), only when you ask.
+- Consoles whose emulators take no codes (Atari 2600 and 7800, PC Engine, SuperGrafx, Lynx, Virtual Boy, Neo Geo Pocket, WonderSwan, Intellivision) can still have cheats that hold a value in the console's memory.
+- If a game froze with cheats on, its page offers to turn them off next time.
 - DS and 3DS: Screen layout for each game (Stacked, Side by side, One big one small, One screen) and Swap screens, in the pause menu and the game's settings. A finger always reaches the touch screen, wherever it is.
 - Adjust picture in the pause menu: drag to move the game's picture and pinch to zoom, or use the d-pad and L and R. Kept for each game, upright and sideways apart; Reset picture puts it back.
 - Ambient glow: on NES, SNES, Game Boy, N64 and PSP games, the game's own colours, blurred and dimmed, fill the space around the picture. Glow in the pause menu turns it on or off; also in Settings.
