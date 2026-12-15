@@ -11,8 +11,10 @@ object Native {
                        content: String, options: Array<String>, room: Boolean): String?
     external fun stop()
     external fun surface(surface: Surface?)
+    /** `zoom`, `dx` and `dy`: the player's Adjust picture, `dx` and `dy` in shares of the space. `glow`: ambient glow. */
     external fun viewport(left: Int, top: Int, right: Int, bottom: Int, smooth: Boolean,
-                          shape: Float, cover: Boolean, effect: Int, unlit: Boolean, twoScreens: Boolean)
+                          shape: Float, cover: Boolean, effect: Int, unlit: Boolean, twoScreens: Boolean,
+                          zoom: Float, dx: Float, dy: Float, glow: Boolean)
     /** Milliseconds of sound kept ready; 0 is automatic. */
     external fun latency(value: Int)
     /** Frames played ahead out of sight. */

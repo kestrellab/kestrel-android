@@ -244,7 +244,9 @@ fun Player(game: Game) {
         if (Session.stage == Session.Stage.Failed) GameProblem(game)
         AnimatedVisibility(Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) { RewindView(game) }
         if (Session.liningUp != null && Session.stage == Session.Stage.Playing && !Session.paused) LiningUp()
-        AnimatedVisibility(Session.paused && !Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
+        if (Session.paused && Session.stage == Session.Stage.Playing && com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing != null) PictureAdjustOverlay()
+        AnimatedVisibility(Session.paused && !Session.rewinding && Session.stage == Session.Stage.Playing &&
+            com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing == null, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { Session.resume() }, Alignment.Center) {
                 PauseCard(game)
             }
@@ -443,6 +445,7 @@ private fun PauseCard(game: Game) {
                             }
                         }
                     }
+                    PictureActions(game, room)
                     if (game.system == GameSystem.Wii) ActionRow {
                         Action(Icons.Rounded.AdsClick, "Line up the pointer", Modifier.weight(1f)) { Session.lineUpPointer() }
                     }
@@ -512,11 +515,11 @@ private fun Check(icon: ImageVector, title: String, text: String, go: String, ke
 }
 
 @Composable
-private fun ActionRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
+internal fun ActionRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), content = content)
 
 @Composable
-private fun Action(icon: ImageVector, label: String, modifier: Modifier, value: String? = null, lit: Boolean = false, enabled: Boolean = true,
+internal fun Action(icon: ImageVector, label: String, modifier: Modifier, value: String? = null, lit: Boolean = false, enabled: Boolean = true,
                    destructive: Boolean = false, action: () -> Unit) {
     val p = colours
     val shape = RoundedCornerShape(14.dp)

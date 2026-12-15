@@ -102,6 +102,14 @@ fun GameSettingsRows(game: Game) {
         own.resolution, "Used the next time this game starts") { GameSettings.change(game) { copy(resolution = it) } }
     if (system == GameSystem.Wii) PickRow("Wii controller", listOf(Option<WiiController?>(null, "Automatic", "The one this game is known for")) +
             WiiController.entries.map { Option(it, it.label, it.detail) }, own.wii, "Used the next time this game starts") { GameSettings.change(game) { copy(wii = it) } }
+    if (system.twoScreens) {
+        PickRow("Screen layout", com.samgoldsteinm.kestrellab.emulation.ScreenLayout.entries.map { Option(it, it.label, it.detail) }, own.screens) {
+            GameSettings.change(game) { copy(screens = it) }
+        }
+        SwitchRow("Swap screens", "The touch screen takes the top screen's place. A finger still reaches the touch screen wherever it is.", own.swapScreens) {
+            GameSettings.change(game) { copy(swapScreens = it) }
+        }
+    }
     if (system == GameSystem.Lynx) PickRow("Rotate screen", com.samgoldsteinm.kestrellab.emulation.LynxRotation.entries.map { Option(it, it.label) }, own.lynxRotation,
         "For games that don't turn the picture themselves") { GameSettings.change(game) { copy(lynxRotation = it) } }
     if (system == GameSystem.Vita) PickRow("Vita touch input", com.samgoldsteinm.kestrellab.emulation.VitaTouch.entries.map { Option(it, it.label, it.detail) }, own.vitaTouch) {

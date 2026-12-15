@@ -173,6 +173,7 @@ fun SettingsScreen() {
                     PickRow("Screen effect, TV consoles", effectOptions(ScreenEffect.choices(ScreenEffect.televisions)), Prefs.televisionEffect, "NES, Super NES, Genesis, Atari and the like") { Prefs.televisionEffect = it }
                     PickRow("Picture with touch buttons", touchPictureOptions(), Prefs.touchPicture, "Only while the touch buttons show. Not for DS games.") { Prefs.touchPicture = it }
                     SwitchRow("Smooth picture", "Softens the pixels instead of keeping them sharp. Not used with a screen effect.", Prefs.smoothPicture) { Prefs.smoothPicture = it }
+                    SwitchRow("Ambient glow", "The game's own colours, blurred and dimmed, around the picture. NES, SNES, Game Boy, N64 and PSP.", Prefs.ambientGlow) { Prefs.ambientGlow = it }
                 }
                 Card("While playing") {
                     SwitchRow("Show the time", "Small and faint, in the top corner.", Prefs.showClock) { Prefs.showClock = it }

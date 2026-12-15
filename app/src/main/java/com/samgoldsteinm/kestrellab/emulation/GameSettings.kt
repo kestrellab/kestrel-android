@@ -184,6 +184,12 @@ data class GameChoices(
     val lynxRotation: LynxRotation = LynxRotation.Automatic,
     /** PS Vita: the screen or the rear pad. */
     val vitaTouch: VitaTouch = VitaTouch.Front,
+    /** DS and 3DS: how the two screens are arranged, and whether the touch screen takes the top screen's place. */
+    val screens: ScreenLayout = ScreenLayout.Automatic,
+    val swapScreens: Boolean = false,
+    /** Adjust picture: where the player put the picture, held upright and held sideways. */
+    val pictureUpright: PicturePlacement? = null,
+    val pictureSideways: PicturePlacement? = null,
 ) {
     /** The Wii U's screen, the Lynx's turn and the Vita's touch: options the emulators read again whenever they change. */
     fun view(system: GameSystem): Map<String, String> = when (system) {
@@ -221,13 +227,19 @@ data class GameChoices(
         if (lynxRotation != LynxRotation.Automatic) put("lynxRotation", lynxRotation.name)
         if (vitaTouch != VitaTouch.Front) put("vitaTouch", vitaTouch.name)
         if (keepEffect) put("keepEffect", true)
+        if (screens != ScreenLayout.Automatic) put("screens", screens.name)
+        if (swapScreens) put("swapScreens", true)
+        pictureUpright?.let { put("pictureUpright", it.write()) }
+        pictureSideways?.let { put("pictureSideways", it.write()) }
     }
 
     companion object {
         private inline fun <reified E : Enum<E>> JSONObject.pick(key: String): E? = optString(key).let { name -> enumValues<E>().firstOrNull { it.name == name } }
 
         fun read(from: JSONObject) = readFirst(from).copy(lynxRotation = from.pick<LynxRotation>("lynxRotation") ?: LynxRotation.Automatic,
-            vitaTouch = from.pick<VitaTouch>("vitaTouch") ?: VitaTouch.Front)
+            vitaTouch = from.pick<VitaTouch>("vitaTouch") ?: VitaTouch.Front, screens = from.pick<ScreenLayout>("screens") ?: ScreenLayout.Automatic,
+            swapScreens = from.optBoolean("swapScreens"), pictureUpright = PicturePlacement.read(from.optString("pictureUpright").ifEmpty { null }),
+            pictureSideways = PicturePlacement.read(from.optString("pictureSideways").ifEmpty { null }))
 
         private fun readFirst(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick<TouchPicture>("touchPicture"),
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),

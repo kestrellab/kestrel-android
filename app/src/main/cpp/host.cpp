@@ -296,6 +296,7 @@ public:
         eglSwapInterval(display, 0);
         if (!program) build();
         fresh = true;
+        glowFresh = true;
         rest();
     }
 
@@ -404,6 +405,7 @@ public:
         display = EGL_NO_DISPLAY;
         program = texture = before = 0;
         beforeWidth = beforeHeight = 0;
+        glowTarget = glowColour = glowDown = glowUp = 0;
         for (Look &look : looks) look = {};
     }
 
@@ -457,6 +459,7 @@ public:
                 }
                 fresh = false;
             }
+            const GLuint shown = frame.drawn3d ? targetColour : texture;
             int l = left, t = top, w = right - left, h = bottom - top;
             if (w <= 0 || h <= 0) { l = t = 0; w = sw; h = sh; }
             // The whole picture at its own shape or the player's, centred in the space the app leaves it; or the space
@@ -466,13 +469,24 @@ public:
             int pw = w, ph = int(std::lround(w / aspect));
             if (shape < 0) ph = h;
             else if (cover ? ph < h : ph > h) { ph = h; pw = int(std::lround(h * aspect)); }
-            const int px = l + (w - pw) / 2, py = t + (h - ph) / 2;
+            // Moved and zoomed by the player (Adjust picture): then it may reach past its space, over the whole screen.
+            const bool adjusted = zoom != 1.0f || dx != 0.0f || dy != 0.0f;
+            if (adjusted) {
+                pw = std::max(1, int(std::lround(pw * zoom)));
+                ph = std::max(1, int(std::lround(ph * zoom)));
+            }
+            const int px = l + (w - pw) / 2 + int(std::lround(dx * w)), py = t + (h - ph) / 2 + int(std::lround(dy * h));
+            // The game's own colours, blurred and dimmed, in the space the picture leaves.
+            if (glow && (px > 0 || py > 0 || px + pw < sw || py + ph < sh)) {
+                drawGlow(frame, shown, changed, sw, sh);
+                glBindTexture(GL_TEXTURE_2D, shown);
+            }
             placed[0] = px;
             placed[1] = py;
             placed[2] = pw;
             placed[3] = ph;
             glViewport(px, sh - py - ph, pw, ph);
-            glScissor(l, sh - t - h, w, h);
+            if (adjusted) glScissor(0, 0, sw, sh); else glScissor(l, sh - t - h, w, h);
             glEnable(GL_SCISSOR_TEST);
             const float across = float(turn & 1 ? ph : pw), down = float(turn & 1 ? pw : ph);
             const float partX = frame.drawn3d ? float(frame.width) / float(targetWidth) : 1.0f;
@@ -525,6 +539,8 @@ public:
     bool unlit = false;             // a Game Boy's screen: the LCD grid darkens mid-tones as those did
     bool twoScreens = false;        // tall because it is two screens, not because it has twice the lines
     int turn = 0;                   // quarter turns, counter-clockwise: WonderSwan and Lynx games played on their side
+    float zoom = 1, dx = 0, dy = 0; // Adjust picture: the picture's size times this, moved by shares of its space
+    bool glow = false;              // ambient glow around the picture
     std::atomic<int> placed[4]{};   // where the picture was last drawn: left, top, width, height
 
 private:
@@ -640,6 +656,110 @@ void main() {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+
+    // Ambient glow. Each new frame is shrunk to 32 by 32, each point the average of 16 of the picture's, and mixed into
+    // what is there, so the light follows the game slowly; that small picture, softened once more and dimmed towards
+    // the screen's edges, is stretched over the whole screen. About a thousand points are worked out from the game, and
+    // the screen's are a few looks into a tiny picture: light work for the graphics chip, none for the emulator.
+    static constexpr int GlowSize = 32;
+    GLuint glowTarget = 0, glowColour = 0, glowDown = 0, glowUp = 0;
+    GLint glowPart = -1, glowSwapped = -1, glowFlipped = -1, glowTurn = -1;
+    bool glowFresh = true;
+
+    void drawGlow(const Frame &frame, GLuint shown, bool changed, int sw, int sh) {
+        if (!glowDown) {
+            glowDown = glCreateProgram();
+            glAttachShader(glowDown, shader(GL_VERTEX_SHADER, corners));
+            glAttachShader(glowDown, shader(GL_FRAGMENT_SHADER, R"(#version 300 es
+precision mediump float;
+uniform sampler2D picture;
+uniform vec2 part;
+uniform bool swapped;
+uniform bool flipped;
+in vec2 at;
+out vec4 colour;
+void main() {
+    vec3 sum = vec3(0.0);
+    for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+        vec2 uv = clamp(at + (vec2(float(x), float(y)) - 1.5) / 128.0, 0.0, 1.0);
+        if (flipped) uv.y = 1.0 - uv.y;
+        sum += texture(picture, uv * part).rgb;
+    }
+    vec3 c = sum / 16.0;
+    colour = vec4(swapped ? c.bgr : c, 1.0);
+})"));
+            glLinkProgram(glowDown);
+            glowPart = glGetUniformLocation(glowDown, "part");
+            glowSwapped = glGetUniformLocation(glowDown, "swapped");
+            glowFlipped = glGetUniformLocation(glowDown, "flipped");
+            glowTurn = glGetUniformLocation(glowDown, "turn");
+            glowUp = glCreateProgram();
+            glAttachShader(glowUp, shader(GL_VERTEX_SHADER, R"(#version 300 es
+out vec2 uv;
+void main() {
+    vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    uv = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+})"));
+            // Each point leans to its own side's colour, takes some of the other side's and of the whole picture's (so a
+            // dark edge still glows), with the colour lifted a little; then it is dimmed, more towards the screen's edges.
+            glAttachShader(glowUp, shader(GL_FRAGMENT_SHADER, R"(#version 300 es
+precision mediump float;
+uniform sampler2D glow;
+in vec2 uv;
+out vec4 colour;
+void main() {
+    vec3 own = vec3(0.0);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) own += texture(glow, uv + vec2(float(x), float(y)) / 20.0).rgb;
+    own /= 9.0;
+    vec3 other = texture(glow, vec2(1.0 - uv.x, uv.y)).rgb;
+    vec3 whole = textureLod(glow, vec2(0.5), 5.0).rgb;
+    vec3 c = 0.5 * own + 0.2 * other + 0.3 * whole;
+    float grey = dot(c, vec3(0.299, 0.587, 0.114));
+    c = clamp((grey + (c - grey) * 1.35) * 0.9, 0.0, 1.0);
+    float edge = clamp(length(uv - 0.5) / 0.75, 0.0, 1.0);
+    colour = vec4(c * 0.7 * mix(0.9, 0.25, edge * edge), 1.0);
+})"));
+            glLinkProgram(glowUp);
+            glGenTextures(1, &glowColour);
+            glBindTexture(GL_TEXTURE_2D, glowColour);
+            glTexStorage2D(GL_TEXTURE_2D, 6, GL_RGBA8, GlowSize, GlowSize);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glGenFramebuffers(1, &glowTarget);
+            glBindFramebuffer(GL_FRAMEBUFFER, glowTarget);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, glowColour, 0);
+            glowFresh = true;
+        }
+        glActiveTexture(GL_TEXTURE0);
+        if (changed || glowFresh) {
+            glBindFramebuffer(GL_FRAMEBUFFER, glowTarget);
+            glViewport(0, 0, GlowSize, GlowSize);
+            glUseProgram(glowDown);
+            glBindTexture(GL_TEXTURE_2D, shown);
+            glUniform2f(glowPart, frame.drawn3d ? float(frame.width) / float(targetWidth) : 1.0f, frame.drawn3d ? float(frame.height) / float(targetHeight) : 1.0f);
+            glUniform1i(glowSwapped, frame.wide && !frame.drawn3d);
+            glUniform1i(glowFlipped, frame.drawn3d && upward);
+            glUniform1i(glowTurn, turn);
+            // A new frame is a seventh of the light: a scene's change takes about a quarter of a second to reach it.
+            glEnable(GL_BLEND);
+            const float share = glowFresh ? 1.0f : 0.15f;
+            glBlendColor(0, 0, 0, share);
+            glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glDisable(GL_BLEND);
+            glBindTexture(GL_TEXTURE_2D, glowColour);
+            glGenerateMipmap(GL_TEXTURE_2D);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glowFresh = false;
+        }
+        glViewport(0, 0, sw, sh);
+        glUseProgram(glowUp);
+        glBindTexture(GL_TEXTURE_2D, glowColour);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
 
     ANativeWindow *window = nullptr;
@@ -2199,7 +2319,7 @@ JNI(void, surface)(JNIEnv *env, jobject, jobject surface) {
 }
 
 JNI(void, viewport)(JNIEnv *, jobject, jint left, jint top, jint right, jint bottom, jboolean smooth, jfloat shape,
-                      jboolean cover, jint effect, jboolean unlit, jboolean twoScreens) {
+                      jboolean cover, jint effect, jboolean unlit, jboolean twoScreens, jfloat zoom, jfloat dx, jfloat dy, jboolean glow) {
     auto host = game();
     if (!host) return;
     host->call([=, &host] {
@@ -2214,6 +2334,10 @@ JNI(void, viewport)(JNIEnv *, jobject, jint left, jint top, jint right, jint bot
         p.effect = effect;
         p.unlit = unlit;
         p.twoScreens = twoScreens;
+        p.zoom = zoom > 0 ? zoom : 1.0f;
+        p.dx = dx;
+        p.dy = dy;
+        p.glow = glow;
         host->present(false);
     });
 }

@@ -425,11 +425,12 @@ object Session {
         applyArea()
     }
 
-    /** The Wii U: shows the GamePad's screen in place of the TV's, or back, and remembers it for this game. */
+    /** The Wii U: shows the GamePad's screen in place of the TV's, or back; the DS and 3DS: swaps their two screens. Kept for this game. */
     fun swapScreens() {
         val game = App.playing ?: return
-        if (game.system != GameSystem.WiiU || stage != Stage.Playing) return
-        GameSettings.change(game) { copy(padScreen = !padScreen) }
+        if (stage != Stage.Playing) return
+        if (game.system == GameSystem.WiiU) GameSettings.change(game) { copy(padScreen = !padScreen) }
+        else if (game.system.twoScreens) GameSettings.change(game) { copy(swapScreens = !swapScreens) }
     }
 
     /** Lining up the Wii's pointer: which of the two places is shown, or null. */
@@ -503,6 +504,7 @@ object Session {
         countTime()
         App.playing = null
         DiscSwitch.forget()
+        PictureAdjust.finish(save = false)
         Pads.release()
         KestrelApp.scope.launch {
             lock.withLock {
@@ -703,9 +705,13 @@ object Session {
         val own = GameSettings[game]
         val touch = if (touching) own.touchPicture(game.system) else TouchPicture.Fit
         val unlit = game.system in setOf(GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance)
-        // Upright one 3DS screen is above the other; sideways the touch screen is beside the top one.
-        if (game.system == GameSystem.N3ds) Native.option("citra_layout_option", if (area.width() > area.height()) "large_screen" else "default")
+        // The DS's and 3DS's two screens as the player chose; by itself, upright one 3DS screen is above the other and
+        // sideways the touch screen is beside the top one.
+        DualScreens.options(game.system, own.screens, own.swapScreens, area.width() > area.height()).forEach { (key, value) -> Native.option(key, value) }
+        val sideways = KestrelApp.context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val placed = PictureAdjust.placement(game, sideways)
+        PictureAdjust.space(area.width(), area.height())
         Native.viewport(area.left, area.top, area.right, area.bottom, own.smooth(), if (touch == TouchPicture.Stretch) -1f else own.shape.ratio,
-            touch == TouchPicture.Fill, own.effect(game.system).ordinal, unlit, game.system.twoScreens)
+            touch == TouchPicture.Fill, own.effect(game.system).ordinal, unlit, game.system.twoScreens, placed.zoom, placed.x, placed.y, AmbientGlow.on(game.system))
     }
 }

@@ -167,6 +167,7 @@ object Prefs {
     var manualsOnMobile by flag("manuals.mobile", false)
 
     var smoothPicture by flag("picture.smooth", false)
+    var ambientGlow by flag("picture.ambientGlow", true)
     var handheldEffect by choice("screenEffect.handheld", ScreenEffect.None)
     var televisionEffect by choice("screenEffect.tv", ScreenEffect.None)
     var touchPicture by choice("touchPicture.default", TouchPicture.Fit)
