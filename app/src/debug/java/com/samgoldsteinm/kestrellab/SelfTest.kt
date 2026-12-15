@@ -513,6 +513,9 @@ object SelfTest {
         drive()
         App.open(Page.Icons); shot("07-icons"); App.back()
         App.open(Page.SystemFiles); shot("09-system-files"); App.back()
+        App.open(Page.Welcome); shot("09-welcome"); App.back()
+        App.open(Page.AddingGames); shot("09-adding-games"); App.back()
+        archives()
         App.quickMenu = true; shot("08-quick-menu"); App.quickMenu = false
 
         // What an emulator says along the way, kept in the log. The PlayStation 2 last: it is the newest, and a crash there
@@ -754,6 +757,38 @@ object SelfTest {
     }
 
     /** Games from Google Drive, with a stand-in for the service: passes that run out, a busy answer, pages, pieces, and a connection that breaks off. */
+    /**
+     * A 7z made here, holding the test NES program under a name of its own: Add files' list shows it with its console, and
+     * putting it in place adds it from Games › Unpacked. Taken away again after.
+     */
+    private suspend fun archives() {
+        val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("a 7z's game: the NES test program is there", false)
+        val folder = File(KestrelApp.context.cacheDir, "selftest-archive").apply { deleteRecursively(); mkdirs() }
+        val archive = File(folder, "Self Test Archive.7z")
+        withContext(Dispatchers.IO) {
+            val bytes = Library.read(nes)
+            org.apache.commons.compress.archivers.sevenz.SevenZOutputFile(archive).use { out ->
+                out.putArchiveEntry(org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry().apply { name = "Self Test Archive/selftest-7z.nes"; size = bytes.size.toLong() })
+                out.write(bytes)
+                out.closeArchiveEntry()
+            }
+        }
+        com.samgoldsteinm.kestrellab.library.AddFiles.pending = listOf(Uri.fromFile(archive))
+        App.open(Page.AddFiles); delay(4000); shot("09-add-files-7z"); App.back()
+        delay(1000)
+        val review = com.samgoldsteinm.kestrellab.library.AddFiles.scan(listOf(Uri.fromFile(archive)), null)
+        val found = review.games.filter { it.game?.system == GameSystem.Nes }
+        check("a 7z's game is listed with its console", found.size == 1, review.games.map { it.name } + review.left)
+        val said = com.samgoldsteinm.kestrellab.library.AddFiles.commit(review, found.associateWith { it.game!!.system }, emptyMap())
+        val added = Library.games.firstOrNull { it.fileName == "selftest-7z.nes" }
+        check("it is added from Games, Unpacked", added != null && "/Games/Unpacked/" in added.uri, said)
+        added?.let { game ->
+            Library.remove(game.id)
+            withContext(Dispatchers.IO) { File(Uri.parse(game.uri).path!!).parentFile?.parentFile?.deleteRecursively() }
+        }
+        folder.deleteRecursively()
+    }
+
     private suspend fun drive() {
         val rom = KestrelApp.context.assets.open("selftest/selftest.gb").use { it.readBytes() }
         val big = ByteArray((33 shl 20) + 77) { (it * 31 + (it shr 13)).toByte() }.also { rom.copyInto(it) }
