@@ -1,3 +1,4 @@
+- Fixed: GameCube online matches start every device from the same clock, so games that use the time stay in step.
 - Old iPhone games drawn with OpenGL ES 2.0, such as Flappy Bird, that stay black: touchHLE's log (in Help, Share the app's log) now says how their first frames are drawn, read back and shown, to find where the picture is lost.
 - Help, Share the app's log now also holds the end of touchHLE's log, for an old iPhone game that stays black.
 - GameCube online: while the host waits in a room, the game runs at full speed; the room's exact (slower) settings start with the match.
