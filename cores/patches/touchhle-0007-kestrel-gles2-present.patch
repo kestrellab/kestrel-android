@@ -12,7 +12,7 @@ index 1bd2663..c580189 100644
      pub(super) sublayers: Vec<id>,
      /// The superlayer. This is a weak reference.
 diff --git a/src/frameworks/core_animation/composition.rs b/src/frameworks/core_animation/composition.rs
-index 9d28963..ce787c2 100644
+index 9d28963..ecbce46 100644
 --- a/src/frameworks/core_animation/composition.rs
 +++ b/src/frameworks/core_animation/composition.rs
 @@ -27,10 +27,76 @@ use crate::gles::GLES; // constants only
@@ -63,10 +63,10 @@ index 9d28963..ce787c2 100644
 +        layer,
 +        class,
 +        view,
-+        host.bounds.size.width,
-+        host.bounds.size.height,
-+        host.position.x,
-+        host.position.y,
++        { host.bounds.size.width },
++        { host.bounds.size.height },
++        { host.position.x },
++        { host.position.y },
 +        host.z_position,
 +        host.hidden,
 +        host.opaque,
@@ -149,8 +149,8 @@ index 9d28963..ce787c2 100644
 +                    lit,
 +                    opacity,
 +                    host_obj.opaque,
-+                    host_obj.bounds.size.width,
-+                    host_obj.bounds.size.height,
++                    { host_obj.bounds.size.width },
++                    { host_obj.bounds.size.height },
 +                );
 +            }
 +        }
