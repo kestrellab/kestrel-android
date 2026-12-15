@@ -325,7 +325,7 @@ private fun Loading(game: Game) {
 /** Light on the card's edge, brightest at the top left. */
 private val cardRim = Brush.linearGradient(0f to Color.White.copy(alpha = 0.50f), 0.4f to Color.White.copy(alpha = 0.14f), 1f to Color.White.copy(alpha = 0.24f))
 
-private enum class Panel { Actions, Saves, Settings, Buttons, Achievements }
+private enum class Panel { Actions, Saves, Settings, Buttons, Achievements, Cheats }
 
 /** What the pause menu asks before it does it. */
 private enum class Question { Restart, Exit }
@@ -428,6 +428,7 @@ private fun PauseCard(game: Game) {
                     }
                     ActionRow {
                         Action(Icons.Rounded.PhotoCamera, "Screenshot", Modifier.weight(1f)) { Session.screenshot() }
+                        if (cheatsOffered(game.system)) Action(CheatsIcon, "Cheats", Modifier.weight(1f)) { panel = Panel.Cheats }
                         if (game.system == GameSystem.Lynx) {
                             val turn = GameSettings[game].lynxRotation
                             Action(Icons.Rounded.ScreenRotation, "Rotate", Modifier.weight(1f), value = turn.short, lit = turn != LynxRotation.Automatic) {
@@ -462,6 +463,10 @@ private fun PauseCard(game: Game) {
                 Panel.Saves -> SavesPanel(saves) { panel = Panel.Actions }
                 Panel.Settings -> SettingsPanel(game) { panel = Panel.Actions }
                 Panel.Buttons -> ButtonsPanel(game) { panel = Panel.Actions }
+                Panel.Cheats -> {
+                    PanelHeading("Cheats") { panel = Panel.Actions }
+                    CheatsContent(game, inGame = true)
+                }
                 Panel.Achievements -> {
                     PanelHeading(com.samgoldsteinm.kestrellab.emulation.Achievements.game ?: "Achievements") { panel = Panel.Actions }
                     AchievementsList()

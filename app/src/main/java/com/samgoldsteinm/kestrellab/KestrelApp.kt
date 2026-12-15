@@ -89,6 +89,8 @@ sealed interface Page {
     data class Covers(val id: String) : Page
     /** One game's manual: which it is, and where to get one. */
     data class Manual(val id: String) : Page
+    /** A game's cheats. */
+    data class Cheats(val id: String) : Page
     data object Manuals : Page
     data object MenuMusic : Page
     data object SaveBackup : Page

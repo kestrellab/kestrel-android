@@ -166,6 +166,7 @@ fun GamePage(id: String) {
                 Fact(Icons.Outlined.Storage, Formatter.formatShortFileSize(context, game.size))
                 if (game.addedAt > 0) Fact(Icons.Outlined.CalendarToday, "Added " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(game.addedAt))
             }
+            FreezeHint(game)
             val left = saves.firstOrNull { it.automatic }
             Row(Modifier.fillMaxWidth().focusRequester(start).tap(18.dp, lift = 1.02f) { Session.play(game) }.raised(18.dp, 16.dp).height(if (short) 48.dp else 56.dp),
                 Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
@@ -191,6 +192,8 @@ fun GamePage(id: String) {
                         if (looking) "Looking for it…" else if (manual == null) "Find it online or choose a file" else "") { App.open(Page.Manual(game.id)) }
                 }
                 GlassTile(Icons.Outlined.Tune, "Game settings", Modifier.fillMaxWidth(), "Picture, sound, language and buttons, for this game") { App.open(Page.GameSettings(game.id)) }
+                if (cheatsOffered(game.system)) GlassTile(CheatsIcon, "Cheats", Modifier.fillMaxWidth(),
+                    remember(game.id, com.samgoldsteinm.kestrellab.emulation.Cheats.changed) { cheatsSummary(game.id) }) { App.open(Page.Cheats(game.id)) }
                 if (ConsoleSaves.suits(game.system)) ConsoleSavesTiles(game)
                 if (game.system in OnlinePlay.systems) GlassTile(Icons.Outlined.Groups, "Play online", Modifier.fillMaxWidth(), "With friends, by room code") { App.open(Page.Online(game.id)) }
                 if (Share.on && !game.inParts) (game.id in Share.sending).let { sent ->

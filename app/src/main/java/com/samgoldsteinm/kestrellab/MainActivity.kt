@@ -238,6 +238,7 @@ private fun Root() {
                         Page.Help -> HelpScreen()
                         is Page.Covers -> CoversScreen(page.id)
                         is Page.Manual -> ManualScreen(page.id)
+                        is Page.Cheats -> com.samgoldsteinm.kestrellab.ui.CheatsScreen(page.id)
                         Page.Manuals -> ManualsScreen()
                         Page.MenuMusic -> MenuMusicScreen()
                         Page.SaveBackup -> SaveBackupScreen()
