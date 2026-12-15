@@ -211,7 +211,7 @@ by its own session):
 | Core | Affects emulation | iPhone | Windows | Android |
 |---|---|---|---|---|
 | dolphin | determinism (iPhone's and Android's 0010) | yes | yes (dolphin-0011, which reads the live process environment) | yes |
-| dolphin | 0003 interpreter fast paths, 0005 threaded cached interpreter | yes | yes | **no** |
+| dolphin | 0003 interpreter fast paths, 0005 threaded cached interpreter | yes | yes | yes (from 96935c9) |
 | dolphin | 0006 motion and disc changes | yes | yes | yes |
 | mame | alg-laserdisc, for American Laser Games machines only; nvram-flush counted too, to be safe | yes | yes | no core yet |
 | gearcoleco, freeintv, a5200 | keypad for both players (Android's gearcoleco-0002, freeintv-0001, a5200-0001: joypad ids 16 to 27 on ports 0 and 1) | gearcoleco yes; the others with their programs | yes | yes |
