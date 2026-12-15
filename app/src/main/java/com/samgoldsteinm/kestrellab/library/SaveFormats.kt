@@ -243,9 +243,8 @@ object SaveFormats {
      * left out and said to be.
      */
     fun n64Merge(base: ByteArray?, parts: List<Pair<N64Part, ByteArray>>): N64Result {
-        var save = base?.takeIf { it.size == N64_SIZE }?.copyOf()
-        val whole = save != null
-        if (save == null) save = ByteArray(0)
+        val whole = base?.size == N64_SIZE
+        var save: ByteArray = if (whole) base!!.copyOf() else ByteArray(0)
         val left = mutableListOf<N64Part>()
         for ((part, data) in parts) {
             if (!whole && (part == N64Part.Sram || part == N64Part.Flash)) { left += part; continue }
