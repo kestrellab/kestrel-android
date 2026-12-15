@@ -178,14 +178,13 @@ data class GameChoices(
     val hdTextures: Boolean = false,
     /** Wii U: the GamePad's screen shown in place of the TV's. */
     val padScreen: Boolean = false,
+    /** The screen effect stays on when the game slows down, without asking again (the slowdown notice's Keep). */
+    val keepEffect: Boolean = false,
     /** Lynx: the picture's turn. */
     val lynxRotation: LynxRotation = LynxRotation.Automatic,
     /** PS Vita: the screen or the rear pad. */
     val vitaTouch: VitaTouch = VitaTouch.Front,
-    /** The screen effect stays on when the game slows down, without asking again (the slowdown notice's Keep). */
-    val keepEffect: Boolean = false,
 ) {
-    /** The Wii U emulator's option for the screen shown; it reads it again whenever it changes. */
     /** The Wii U's screen, the Lynx's turn and the Vita's touch: options the emulators read again whenever they change. */
     fun view(system: GameSystem): Map<String, String> = when (system) {
         WiiU -> mapOf("cemu_view" to if (padScreen) "GamePad screen" else "TV screen")
