@@ -149,6 +149,8 @@ object Prefs {
     private fun number(key: String, default: Float) =
         Setting({ store.getFloat(key, default) }, { store.edit { putFloat(key, it) } })
 
+    private fun whole(key: String, default: Int) = Setting({ store.getInt(key, default) }, { store.edit { putInt(key, it) } })
+
     private inline fun <reified E : Enum<E>> choice(key: String, default: E) = Setting(
         { store.getString(key, null).let { saved -> enumValues<E>().firstOrNull { it.name == saved } } ?: default },
         { value -> store.edit { putString(key, value.name) } })
@@ -214,6 +216,8 @@ object Prefs {
     var playerName by text("online.name")
     var resumeGames by flag("play.resume", true)
     var rewind by flag("play.rewind", true)
+    /** Seconds of play between the saves made for the rewind timeline (SaveStates.INTERVALS); 0 is off. As on the iPhone. */
+    var autoSave by whole("rewindInterval", 30)
     /** Quality, Balanced or Performance for every game whose console has a choice of resolution; a game can have its own. */
     var performance by choice("performanceProfile", com.samgoldsteinm.kestrellab.emulation.PerformanceProfile.Balanced)
     var volume by number("sound.volume", 1f)

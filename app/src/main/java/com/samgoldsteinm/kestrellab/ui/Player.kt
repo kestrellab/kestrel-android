@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -245,9 +246,10 @@ fun Player(game: Game) {
         // A game that stops making pictures: the watchdog's question, over everything but the menus.
         GameWatch(game)
         AnimatedVisibility(Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) { RewindView(game) }
+        AnimatedVisibility(Session.timeline && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) { RewindTimeline(game) }
         if (Session.liningUp != null && Session.stage == Session.Stage.Playing && !Session.paused) LiningUp()
         if (Session.paused && Session.stage == Session.Stage.Playing && com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing != null) PictureAdjustOverlay()
-        AnimatedVisibility(Session.paused && !Session.rewinding && Session.stage == Session.Stage.Playing &&
+        AnimatedVisibility(Session.paused && !Session.rewinding && !Session.timeline && Session.stage == Session.Stage.Playing &&
             com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing == null, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { Session.resume() }, Alignment.Center) {
                 PauseCard(game)
@@ -456,6 +458,7 @@ private fun PauseCard(game: Game) {
                         colour = Wafer.copy(alpha = 0.6f))
                     ActionRow {
                         if (Session.canRewind) Action(Icons.Rounded.FastRewind, "Rewind", Modifier.weight(1f)) { Session.openRewind() }
+                        if (Session.canOpenTimeline) Action(Icons.Rounded.Timeline, "Timeline", Modifier.weight(1f)) { Session.openTimeline() }
                         if (room) Action(Icons.Rounded.Close, "Leave the room", Modifier.weight(1f)) { Session.endOnline() }
                         if (Manuals.of(game) != null) Action(Icons.AutoMirrored.Rounded.MenuBook, "Manual", Modifier.weight(1f)) { App.reading = game }
                         // A stray press on a controller can't end the game: it asks first. A tap is meant.

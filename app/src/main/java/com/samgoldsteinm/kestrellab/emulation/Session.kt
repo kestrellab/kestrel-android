@@ -144,6 +144,11 @@ object Session {
     /** The moments to go back to are on screen. */
     var rewinding by mutableStateOf(false)
         private set
+    /** The rewind timeline (ui/RewindTimeline.kt) is open over the paused game. */
+    var timeline by mutableStateOf(false)
+        private set
+    /** Seconds played since the last save for the timeline; it carries over pauses, as on the iPhone. */
+    private var autoSeconds = 0
     /** Goes up when a state is written or removed, so lists of them look again. */
     var savesChanged by mutableStateOf(0)
         private set
@@ -385,6 +390,15 @@ object Session {
                     unsaved = 0
                     keepPlace(game)
                 }
+                // A save for the rewind timeline every so often, on the consoles whose states are small. Not in a room.
+                val interval = Prefs.autoSave
+                if (interval > 0 && online == null && !guest && autoSaves(game.system) && ++autoSeconds >= interval) {
+                    autoSeconds = 0
+                    KestrelApp.scope.launch {
+                        lock.withLock { if (App.playing?.id == game.id && !paused) withContext(Dispatchers.IO) { SaveStates.writeSeries(game.id) } }
+                        savesChanged++
+                    }
+                }
                 val now = Native.frames()
                 val at = System.nanoTime()
                 rate = (now - frames) * 1e9f / (at - time)
@@ -494,6 +508,7 @@ object Session {
         paused = false
         App.playing?.let { Motion.start(it.system) }
         rewinding = false
+        timeline = false
         if (online != null) return
         since = System.currentTimeMillis()
         go()
@@ -506,6 +521,8 @@ object Session {
         val keep = running && !guest
         away = false
         rewinding = false
+        timeline = false
+        autoSeconds = 0
         online?.left?.invoke()
         online = null
         if (running) halt()
@@ -644,6 +661,49 @@ object Session {
 
     /** Back to the pause menu. */
     fun closeRewind() { rewinding = false }
+
+    /** Consoles that get the saves made every so often: those whose states are small, as for rewind. */
+    fun autoSaves(system: GameSystem) = system.states && !system.bigStates
+
+    /** The timeline of this game's saves, made by hand and every so often. Not in a room. */
+    val canOpenTimeline: Boolean get() = online == null && stage == Stage.Playing && App.playing?.system?.states == true
+
+    fun openTimeline() {
+        if (!canOpenTimeline) return
+        pause()
+        rewinding = false
+        timeline = true
+    }
+
+    /** Back to the pause menu. */
+    fun closeTimeline() { timeline = false }
+
+    /**
+     * Plays on from a save on the timeline. To test it, where the game is now is saved first (in the timeline), so the
+     * player can come back to it.
+     */
+    fun playFrom(state: SaveState, test: Boolean) {
+        val game = App.playing ?: return
+        if (online != null) return
+        KestrelApp.scope.launch {
+            val note = lock.withLock {
+                withContext(Dispatchers.IO) {
+                    if (test && !(if (autoSaves(game.system)) SaveStates.writeSeries(game.id) else SaveStates.write(game.id, automatic = false)))
+                        "Your place couldn't be saved, so that moment wasn't opened."
+                    else open(state)
+                }
+            }
+            savesChanged++
+            DiscSwitch.look()
+            if (note != null) {
+                App.notice = note
+                return@launch
+            }
+            resume()
+            App.notice = if (test) "Testing this moment. Your place is saved in the timeline."
+                else "Back to " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(state.time))
+        }
+    }
 
     suspend fun moments(): Moments = withContext(Dispatchers.IO) {
         val all = Native.moments() ?: intArrayOf(3, 0)

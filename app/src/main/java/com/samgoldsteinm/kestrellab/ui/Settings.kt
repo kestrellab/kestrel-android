@@ -188,6 +188,10 @@ fun SettingsScreen() {
                 Card("Playing") {
                     SwitchRow("Continue where you left off", "Play returns to the moment you stopped. “Start again” is on the game's page.", Prefs.resumeGames) { Prefs.resumeGames = it }
                     SwitchRow("Rewind", "Keeps the last 30 seconds to 3 minutes of a game to go back to. Open it from the menu, or with both triggers on consoles that don't use them.", Prefs.rewind) { Prefs.rewind = it }
+                    PickRow("Auto save", com.samgoldsteinm.kestrellab.emulation.SaveStates.INTERVALS.map {
+                            Option(it, if (it == 0) "Off" else "Every " + com.samgoldsteinm.kestrellab.emulation.SaveStates.intervalLabel(it)) },
+                        Prefs.autoSave, "A save every so often while you play, the last ${com.samgoldsteinm.kestrellab.emulation.SaveStates.SERIES_KEPT} kept for the " +
+                            "rewind timeline in the pause menu. Not for the consoles whose saves are large, such as N64, PSP and GameCube.") { Prefs.autoSave = it }
                     PickRow("Game language", languageOptions(), Prefs.language, "For consoles that had a language setting: DS, Neo Geo Pocket, WonderSwan") { Prefs.language = it }
                 }
                 Card("Response", "Run-ahead plays a frame or two ahead out of sight to hide a game's own lag. It takes more power, works on the lighter consoles, " +

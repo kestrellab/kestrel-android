@@ -394,7 +394,8 @@ private fun shareState(context: android.content.Context, game: Game, save: SaveS
 @Composable
 fun rememberSaves(game: Game): List<SaveState> {
     val saves by produceState(emptyList<SaveState>(), game.id, Session.savesChanged) {
-        value = withContext(Dispatchers.IO) { SaveStates.list(game.id) }
+        // The saves made every so often are on the rewind timeline, not here.
+        value = withContext(Dispatchers.IO) { SaveStates.list(game.id).filter { !it.series } }
     }
     return saves
 }

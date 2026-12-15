@@ -13,13 +13,15 @@ import java.io.InputStream
 class SaveState(val file: File) {
     val automatic = file.name.startsWith("auto")
     val number = file.name.substringAfter('-').substringBefore('.').toIntOrNull() ?: 0
+    /** One of the saves made every so often while playing (auto-1, auto-2…), for the rewind timeline; auto-0 is where the game was left. */
+    val series = automatic && number > 0
     val time = file.lastModified()
     val picture = File(file.path.removeSuffix(".state") + ".png")
     val core: String? get() = File(file.path.removeSuffix(".state") + ".core").takeIf { it.exists() }?.readText()
     /** Brought in from a file (SaveStates.import): an empty marker beside it says so. */
     val imported = File(file.path.removeSuffix(".state") + ".imported").exists()
     /** Its name in the lists. */
-    val label: String get() = if (automatic) "Where you left off" else if (imported) "Imported ${number + 1}" else "Save ${number + 1}"
+    val label: String get() = if (series) "Auto save" else if (automatic) "Where you left off" else if (imported) "Imported ${number + 1}" else "Save ${number + 1}"
 
     fun delete() {
         listOf(".state", ".png", ".core", ".imported").forEach { File(file.path.removeSuffix(".state") + it).delete() }
@@ -43,9 +45,36 @@ object SaveStates {
 
     /** Writes the running game's state. Call away from the main thread. */
     fun write(game: String, automatic: Boolean): Boolean {
-        val name = if (automatic) "auto-0" else "manual-${next(game)}"
-        val folder = folder(game)
         if (automatic) automatic(game)?.let { keepIfForeign(game, it) }
+        return write(game, if (automatic) "auto-0" else "manual-${next(game)}")
+    }
+
+    /** How many of the saves made every so often are kept for each game, as on the iPhone; the oldest go first. */
+    const val SERIES_KEPT = 40
+
+    /** The auto-save interval's choices, in seconds; 0 is off. */
+    val INTERVALS = listOf(0, 10, 30, 60, 120)
+
+    fun intervalLabel(seconds: Int) = when {
+        seconds <= 0 -> "Off"
+        seconds < 60 -> "$seconds s"
+        else -> "${seconds / 60} min"
+    }
+
+    /** The next of the saves made every so often, then the oldest past the limit removed. Call away from the main thread. */
+    fun writeSeries(game: String): Boolean {
+        val numbers = list(game).filter { it.series }.map { it.number }
+        if (!write(game, "auto-${(numbers.maxOrNull() ?: 0) + 1}")) return false
+        val dropped = beyond(numbers, SERIES_KEPT - 1).toSet()
+        list(game).filter { it.series && it.number in dropped }.forEach { it.delete() }
+        return true
+    }
+
+    /** Of the saves numbered so, those past the newest `kept` (the highest numbers are the newest). */
+    fun beyond(numbers: List<Int>, kept: Int): List<Int> = numbers.sortedDescending().drop(kept.coerceAtLeast(0))
+
+    private fun write(game: String, name: String): Boolean {
+        val folder = folder(game)
         if (!Native.save(File(folder, "$name.state").path)) return false
         File(folder, "$name.core").writeText(Native.coreName())
         runCatching {
