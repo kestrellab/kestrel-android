@@ -6,6 +6,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -90,6 +91,47 @@ object Pads {
         return result
     }
 
+    /** A controller or phone in a seat: its device number, its player (1 to 4), its name and, where Android says, its charge. */
+    class Seat(val id: Int, val player: Int, val name: String, val charge: Float?, val charging: Boolean)
+
+    /** Goes up when a seat is taken, left or changed, so the pause menu looks again. */
+    var seatsChanged by mutableIntStateOf(0)
+        private set
+
+    /** The controllers and phones in seats, Player 1 first. */
+    fun seats(): List<Seat> {
+        seatsChanged
+        return held.entries.sortedBy { it.value.port }.mapNotNull { (id, pad) ->
+            if (id in phones) return@mapNotNull Seat(id, pad.port + 1, "Phone", null, false)
+            val device = InputDevice.getDevice(id)?.takeIf(::isController) ?: return@mapNotNull null
+            var charge: Float? = null
+            var charging = false
+            if (android.os.Build.VERSION.SDK_INT >= 31) runCatching {
+                val battery = device.batteryState
+                if (battery.isPresent && !battery.capacity.isNaN()) charge = battery.capacity
+                charging = battery.status == android.hardware.BatteryState.STATUS_CHARGING
+            }
+            Seat(id, pad.port + 1, device.name.ifBlank { "Controller" }, charge, charging)
+        }
+    }
+
+    /** Hands Player 1 to the next controller in a seat (the pause menu's Pass Player 1). The new Player 1's name, or null. */
+    fun passPlayerOne(): String? = reseat(Seats.pass(seats().map { it.id }))
+
+    /** Makes one controller Player 1: it swaps seats with the one who was. */
+    fun makePlayerOne(id: Int): String? = reseat(Seats.makeFirst(seats().map { it.id }, id))
+
+    private fun reseat(order: List<Int>): String? {
+        if (order.size < 2) return null
+        val ports = order.mapNotNull { held[it]?.port }.sorted()
+        if (ports.size != order.size) return null
+        // Nothing stays pressed on the way: every seat lets go first.
+        order.zip(ports).forEach { (id, port) -> held[id]?.let { it.keys = 0; it.sticks = 0; it.axes.fill(0); it.left = 0; it.right = 0; it.port = port } }
+        for (port in ports) Native.input(port, 0, 0, 0, 0, 0)
+        seatsChanged++
+        return seats().firstOrNull()?.name
+    }
+
     /** The controller a player holds, if any. */
     fun device(player: Int): InputDevice? = held.entries.firstOrNull { it.value.port == player }?.let { InputDevice.getDevice(it.key) }?.takeIf(::isController)
 
@@ -104,6 +146,7 @@ object Pads {
         phones -= id
         look()
         val pad = held.remove(id) ?: return
+        seatsChanged++
         Native.input(pad.port, 0, 0, 0, 0, 0)
         Session.pause()
     }
@@ -167,7 +210,7 @@ object Pads {
             override fun onInputDeviceRemoved(id: Int) {
                 look()
                 // A controller that ran out or was switched off mid-game: the game waits for the player.
-                if (held.remove(id) != null) Session.pause()
+                if (held.remove(id) != null) { seatsChanged++; Session.pause() }
             }
         }, null)
         look()
@@ -183,6 +226,7 @@ object Pads {
 
     /** The first controller used is player 1, the next player 2, whatever order they were switched on in. */
     private fun holder(device: Int) = held.getOrPut(device) {
+        seatsChanged++
         Held((0..3).firstOrNull { port -> held.values.none { it.port == port } } ?: 3)
     }
 

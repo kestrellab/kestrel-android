@@ -249,6 +249,7 @@ fun SettingsScreen() {
                 PickRow("Colour", PadTint.entries.map { Option(it, it.label) }, Prefs.padTint, "The glass of every touch button") { Prefs.padTint = it }
                 SwitchRow("Vibration", "A small tap for each button.", Prefs.vibration) { Prefs.vibration = it }
                 }
+                ShortcutsCard()
             }
             SettingsPart.Data -> {
                 Card("Saves") {

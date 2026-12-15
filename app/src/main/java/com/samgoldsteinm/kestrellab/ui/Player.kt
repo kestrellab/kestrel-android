@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Menu
@@ -177,11 +178,20 @@ fun Player(game: Game) {
             }
         }, Modifier.fillMaxSize())
 
+        // The shortcuts strip (ui/Shortcuts.kt): upright under the picture, where the glass buttons make room for it or a
+        // housing has room under its screen; sideways with the glass buttons, beside the menu button at the top.
+        val strip = touch && tv == null && Prefs.shortcutsShown
+        val stripRoom = with(density) { 52.dp.toPx() }
+        val skinBand = skin?.takeIf { strip && upright && !it.layout.wide }?.let { placed ->
+            val deckTop = placed.y(placed.layout.deck.top)
+            (deckTop - picture.bottom).takeIf { it >= with(density) { 30.dp.toPx() } }?.let { picture.bottom.toFloat() to it }
+        }
         if (Session.stage == Session.Stage.Playing) {
             val bottom = size.height - with(density) { 12.dp.roundToPx() }
             if (touch) {
-                val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize, tv, skin) {
-                    skin?.touchLayout() ?: touchLayout(game.system, size, left.toFloat(), right.toFloat(), if (upright && tv == null) picture.bottom.toFloat() else 0f, bottom.toFloat(),
+                val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize, tv, skin, strip) {
+                    skin?.touchLayout() ?: touchLayout(game.system, size, left.toFloat(), right.toFloat(),
+                        if (upright && tv == null) picture.bottom.toFloat() + if (strip) stripRoom else 0f else 0f, bottom.toFloat(),
                         density.density, Prefs.padSize, Session.wii)
                 }
                 TouchPad(layout, if (skin != null) skinArt else null)
@@ -206,8 +216,22 @@ fun Player(game: Game) {
                 // The menu, out of the thumbs' way: in the top corner sideways, under the picture upright.
                 val at = if (upright) with(density) { Modifier.align(Alignment.TopCenter).offset(y = picture.bottom.toDp() + 8.dp) }
                 else with(density) { Modifier.offset(x = left.toDp() + 14.dp, y = 12.dp) }
-                Box(at.fading { alpha = Prefs.padOpacity }.size(40.dp).tap(20.dp, reachable = false) { Session.pause() }.glass(20.dp, 0.3f),
-                    Alignment.Center) { Icon(Icons.Rounded.Menu, "Menu", Modifier.size(20.dp), Color.White) }
+                val menuButton = @Composable { modifier: Modifier ->
+                    Box(modifier.fading { alpha = Prefs.padOpacity }.size(40.dp).tap(20.dp, reachable = false) { Session.pause() }.glass(20.dp, 0.3f),
+                        Alignment.Center) { Icon(Icons.Rounded.Menu, "Menu", Modifier.size(20.dp), Color.White) }
+                }
+                if (strip && !Session.paused) {
+                    if (upright) ShortcutStrip(game, 40.dp, at) { menuButton(Modifier) }
+                    else {
+                        menuButton(at)
+                        ShortcutStrip(game, 40.dp, with(density) { Modifier.offset(x = left.toDp() + 66.dp, y = 12.dp) })
+                    }
+                } else menuButton(at)
+            }
+            // Under a housing's screen, where there is room for it.
+            if (skinBand != null && !Session.paused) with(density) {
+                val button = (skinBand.second.toDp() - 6.dp).coerceAtMost(36.dp)
+                ShortcutStrip(game, button, Modifier.align(Alignment.TopCenter).offset(y = skinBand.first.toDp() + (skinBand.second.toDp() - button) / 2))
             }
         }
         if (game.system.computer && Session.stage == Session.Stage.Playing && !Session.paused) {
@@ -233,7 +257,8 @@ fun Player(game: Game) {
         if (Session.stage == Session.Stage.Playing && !Session.paused) {
             // Beside the menu button where there is one, faint enough to forget.
             val at = with(density) {
-                if (upright) Modifier.offset(x = left.toDp() + 14.dp, y = top.toDp() + 8.dp) else Modifier.offset(x = left.toDp() + if (touch) 66.dp else 16.dp, y = 14.dp)
+                if (upright) Modifier.offset(x = left.toDp() + 14.dp, y = top.toDp() + 8.dp)
+                else Modifier.offset(x = left.toDp() + if (strip && skin == null) 78.dp + shortcutStripWidth(40.dp) else if (touch) 66.dp else 16.dp, y = 14.dp)
             }
             Readout(at)
         }
@@ -403,6 +428,7 @@ private fun PauseCard(game: Game) {
                 KestrelSlider(Prefs.volume) { Session.changeVolume(it) }
             }
             LevelRow(Icons.Rounded.BrightnessMedium, "Brightness", SystemControls.shownBrightness()) { SystemControls.brightness = it.coerceAtLeast(0.02f) }
+            if (Session.online == null) SeatsBadge()
         }
 
         @Composable
@@ -432,6 +458,10 @@ private fun PauseCard(game: Game) {
                     }
                     ActionRow {
                         Action(Icons.Rounded.PhotoCamera, "Screenshot", Modifier.weight(1f)) { Session.screenshot() }
+                        // Local players only: in a room each device is its own player.
+                        if (!room && Pads.seats().size > 1) Action(Icons.Rounded.SwapHoriz, "Pass Player 1", Modifier.weight(1f)) {
+                            Pads.passPlayerOne()?.let { App.notice = "Player 1: $it" }
+                        }
                         if (cheatsOffered(game.system)) Action(CheatsIcon, "Cheats", Modifier.weight(1f)) { panel = Panel.Cheats }
                         if (game.system == GameSystem.Lynx) {
                             val turn = GameSettings[game].lynxRotation

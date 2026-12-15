@@ -213,6 +213,9 @@ object Prefs {
         consoleLooks.intValue++
     }
     var vibration by flag("touch.vibration", true)
+    /** The shortcuts strip under the picture while the touch buttons show, and its four shortcuts (emulation/Shortcuts.kt). */
+    var shortcutsShown by flag("quickActions.shown", true)
+    var shortcutSlots by text("quickActions.slots")
     var playerName by text("online.name")
     var resumeGames by flag("play.resume", true)
     var rewind by flag("play.rewind", true)
