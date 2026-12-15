@@ -401,6 +401,9 @@ object SelfTest {
             check("GameCube starts for the match ($label)", problem == null, problem)
             if (problem != null) return null
             val found = withContext(Dispatchers.Default) { Native.recorded(pads, players) }.orEmpty()
+            // And the state at the end, to tell a difference made once at the start from one that grows.
+            val end = withContext(Dispatchers.Default) { Native.state() }
+            KestrelApp.context.getExternalFilesDir("netdump")?.let { dump -> end?.let { File(dump, "gamecube-$label-end.state").writeBytes(it) } }
             withContext(Dispatchers.IO) { Native.stop() }
             Native.env("KESTREL_NETPLAY_RTC", null)
             Native.env("KESTREL_NETPLAY_GCI_A", null)
