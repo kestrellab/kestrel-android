@@ -232,8 +232,10 @@ fun Player(game: Game) {
         }
         if (Session.online != null && Session.stage == Session.Stage.Playing && !Session.paused)
             RoomBadge(Modifier.align(Alignment.TopCenter).offset(y = with(density) { top.toDp() } + 10.dp))
+        // Achievement challenges under way, and the offer to drop a screen effect the game can't keep up with.
+        if (Session.stage == Session.Stage.Playing && !Session.paused) InGameNotes(game, Modifier.align(Alignment.TopCenter).offset(y = with(density) { top.toDp() } + 10.dp))
         AnimatedVisibility(Session.stage == Session.Stage.Loading, enter = fadeIn(tween(0)), exit = fadeOut(tween(220))) { Loading(game) }
-        if (Session.stage == Session.Stage.Failed) Failed(game)
+        if (Session.stage == Session.Stage.Failed) GameProblem(game)
         AnimatedVisibility(Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) { RewindView(game) }
         if (Session.liningUp != null && Session.stage == Session.Stage.Playing && !Session.paused) LiningUp()
         AnimatedVisibility(Session.paused && !Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
@@ -308,20 +310,6 @@ private fun Loading(game: Game) {
             Txt(game.title, 18f, weight = 800, lines = 2)
         }
     }
-}
-
-@Composable
-private fun Failed(game: Game) {
-    val start = remember { FocusRequester() }
-    Box(Modifier.fillMaxSize(), Alignment.Center) {
-        Aurora()
-        Column(Modifier.padding(24.dp).widthIn(max = 460.dp).glass(24.dp, 0.4f).padding(22.dp), Arrangement.spacedBy(14.dp)) {
-            Txt("${game.title} didn't start", 22f, weight = 800)
-            Txt(Session.problem, 15f, weight = 500, colour = Color.White.copy(alpha = 0.8f))
-            BrandButton("Back to the library", Modifier.fillMaxWidth().focusRequester(start)) { Session.leave() }
-        }
-    }
-    LaunchedEffect(Unit) { runCatching { start.requestFocus() } }
 }
 
 // ---- The pause card --------------------------------------------------------------------------------------------------

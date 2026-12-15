@@ -8,6 +8,11 @@ import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.BuildConfig
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.library.GameSystem
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +40,43 @@ object Achievements {
         set(value) { store.edit().putBoolean("on", value).apply(); onState = value }
     var onState by mutableStateOf(true)
         private set
+    /** Badges for achievements the game is tracking now, until each unlocks or fails (Settings › Playing can hide them). */
+    var showChallenges: Boolean
+        get() = store.getBoolean("challengeBadges", true)
+        set(value) { store.edit().putBoolean("challengeBadges", value).apply(); showChallengesState = value }
+    var showChallengesState by mutableStateOf(true)
+        private set
+
+    /** An achievement the game is tracking now: its id and its badge's picture, once it has come. */
+    class Challenge(val id: Int, val title: String, val badge: String)
+    val challenges = mutableStateListOf<Challenge>()
+    /** Badge pictures by their address on media.retroachievements.org; asked for once each. */
+    val badges = mutableStateMapOf<String, ImageBitmap>()
+    private val askedBadges = mutableSetOf<String>()
+
+    private fun loadBadge(url: String) {
+        if (url.isEmpty() || !askedBadges.add(url)) return
+        KestrelApp.scope.launch(Dispatchers.IO) {
+            // The same rule as rcheevos' own requests: RetroAchievements' servers, https. A failure is left quietly: the
+            // badge shows as a plain square. Addresses aren't logged.
+            val picture = runCatching {
+                val address = URL(url)
+                if (!allowed(address)) return@runCatching null
+                val link = address.openConnection() as HttpURLConnection
+                link.connectTimeout = 15_000
+                link.readTimeout = 15_000
+                link.setRequestProperty("User-Agent", userAgent)
+                val bytes = link.inputStream.use { it.readBytes() }
+                link.disconnect()
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            }.getOrNull()
+            if (picture != null) withContext(Dispatchers.Main) { badges[url] = picture } else askedBadges.remove(url)
+        }
+    }
+
+    /** The consoles whose games can have achievements here, by name. */
+    fun consoles(): List<String> = GameSystem.entries.filter { console(it) != 0 }.map { it.label }.distinct().sorted()
+
     /** The game's own title on the server and the last load's outcome, for the pause menu. */
     var game by mutableStateOf<String?>(null)
         private set
@@ -45,6 +87,7 @@ object Achievements {
         if (started) return
         started = true
         onState = on
+        showChallengesState = showChallenges
         Native.raInit()
         signInWithSavedToken()
     }
@@ -93,6 +136,7 @@ object Achievements {
     /** Before a game starts: which console to watch for, if any. */
     fun prepare(system: GameSystem, online: Boolean) {
         game = null
+        challenges.clear()
         // Not signed in, though a sign-in was kept: it failed at launch (no network then), so try it again. rcheevos
         // waits for the sign-in before it loads the game.
         if (started && user == null && onState && !online) signInWithSavedToken()
@@ -155,7 +199,13 @@ object Achievements {
     fun event(kind: Int, id: Int, title: String, detail: String, badge: String, points: Int) {
         KestrelApp.scope.launch(Dispatchers.Main) {
             when (kind) {
-                1 -> App.notice = "Achievement unlocked: $title" + if (points > 0) " ($points points)" else ""
+                1 -> {
+                    challenges.removeAll { it.id == id }
+                    App.notice = "Achievement unlocked: $title" + if (points > 0) " ($points points)" else ""
+                }
+                5 -> if (challenges.none { it.id == id }) { challenges += Challenge(id, title, badge); loadBadge(badge) }
+                6 -> challenges.removeAll { it.id == id }
+                14 -> challenges.clear()
                 4 -> App.notice = "Leaderboard: $title, $detail"
                 15 -> App.notice = "Every achievement in $title"
                 17 -> App.notice = "RetroAchievements can't be reached. Achievements are kept and sent later."

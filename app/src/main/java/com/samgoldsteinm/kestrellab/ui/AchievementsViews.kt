@@ -31,6 +31,8 @@ fun AchievementsCard() {
         if (user != null) {
             Txt("Signed in as $user · ${Achievements.points} points", 15f, weight = 600, modifier = Modifier.padding(vertical = 6.dp))
             SwitchRow("Achievements while playing", "Unlocks show at the bottom of the screen.", Achievements.onState) { Achievements.on = it }
+            SwitchRow("Show challenge badges", "Badges for achievements the game is tracking right now, at the top of the screen until you earn or fail them.",
+                Achievements.showChallengesState) { Achievements.showChallenges = it }
             LinkRow("Sign out") { Achievements.signOut() }
         } else {
             var name by remember { mutableStateOf("") }
@@ -47,6 +49,14 @@ fun AchievementsCard() {
                 }
             }
         }
+    }
+}
+
+/** Settings › Playing, under the sign-in: where achievements can be earned here. */
+@Composable
+fun AchievementConsolesCard() {
+    Card("Consoles with achievements", "Achievements load when a game starts. Disc games come later.") {
+        Txt(Achievements.consoles().joinToString(", ") + ".", 14f, weight = 500, colour = Wafer.copy(alpha = 0.8f), modifier = Modifier.padding(vertical = 8.dp))
     }
 }
 

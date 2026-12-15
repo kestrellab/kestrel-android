@@ -185,6 +185,7 @@ object Session {
         val guest = guest
         App.playing = game
         stage = Stage.Loading
+        slowEffect = false
         AppLog.write("game", "starting a ${game.system.label} game: emulator lib${game.system.core}_libretro.so, file '${game.fileName}' (.${game.extension}" +
             (if (game.system in Discs.systems) ", a disc)" else ")") + ", " + when { from != null -> "from a save state"; fresh -> "from the start"; else -> "where it was left" } +
             (if (online != null) ", online" + if (guest) " as a guest" else " as the host" else ""))
@@ -352,11 +353,15 @@ object Session {
         }
     }
 
+    /** The game slowed down with its screen effect on for a while: the offer to turn the effect off shows (ui/InGameNotes.kt). */
+    var slowEffect by mutableStateOf(false)
+
     private fun go() {
         Native.run(true)
         val game = App.playing ?: return
         if (Prefs.rumble && GameSettings[game].rumble) Rumble.start()
         watch?.cancel()
+        val effects = EffectWatch()
         watch = KestrelApp.scope.launch {
             var frames = Native.frames()
             var time = System.nanoTime()
@@ -371,6 +376,9 @@ object Session {
                 val now = Native.frames()
                 val at = System.nanoTime()
                 rate = (now - frames) * 1e9f / (at - time)
+                val own = GameSettings[game]
+                if (effects.record(rate, Native.rate(), online == null && speed == 1f && !own.keepEffect && own.effect(game.system) != ScreenEffect.None))
+                    slowEffect = true
                 frames = now
                 time = at
                 when (Native.aheadNews()) {

@@ -162,6 +162,8 @@ data class GameChoices(
     val hdTextures: Boolean = false,
     /** Wii U: the GamePad's screen shown in place of the TV's. */
     val padScreen: Boolean = false,
+    /** The screen effect stays on when the game slows down, without asking again (the slowdown notice's Keep). */
+    val keepEffect: Boolean = false,
 ) {
     /** The Wii U emulator's option for the screen shown; it reads it again whenever it changes. */
     fun view(system: GameSystem): Map<String, String> = if (system != WiiU) emptyMap() else mapOf("cemu_view" to if (padScreen) "GamePad screen" else "TV screen")
@@ -191,6 +193,7 @@ data class GameChoices(
         pointer?.let { put("pointer", it.joinToString(",")) }
         if (hdTextures) put("hdTextures", true)
         if (padScreen) put("padScreen", true)
+        if (keepEffect) put("keepEffect", true)
     }
 
     companion object {
@@ -200,7 +203,8 @@ data class GameChoices(
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),
             from.pick<GameLanguage>("language"), from.optInt("hold"), from.optBoolean("rumble", true), from.optString("mapping").ifEmpty { null },
             from.optString("resolution").ifEmpty { null }, from.pick<WiiController>("wii"), from.optBoolean("widescreen"), from.optBoolean("sharper"),
-            from.optString("pointer").split(',').mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 4 }, from.optBoolean("hdTextures"), from.optBoolean("padScreen"))
+            from.optString("pointer").split(',').mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 4 }, from.optBoolean("hdTextures"), from.optBoolean("padScreen"),
+            from.optBoolean("keepEffect"))
     }
 }
 
