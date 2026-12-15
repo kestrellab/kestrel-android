@@ -15,7 +15,7 @@
       "files",
       "import"
      ],
-     "body": "Kestrel Lab doesn't come with any games. It plays files you made yourself from cartridges and discs you own.\n\n- Settings › Library › Add a folder of games: choose a folder, and Kestrel Lab reads the games where they are. It never changes or moves them.\n- Add game files picks single files instead.\n- Look for new games checks your folders again after you add more.\n\nKestrel Lab works out the console from each file. A disc game is one .cue, .chd, .iso or .gdi file with its tracks beside it. Games in a folder named after their console, such as psx or segacd, are always given to that console."
+     "body": "Kestrel Lab doesn't come with any games. It plays files you made yourself from cartridges and discs you own.\n\n- Settings › Library › Add a folder of games: choose a folder, and Kestrel Lab reads the games where they are. It never changes or moves them.\n- Add game files picks single files, zips, or 7z, tar, gzip, xz and bzip2 archives, with a password or not. You see what was found, and for which console, before anything is added; what is unpacked from an archive goes into Kestrel Lab's Games folder, under Unpacked. RAR files can't be opened.\n- Look for new games checks your folders again after you add more.\n\nKestrel Lab works out the console from each file. A disc game is one .cue, .chd, .iso or .gdi file with its tracks beside it. Games in a folder named after their console, such as psx or segacd, are always given to that console.\n\nHelp, Adding games lists each console's files and which need a file from the console itself."
     },
     {
      "id": "bios",

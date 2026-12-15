@@ -1,0 +1,84 @@
+package com.samgoldsteinm.kestrellab.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.samgoldsteinm.kestrellab.App
+import com.samgoldsteinm.kestrellab.Page
+import com.samgoldsteinm.kestrellab.emulation.PackPlan
+import com.samgoldsteinm.kestrellab.library.Discs
+import com.samgoldsteinm.kestrellab.library.GameSystem
+import com.samgoldsteinm.kestrellab.library.Places
+import com.samgoldsteinm.kestrellab.library.SystemFiles
+
+/**
+ * Help › Adding games: how games get in, what archives are opened, each console's files and which need a file from the
+ * console itself, and HD texture packs. The console list is made from the app's own lists, so it never says more than
+ * the app does.
+ */
+@Composable
+fun AddingGamesScreen() {
+    val context = LocalContext.current
+    val games = rememberAddGames()
+    var open by remember { mutableStateOf<GameSystem?>(null) }
+    SettingsPage("Adding games") {
+        Card("Your own games", "Kestrel Lab never includes, finds or downloads games, BIOS, firmware or keys.") {
+            Txt("Add the games you own in one of three ways. Choose files: single games, zips, or 7z, tar, gzip, xz and bzip2 archives, with a password or not. " +
+                "Add a folder: Kestrel Lab looks through it now and each time it starts, and plays the games where they are. Or copy them by hand into the Games folder " +
+                "in ${Places.shown("Internal storage", context.packageName)}.\n\n" +
+                "When you choose files, you see what was found first: each game with its console, which you can change or leave out, and what can't be used, with the reason. " +
+                "Games in a plain zip are played from inside it. Other archives are unpacked into Games, Unpacked, and only what you keep stays. RAR files can't be opened: " +
+                "unpack them with another app first.", 14f, weight = 500, colour = Wafer.copy(alpha = 0.82f), modifier = Modifier.padding(vertical = 8.dp))
+            LinkRow("Choose files") { games.files() }
+            LinkRow("Add a folder") { games.folder() }
+            LinkRow("Add files", "Saves, save states, texture packs and system files too") { App.open(Page.AddFiles) }
+        }
+        Card("System files", "Only from consoles of your own.") {
+            Txt("Most consoles need nothing but the game. A few need a file from the console itself, such as its startup program (BIOS), firmware or keys, and some games " +
+                "of a few others do. Add yours in Settings, System files, or with your games: they are recognised by name and kept for their console.",
+                14f, weight = 500, colour = Wafer.copy(alpha = 0.82f), modifier = Modifier.padding(vertical = 8.dp))
+            LinkRow("System files", "What each console can use, and what is there") { App.open(Page.SystemFiles) }
+        }
+        Card("Each console", "Tap one for its files.") {
+            GameSystem.entries.forEach { system ->
+                val files = SystemFiles.all.filter { it.system == system }
+                val needs = files.filter { it.needed }
+                val note = when {
+                    system == GameSystem.Ps2 -> "Needs the BIOS of your own PlayStation 2"
+                    system == GameSystem.Vita -> "Needs the firmware of your own Vita"
+                    system == GameSystem.NeoGeo -> "Needs aes.zip or neogeo.zip"
+                    system == GameSystem.Saturn -> "Needs a Saturn BIOS"
+                    needs.isNotEmpty() -> "Needs ${needs.joinToString(" and ") { it.name }}"
+                    else -> "Plays without anything else"
+                }
+                LinkRow(system.label, note) { open = if (open == system) null else system }
+                if (open == system) Column(Modifier.padding(start = 16.dp, bottom = 10.dp)) {
+                    val endings = system.extensions.sorted().joinToString(", ") { ".$it" }
+                    Txt(when {
+                        system in Discs.systems && endings.isNotEmpty() -> "Files: $endings, and disc images such as .cue, .chd and .iso."
+                        system in Discs.systems -> "Disc images, such as .cue, .chd and .iso."
+                        endings.isNotEmpty() -> "Files: $endings."
+                        else -> "Its games are recognised by the folder they are in, named for the console."
+                    }, 13f, weight = 500, colour = Wafer.copy(alpha = 0.75f))
+                    files.forEach { file ->
+                        Txt("${file.name}: ${file.about}" + if (file.needed) " (needed)" else " (optional)", 13f, weight = 500, colour = Wafer.copy(alpha = 0.75f),
+                            modifier = Modifier.padding(top = 4.dp))
+                    }
+                    SystemFiles.missing(system)?.let { Txt(it, 13f, weight = 600, colour = colours.v, modifier = Modifier.padding(top = 4.dp)) }
+                }
+            }
+        }
+        Card("HD texture packs", "GameCube, Wii, PSP, 3DS and Nintendo 64.") {
+            Txt("Some emulators can swap a game's textures for sharper ones made by fans. Open the game's page and add its pack, as a zip, a 7z or a folder, " +
+                "or add the pack in Add files, which works out which game it is for. Consoles that take packs: ${PackPlan.systems.joinToString(", ") { it.label }}.",
+                14f, weight = 500, colour = Wafer.copy(alpha = 0.82f), modifier = Modifier.padding(vertical = 8.dp))
+        }
+    }
+}

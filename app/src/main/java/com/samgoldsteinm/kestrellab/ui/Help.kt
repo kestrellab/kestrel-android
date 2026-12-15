@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.samgoldsteinm.kestrellab.App
+import com.samgoldsteinm.kestrellab.Page
 import com.samgoldsteinm.kestrellab.emulation.Reports
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,6 +37,10 @@ fun HelpScreen() {
     }
     var open by remember { mutableStateOf<String?>(null) }
     SettingsPage("Help") {
+        Card("Guides") {
+            LinkRow("Adding games", "How, which files each console takes, system files and texture packs") { App.open(Page.AddingGames) }
+            LinkRow("The welcome tour", "The pages shown when Kestrel Lab first starts") { App.open(Page.Welcome) }
+        }
         sections.forEach { (title, articles) ->
             Card(title) {
                 articles.forEach { (question, answer) ->

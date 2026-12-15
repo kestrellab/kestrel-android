@@ -103,6 +103,10 @@ sealed interface Page {
     data class Online(val id: String? = null) : Page
     data object Licences : Page
     data object Help : Page
+    /** The welcome tour: by itself on a first start, and from Help. */
+    data object Welcome : Page
+    /** Help › Adding games: how, which files, system files and texture packs. */
+    data object AddingGames : Page
     data object SystemFiles : Page
     data object Wifi : Page
     data object Drive : Page

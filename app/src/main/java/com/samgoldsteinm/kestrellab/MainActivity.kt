@@ -118,7 +118,8 @@ class MainActivity : ComponentActivity() {
             Library.load()
             SelfTest.begin(this@MainActivity)
             com.samgoldsteinm.kestrellab.emulation.Achievements.start()
-            com.samgoldsteinm.kestrellab.ui.WhatsNew.atStart()
+            // A first start opens the welcome tour, and What's New waits for another time.
+            if (!com.samgoldsteinm.kestrellab.ui.Welcome.atStart()) com.samgoldsteinm.kestrellab.ui.WhatsNew.atStart()
         }
         KestrelApp.scope.launch { com.samgoldsteinm.kestrellab.sync.Updates.start(applicationContext) }
         setContent { KestrelTheme { Root() } }
@@ -236,6 +237,8 @@ private fun Root() {
                         Page.Icons -> IconsScreen()
                         Page.Licences -> Licences()
                         Page.Help -> HelpScreen()
+                        Page.Welcome -> com.samgoldsteinm.kestrellab.ui.WelcomeScreen()
+                        Page.AddingGames -> com.samgoldsteinm.kestrellab.ui.AddingGamesScreen()
                         is Page.Covers -> CoversScreen(page.id)
                         is Page.Manual -> ManualScreen(page.id)
                         is Page.Cheats -> com.samgoldsteinm.kestrellab.ui.CheatsScreen(page.id)
