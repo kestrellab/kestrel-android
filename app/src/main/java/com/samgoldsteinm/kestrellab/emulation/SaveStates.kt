@@ -58,6 +58,23 @@ object SaveStates {
         }
     }
 
+    private val opening get() = File(KestrelApp.context.filesDir, "reports/opening-state.txt")
+
+    /**
+     * Around loading the state where a game was left. An emulator can close the whole app while it loads a state it can't
+     * read (one made by an earlier build of it): the next start then sets that state aside, so Play starts the game.
+     */
+    fun opening(game: String?) {
+        runCatching { if (game == null) opening.delete() else { opening.parentFile?.mkdirs(); opening.writeText(game) } }
+    }
+
+    /** At start: the game whose state closed the app, its state now set aside; null when there was none. */
+    fun recover(): String? = runCatching {
+        val game = opening.takeIf { it.exists() }?.readText()?.trim()?.ifEmpty { null }
+        opening.delete()
+        game?.also { setAside(it) }
+    }.getOrNull()
+
     /** The automatic state becomes an ordinary one: still there for the player, no longer where Play goes. */
     fun setAside(game: String) {
         if (automatic(game) == null) return

@@ -259,7 +259,12 @@ object Session {
                     withContext(Dispatchers.Main) { startAgain = begin; ownSave = if (guest) null else File(saves, "${game.id}.sav"); ownFolder = if (guest) null else own }
                     begin(own.path, if (guest) "" else "${saves.path}/${game.id}.sav", emptyArray())?.let { return@withContext it }
                     val state = from ?: if (fresh || guest || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
-                    if (state != null) note = open(state)
+                    if (state != null) {
+                        val automatic = from == null
+                        if (automatic) SaveStates.opening(game.id)
+                        note = open(state)
+                        if (automatic) SaveStates.opening(null)
+                    }
                     null
                 }
                 if (App.playing?.id != game.id) return@withLock // left while it was loading; `leave` is waiting to stop it

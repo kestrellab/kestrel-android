@@ -83,11 +83,13 @@ object Reports {
         }
         if (!main) return
         val game = runCatching { playing.takeIf { it.exists() }?.readLines() }.getOrNull()
+        val setAside = SaveStates.recover()
+        if (setAside != null) AppLog.write("game", "the app closed while game $setAside's state was loading: that state is set aside, Play starts the game")
         pending = when {
             crash.exists() -> runCatching { crash.readText() }.getOrNull()
             game != null -> "Kestrel Lab closed while playing ${game.firstOrNull()}, with no message: the emulator stopped, or Android needed the memory."
             else -> null
-        }
+        }?.let { it + stateNote(setAside) }
         crash.delete()
         playing.delete()
         // Android's own record says how the app ended, when it can (Android 11 and newer); it takes a moment to read.
@@ -102,9 +104,13 @@ object Reports {
                 android.app.ApplicationExitInfo.REASON_SIGNALED -> "Android stopped it (signal ${exit.status})"
                 else -> return@Thread
             }
-            pending = "Kestrel Lab closed while playing ${game.first()}: $why."
+            pending = "Kestrel Lab closed while playing ${game.first()}: $why." + stateNote(setAside)
         }.apply { isDaemon = true }.start()
     }
+
+    private fun stateNote(setAside: String?) = if (setAside == null) "" else
+        "\n\nIt happened while loading where you left the game: a save state this emulator can't read, most likely made by an " +
+            "earlier version of it. Play now starts the game; that state is still in the game's save states."
 
     /** A game is loading or on screen: if the app dies now, the next start says so. */
     fun playing(game: Game?, loading: Boolean = false) {
