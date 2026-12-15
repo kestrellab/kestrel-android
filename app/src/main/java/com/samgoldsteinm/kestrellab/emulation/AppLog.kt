@@ -175,8 +175,15 @@ object AppLog {
         val out = File(logs, "share").apply { mkdirs() }
         val target = File(out, "kestrel-lab-log.txt")
         val body = LogFiles.readable(kept)
+        // touchHLE, which plays old iPhone games, keeps a log of its own: the end of it, for a game that stays black.
+        val iphone = runCatching { OldIphone.lastLog() }.getOrNull()?.let { file ->
+            val lines = runCatching { file.readLines() }.getOrDefault(emptyList())
+            val written = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(file.lastModified()))
+            "\n\n---- touchHLE's log, the last old iPhone game (written $written" +
+                (if (lines.size > 600) ", its last 600 of ${lines.size} lines" else "") + ") ----\n" + lines.takeLast(600).joinToString("\n")
+        }.orEmpty()
         target.writeText("Kestrel Lab's log: about the last ten minutes the app was open.\n${Reports.details()}\n\n" +
-            (if (body.length > (4 shl 20)) body.takeLast(4 shl 20).substringAfter('\n') else body))
+            (if (body.length > (4 shl 20)) body.takeLast(4 shl 20).substringAfter('\n') else body) + iphone)
         return target
     }
 
