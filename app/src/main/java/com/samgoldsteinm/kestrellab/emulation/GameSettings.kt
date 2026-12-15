@@ -235,7 +235,7 @@ data class GameChoices(
             from.pick<GameLanguage>("language"), from.optInt("hold"), from.optBoolean("rumble", true), from.optString("mapping").ifEmpty { null },
             from.optString("resolution").ifEmpty { null }, from.pick<WiiController>("wii"), from.optBoolean("widescreen"), from.optBoolean("sharper"),
             from.optString("pointer").split(',').mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 4 }, from.optBoolean("hdTextures"), from.optBoolean("padScreen"),
-            from.optBoolean("keepEffect"))
+            keepEffect = from.optBoolean("keepEffect"))
     }
 }
 
