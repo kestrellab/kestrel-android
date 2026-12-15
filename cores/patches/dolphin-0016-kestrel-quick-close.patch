@@ -14,7 +14,14 @@ Kestrel Lab: a game closed before its first frame (a guest restarting for a matc
    with OGLGfx), so the first game in a process set itself up without them and every later game with them (on
    Qualcomm: primitive restart). The driver is looked up first (OGLConfig.cpp). Pictures only.
 
-Shutdown and set-up only: no change to emulation, timing or save states.
+5. CoreTiming::Init set the first slice's downcount before it read the clock factor, so it used the factor the
+   previous game had left: 0 in the first GameCube or Wii game of a process. That game's first slice (20000 cycles)
+   then went by without the CPU running, and every later game in the process ran 20000 cycles ahead of it: an online
+   match between a device whose match boot was its first game and one that had played before differed in memory
+   from the first check. The downcount now comes after the factor (CoreTiming.cpp), so every boot starts as later
+   ones did. Online play: both sides need this.
+
+1 to 4 are shutdown and set-up only. 5 changes the first game of a process to match every later one.
 
 diff --git a/Source/Core/Core/Core.cpp b/Source/Core/Core/Core.cpp
 index b15e473..843aa7d 100644
@@ -64,6 +71,28 @@ index 7af6cad..46f3fd6 100644
    extern std::unique_ptr<BootParameters> g_boot_params;
    extern std::thread s_emu_thread;
    extern bool s_frame_step;
+diff --git a/Source/Core/Core/CoreTiming.cpp b/Source/Core/Core/CoreTiming.cpp
+index 1fa39d7..844d7ec 100644
+--- a/Source/Core/Core/CoreTiming.cpp
++++ b/Source/Core/Core/CoreTiming.cpp
+@@ -84,7 +84,6 @@ void CoreTimingManager::UnregisterAllEvents()
+ 
+ void CoreTimingManager::Init()
+ {
+-  m_system.GetPPCState().downcount = CyclesToDowncount(MAX_SLICE_LENGTH);
+   m_globals.slice_length = MAX_SLICE_LENGTH;
+   m_globals.global_timer = 0;
+   m_idled_cycles = 0;
+@@ -107,6 +106,9 @@ void CoreTimingManager::Init()
+ 
+   m_last_oc_factor = m_config_oc_factor;
+   m_globals.last_OC_factor_inverted = m_config_oc_inv_factor;
++  // Kestrel Lab: the first slice's downcount comes from the factor just read. Set before it, it used the factor
++  // the previous game left: 0 in a process's first game, whose first slice then went by without the CPU running.
++  m_system.GetPPCState().downcount = CyclesToDowncount(MAX_SLICE_LENGTH);
+ 
+   m_core_state_changed_hook = Core::AddOnStateChangedCallback([this](Core::State state) {
+     if (state == Core::State::Running)
 diff --git a/Source/Core/Core/MemTools.cpp b/Source/Core/Core/MemTools.cpp
 index 871bb3f..c01244b 100644
 --- a/Source/Core/Core/MemTools.cpp

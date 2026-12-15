@@ -1,3 +1,4 @@
+- GameCube and Wii online: the first game after the app starts now runs exactly as every later one. Before, it ran slightly behind, so a guest joining as its first game drifted from the host within two seconds and the room ended.
 - Shortcuts under the picture while the touch buttons show: four buttons you pick in Settings › Controls, such as quick rewind, the rewind timeline, save, load last save, fast forward, screenshot and the menu. Upright they sit under the picture, or under a console housing's screen where there is room; sideways at the top beside the menu button.
 - With several controllers, the pause menu shows each one's player number and charge. Tap it to make any of them Player 1, or use Pass Player 1 to hand it to the next.
 - Auto save: every 10 seconds to 2 minutes of play (30 seconds at first), the last 40 kept, on the consoles whose saves are small. Change it in Settings › Playing or on the timeline.
