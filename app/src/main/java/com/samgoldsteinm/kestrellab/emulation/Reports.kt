@@ -67,40 +67,63 @@ object Reports {
     var pending by mutableStateOf<String?>(null)
         private set
 
-    /** At start: keeps the app's own errors, and looks for what the last run left behind. */
-    fun begin() {
+    /** At start: keeps the app's own errors, and looks for what the last run left behind (only the app's own process does). */
+    fun begin(main: Boolean = true) {
         val before = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
                 val trace = error.stackTraceToString().lineSequence().take(40).joinToString("\n")
-                crash.writeText("Kestrel Lab stopped with an error${playing.takeIf { it.exists() }?.let { " while playing " + it.readText() } ?: ""}:\n$trace")
-                playing.delete()
+                AppLog.write("error", "on thread ${thread.name}: $trace")
+                if (main) {
+                    crash.writeText("Kestrel Lab stopped with an error${playing.takeIf { it.exists() }?.let { " while playing " + it.readLines().first() } ?: ""}:\n$trace")
+                    playing.delete()
+                }
             }
             before?.uncaughtException(thread, error)
         }
+        if (!main) return
+        val game = runCatching { playing.takeIf { it.exists() }?.readLines() }.getOrNull()
         pending = when {
             crash.exists() -> runCatching { crash.readText() }.getOrNull()
-            playing.exists() -> runCatching { "Kestrel Lab closed while playing ${playing.readText()}, with no message: the emulator stopped, or Android needed the memory." }.getOrNull()
+            game != null -> "Kestrel Lab closed while playing ${game.firstOrNull()}, with no message: the emulator stopped, or Android needed the memory."
             else -> null
         }
         crash.delete()
         playing.delete()
+        // Android's own record says how the app ended, when it can (Android 11 and newer); it takes a moment to read.
+        Thread {
+            val exit = AppLog.exits(KestrelApp.context) ?: return@Thread
+            if (game == null || pending?.startsWith("Kestrel Lab closed while playing") != true) return@Thread
+            val console = game.getOrNull(1) ?: "game's"
+            val why = when (exit.reason) {
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "the $console emulator crashed" + (exit.crash?.short?.ifEmpty { null }?.let { " ($it)" } ?: "")
+                android.app.ApplicationExitInfo.REASON_ANR -> "it stopped responding, and Android closed it"
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "Android needed the memory"
+                android.app.ApplicationExitInfo.REASON_SIGNALED -> "Android stopped it (signal ${exit.status})"
+                else -> return@Thread
+            }
+            pending = "Kestrel Lab closed while playing ${game.first()}: $why."
+        }.apply { isDaemon = true }.start()
     }
 
-    /** A game is on screen: if the app dies now, the next start says so. */
-    fun playing(game: Game?) {
+    /** A game is loading or on screen: if the app dies now, the next start says so. */
+    fun playing(game: Game?, loading: Boolean = false) {
         runCatching {
             if (game == null) playing.delete()
-            else playing.writeText("${game.system.label} (${runCatching { Native.coreName() }.getOrDefault("?")})")
+            else playing.writeText("${game.system.label} (${if (loading) game.system.core else runCatching { Native.coreName() }.getOrDefault("?")})\n${game.system.label}")
         }
     }
 
     fun sendCrash() {
-        val what = pending ?: return
+        // The notice's buttons close it (dismiss) before they act.
+        val what = pending ?: dismissed ?: return
+        dismissed = null
         pending = null
         mail("Kestrel Lab closed unexpectedly (${BuildConfig.VERSION_NAME})",
             "Anything to add? What were you doing when it happened?\n\n\n\n— What happened —\n${what.take(3000)}\n\n— About this device —\n${details()}")
     }
 
-    fun dismiss() { pending = null }
+    private var dismissed: String? = null
+
+    fun dismiss() { dismissed = pending ?: dismissed; pending = null }
 }

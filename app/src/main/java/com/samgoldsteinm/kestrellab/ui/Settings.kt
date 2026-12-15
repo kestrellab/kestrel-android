@@ -246,7 +246,8 @@ fun SettingsScreen() {
                 }
             }
             SettingsPart.About -> {
-                Card("Help and feedback", "Emails open in your email app, with this device's details filled in and no game titles. Nothing is sent until you send it.") {
+                Card("Help and feedback", "Emails open in your email app, with this device's details filled in and no game titles. Nothing is sent until you send it. " +
+                    "The app's log (in Help) stays on this device unless you share it.") {
                 LinkRow("Help", "Answers to common questions") { App.open(Page.Help) }
                 LinkRow("Report a problem") { Reports.problem() }
                 LinkRow("Send feedback", "Ideas are welcome") { Reports.feedback() }

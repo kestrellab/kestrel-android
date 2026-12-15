@@ -52,6 +52,7 @@ import com.samgoldsteinm.kestrellab.ui.ComputerKeyboard
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.emulation.Reports
+import com.samgoldsteinm.kestrellab.emulation.AppLog
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Library
@@ -248,9 +249,10 @@ private fun Root() {
             BackHandler(App.pages.isNotEmpty()) { App.back() }
             AnimatedVisibility(App.quickMenu, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) { QuickMenu() }
             if (Reports.pending != null && App.playing == null)
-                Ask("Kestrel Lab closed unexpectedly", "It closed during a game last time. Sending a report by email helps find the cause. " +
-                    "It has this device's details and the error, and no game titles or files. You see it before it goes.", "Write the email",
-                    Reports::dismiss, Reports::sendCrash)
+                Ask("Kestrel Lab closed unexpectedly", (Reports.pending?.lineSequence()?.first()?.removeSuffix(":") ?: "It closed during a game last time.") + "\n\nSending a report by email helps find the cause. " +
+                    "It has this device's details and the error, and no game titles or files. You see it before it goes. " +
+                    "The app's log says more, with the file names of the games it opened: you can share it instead.", "Write the email",
+                    Reports::dismiss, "Share the log" to { AppLog.share(KestrelApp.context) }, Reports::sendCrash)
         }
         App.reading?.let { game ->
             val manual = remember(game.id) { Manuals.of(game) }

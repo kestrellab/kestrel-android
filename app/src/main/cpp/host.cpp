@@ -40,7 +40,80 @@ static std::atomic<unsigned> raConsole{0};
 static void raSay(const char *kind, int result, const char *message);
 #include "libretro.h"
 
-#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "kestrel", __VA_ARGS__)
+// ---- The log the player can share (emulation/AppLog.kt) -----------------------------------------------------------
+// The emulator's own lines and the host's, in a file mapped into memory: a line costs a format and a copy under a lock,
+// with no system call, and what is written survives the app crashing, since the file's pages belong to Android. The file
+// is a ring: a 64-byte header (the magic, then how many bytes were ever written, little-endian) and 1 MB of lines, each
+// "<milliseconds since 1970> <source>: <text>". Kotlin unrolls it when the log is shared.
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+namespace ring {
+constexpr size_t HEADER = 64, SIZE = 1 << 20;
+constexpr char MAGIC[8] = {'K', 'L', 'R', 'I', 'N', 'G', '1', 0};
+std::mutex lock;
+char *map = nullptr;
+
+void open(const char *path) {
+    std::lock_guard<std::mutex> hold(lock);
+    if (map) return;
+    const int file = ::open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (file < 0) return;
+    struct stat about{};
+    const bool fresh = fstat(file, &about) != 0 || size_t(about.st_size) != HEADER + SIZE;
+    if (fresh && ftruncate(file, off_t(HEADER + SIZE)) != 0) { ::close(file); return; }
+    void *at = mmap(nullptr, HEADER + SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0);
+    ::close(file);
+    if (at == MAP_FAILED) return;
+    map = static_cast<char *>(at);
+    if (fresh || memcmp(map, MAGIC, sizeof MAGIC) != 0) {
+        memset(map, 0, HEADER);
+        memcpy(map, MAGIC, sizeof MAGIC);
+    }
+}
+
+// One line; `source` is "core I", "core W", "host" and so on. Never blocks on anything but the other writers.
+void vline(const char *source, const char *format, va_list list) {
+    if (!map) return;
+    char text[1024];
+    timespec t{};
+    clock_gettime(CLOCK_REALTIME, &t);
+    int n = snprintf(text, sizeof text, "%lld %s: ", (long long) t.tv_sec * 1000 + t.tv_nsec / 1000000, source);
+    if (n < 0 || size_t(n) >= sizeof text) return;
+    const int body = vsnprintf(text + n, sizeof text - size_t(n), format, list);
+    if (body < 0) return;
+    size_t length = std::min(sizeof text - 1, size_t(n) + size_t(body));
+    while (length > size_t(n) && (text[length - 1] == '\n' || text[length - 1] == '\r')) length--;
+    for (size_t i = size_t(n); i < length; i++) if (text[i] == '\n' || text[i] == '\r') text[i] = ' ';
+    text[length++] = '\n';
+    std::lock_guard<std::mutex> hold(lock);
+    uint64_t head;
+    memcpy(&head, map + 8, sizeof head);
+    const size_t at = size_t(head % SIZE), first = std::min(length, SIZE - at);
+    memcpy(map + HEADER + at, text, first);
+    if (first < length) memcpy(map + HEADER, text + first, length - first);
+    head += length;
+    memcpy(map + 8, &head, sizeof head);
+}
+
+void line(const char *source, const char *format, ...) {
+    va_list list;
+    va_start(list, format);
+    vline(source, format, list);
+    va_end(list);
+}
+} // namespace ring
+
+static void hostLog(const char *format, ...) {
+    va_list list;
+    va_start(list, format);
+    __android_log_vprint(ANDROID_LOG_INFO, "kestrel", format, list);
+    va_end(list);
+    va_start(list, format);
+    ring::vline("host", format, list);
+    va_end(list);
+}
+#define LOG(...) hostLog(__VA_ARGS__)
 
 namespace {
 
@@ -1651,9 +1724,15 @@ private:
     }
 
     static void log(retro_log_level level, const char *format, ...) {
-        // The self-test asks for everything, to see how far an emulator got before it stopped.
-        if (level < RETRO_LOG_WARN && !getenv("KESTREL_CORE_LOG_ALL")) return;
         va_list list;
+        // The shared log keeps INFO and above; the debug lines some emulators write every frame are left out.
+        if (level >= RETRO_LOG_INFO) {
+            va_start(list, format);
+            ring::vline(level >= RETRO_LOG_ERROR ? "core E" : level >= RETRO_LOG_WARN ? "core W" : "core I", format, list);
+            va_end(list);
+        }
+        // Android's own log: warnings and errors. The self-test asks for everything, to see how far an emulator got.
+        if (level < RETRO_LOG_WARN && !getenv("KESTREL_CORE_LOG_ALL")) return;
         va_start(list, format);
         __android_log_vprint(ANDROID_LOG_WARN, "kestrel-core", format, list);
         va_end(list);
@@ -2126,6 +2205,12 @@ JNI(jboolean, load)(JNIEnv *env, jobject, jstring path) { auto host = game(); re
 JNI(jfloat, rate)(JNIEnv *, jobject) { auto host = game(); return host ? jfloat(host->fps) : 0; }
 JNI(jlong, frames)(JNIEnv *, jobject) { auto host = game(); return host ? jlong(host->frames.load()) : 0; }
 JNI(jint, peak)(JNIEnv *, jobject) { auto host = game(); return host ? host->sound.peak.load() : 0; }
+// The shared log's file for the emulator's lines (emulation/AppLog.kt), opened once.
+JNI(void, logOpen)(JNIEnv *env, jobject, jstring path) {
+    const char *p = env->GetStringUTFChars(path, nullptr);
+    ring::open(p);
+    env->ReleaseStringUTFChars(path, p);
+}
 JNI(jstring, coreName)(JNIEnv *env, jobject) { auto host = game(); return env->NewStringUTF(host ? host->coreName.c_str() : ""); }
 
 static jintArray numbers(JNIEnv *env, const std::vector<jint> &all) {

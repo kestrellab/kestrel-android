@@ -179,6 +179,9 @@ object Session {
         val guest = guest
         App.playing = game
         stage = Stage.Loading
+        AppLog.write("game", "starting a ${game.system.label} game: emulator lib${game.system.core}_libretro.so, file '${game.fileName}' (.${game.extension}" +
+            (if (game.system in Discs.systems) ", a disc)" else ")") + ", " + when { from != null -> "from a save state"; fresh -> "from the start"; else -> "where it was left" } +
+            (if (online != null) ", online" + if (guest) " as a guest" else " as the host" else ""))
         paused = false
         rewinding = false
         speed = 1f
@@ -249,6 +252,10 @@ object Session {
                             if (game.system == GameSystem.Msx) File(system, "bluemsx").path else system.path,
                             folder, battery, content.path, options + more, online != null)
                     }
+                    AppLog.openCore()
+                    AppLog.write("game", "loading, with options " + options.toList().chunked(2).joinToString(", ") { it.joinToString("=") }.ifEmpty { "none" })
+                    // The emulator can close the whole app while it loads: the next start says what was loading.
+                    Reports.playing(game, loading = true)
                     withContext(Dispatchers.Main) { startAgain = begin; ownSave = if (guest) null else File(saves, "${game.id}.sav"); ownFolder = if (guest) null else own }
                     begin(own.path, if (guest) "" else "${saves.path}/${game.id}.sav", emptyArray())?.let { return@withContext it }
                     val state = from ?: if (fresh || guest || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
@@ -257,6 +264,8 @@ object Session {
                 }
                 if (App.playing?.id != game.id) return@withLock // left while it was loading; `leave` is waiting to stop it
                 if (wrong != null) {
+                    AppLog.write("game", "failed: $wrong")
+                    Reports.playing(null)
                     problem = wrong
                     stage = Stage.Failed
                     online?.failed?.invoke(wrong)
@@ -269,6 +278,7 @@ object Session {
                 stage = Stage.Playing
                 if (game.system == GameSystem.Xbox) xboxStarted = true
                 Reports.playing(game)
+                AppLog.write("game", "running: ${Native.coreName()} at ${"%.2f".format(java.util.Locale.US, Native.rate())} frames a second" + (note?.let { ", $it" } ?: ""))
                 Motion.start(game.system)
                 Native.volume(Prefs.volume)
                 surface?.let(Native::surface)
@@ -460,6 +470,7 @@ object Session {
         if (running) halt()
         Motion.stop()
         Reports.playing(null)
+        AppLog.write("game", "leaving the ${game.system.label} game" + if (running) " after ${(System.currentTimeMillis() - since) / 1000} s" else " before it started")
         countTime()
         App.playing = null
         Pads.release()

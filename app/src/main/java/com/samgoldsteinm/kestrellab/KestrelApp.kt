@@ -38,7 +38,10 @@ class KestrelApp : Application() {
     override fun onCreate() {
         super.onCreate()
         context = this
-        com.samgoldsteinm.kestrellab.emulation.Reports.begin()
+        // The log the player can share from Help (emulation/AppLog.kt); old iPhone games' process keeps its own file.
+        val process = Application.getProcessName() ?: packageName
+        com.samgoldsteinm.kestrellab.emulation.AppLog.start(this, process)
+        com.samgoldsteinm.kestrellab.emulation.Reports.begin(main = process == packageName)
         // Made here, before any screen: Compose state first made inside a screen can't be read elsewhere until it's done.
         listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share, Manuals, Manuals.Batch, Art.All, Music, PhonePads, com.samgoldsteinm.kestrellab.emulation.Achievements, com.samgoldsteinm.kestrellab.sync.Updates).hashCode()
     }

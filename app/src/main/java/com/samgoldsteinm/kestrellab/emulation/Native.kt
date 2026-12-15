@@ -68,6 +68,8 @@ object Native {
     /** The loudest sample played so far, for the self-test. */
     external fun peak(): Int
     external fun coreName(): String
+    /** Opens the file the emulator's log lines go to (AppLog), once. */
+    external fun logOpen(path: String)
     /** A home computer's key (a libretro RETROK code), down or up. */
     external fun key(code: Int, down: Boolean)
 

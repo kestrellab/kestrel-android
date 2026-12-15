@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the log's FileProvider may hand out: only the shared copy AppLog writes. -->
+<paths>
+    <files-path name="log" path="logs/share/" />
+</paths>

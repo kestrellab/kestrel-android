@@ -35,6 +35,15 @@
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- The app's log, when the player shares it from Help (emulation/AppLog.kt): that one file and nothing else. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.logs"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/logs" />
+        </provider>
+
         <!-- Android's installer's answers for an update (sync/Updates.kt). -->
         <receiver android:name=".sync.UpdateReceiver" android:exported="false" />
 

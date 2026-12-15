@@ -59,6 +59,7 @@ object OldIphone {
     }
 
     fun start(context: Context, file: File) {
+        AppLog.write("touchHLE", "starting '${file.name}' in its own process")
         context.startActivity(Intent(context, OldIphoneActivity::class.java).putExtra(OldIphoneActivity.GAME, file.path)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
@@ -67,6 +68,11 @@ object OldIphone {
 /** touchHLE's window. The game and its options are its arguments, as on the command line (patch touchhle-0003). */
 class OldIphoneActivity : SDLActivity() {
     override fun getLibraries() = arrayOf("SDL2", "touchHLE")
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        AppLog.write("touchHLE", "SDL window opening, with SDL2 and touchHLE")
+        super.onCreate(savedInstanceState)
+    }
 
     override fun getArguments(): Array<String> {
         val game = intent?.getStringExtra(GAME) ?: return emptyArray()
@@ -80,6 +86,7 @@ class OldIphoneActivity : SDLActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        AppLog.write("touchHLE", if (isFinishing) "the game ended" else "SDL window closed")
         // touchHLE can't start a second game in the same process: its process ends with the game.
         if (isFinishing) Runtime.getRuntime().exit(0)
     }

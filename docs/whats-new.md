@@ -1,3 +1,4 @@
+- A log of the last minutes, with crash details, to share from Help when a game closes the app.
 - Games Kestrel Lab downloads can go on an SD card: Settings, Data, Storage, which also shows what uses the space and moves the games already here.
 - Updates from inside the app: turn on the update check in Settings, About; Android asks once to allow Kestrel Lab to install apps, and confirms each update.
 - Neo Geo CD: discs as .cue or .chd, with your own neocdz.zip (Settings, under System files).

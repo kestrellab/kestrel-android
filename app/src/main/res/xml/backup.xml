@@ -10,6 +10,8 @@
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="." />
+        <!-- The app's log stays on this device (emulation/AppLog.kt). -->
+        <exclude domain="file" path="logs/" />
         <include domain="sharedpref" path="." />
         <!-- The RetroAchievements sign-in (its token) stays on this device: sign in again on a new one. -->
         <exclude domain="sharedpref" path="achievements.xml" />
