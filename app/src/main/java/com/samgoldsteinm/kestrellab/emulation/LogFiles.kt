@@ -49,6 +49,16 @@ object LogFiles {
         return sorted.subList(first, sorted.size)
     }
 
+    /**
+     * The entries from the newest one that starts with `marker` on (a game's start, say), at most the last `most` of them,
+     * oldest first. All of the last `most` when there is no such entry.
+     */
+    fun since(entries: List<Entry>, marker: String, most: Int = 80): List<Entry> {
+        val sorted = entries.sortedBy { it.time }
+        val from = sorted.indexOfLast { it.text.startsWith(marker) }.coerceAtLeast(0)
+        return sorted.subList(from, sorted.size).takeLast(most)
+    }
+
     private val address = Regex("""\b([a-zA-Z][a-zA-Z0-9+.-]*://)(?:[^\s/?#@]*@)?([^\s/?#]*)[^\s]*""")
     private val secrets = Regex("""(?i)\b(password|passwd|token|secret|ssid|sspassword|devpassword|apikey|api_key|auth|authorization|bearer|cookie)(\s*[=:]\s*)("[^"]*"|[^\s&,;]+)""")
 

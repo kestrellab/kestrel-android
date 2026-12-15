@@ -14,7 +14,12 @@ import com.samgoldsteinm.kestrellab.BuildConfig
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
+import android.content.ClipData
+import androidx.core.content.FileProvider
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Emails to the developer: feedback, a problem report, or a report after Kestrel Lab closed during a game. The player's
@@ -54,8 +59,33 @@ object Reports {
 
     fun feedback() = mail("Kestrel Lab feedback (${BuildConfig.VERSION_NAME})", "Your idea or suggestion:\n\n\n\n— About this device —\n${details()}")
 
-    fun problem() = mail("Kestrel Lab problem report (${BuildConfig.VERSION_NAME})",
-        "What happened, and what were you doing just before? Which game and console?\n\n\n\n— About this device —\n${details()}")
+    /** Settings and Help: the report form, to fill in before anything is sent. */
+    fun problem() = App.open(com.samgoldsteinm.kestrellab.Page.Report())
+
+    /**
+     * A finished report, through Android's share sheet: the player picks the app (email, a chat, a note) and sends it from
+     * there, or not. Addressed to the developer for an email app. The app's log goes with it as a file when asked.
+     */
+    fun share(console: String?, game: String, error: String, note: String, attachLog: Boolean, more: String = "") {
+        val context = KestrelApp.context
+        KestrelApp.scope.launch {
+            val (body, log) = withContext(Dispatchers.IO) {
+                ReportText.body(console, game, error, note, attachLog, details(), more) to
+                    (if (attachLog) runCatching { AppLog.export() }.getOrNull() else null)
+            }
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_EMAIL, arrayOf(EMAIL))
+                .putExtra(Intent.EXTRA_SUBJECT, ReportText.subject(BuildConfig.VERSION_NAME))
+                .putExtra(Intent.EXTRA_TEXT, body)
+            if (log != null) {
+                val uri = FileProvider.getUriForFile(context, context.packageName + ".logs", log)
+                send.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = ClipData.newRawUri("", uri)
+            }
+            runCatching { context.startActivity(Intent.createChooser(send, "Send the report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { App.notice = "No app here can send it. Write to $EMAIL" }
+        }
+    }
 
     // ---- After a crash -----------------------------------------------------------------------------------------------
 
@@ -125,8 +155,9 @@ object Reports {
         val what = pending ?: dismissed ?: return
         dismissed = null
         pending = null
-        mail("Kestrel Lab closed unexpectedly (${BuildConfig.VERSION_NAME})",
-            "Anything to add? What were you doing when it happened?\n\n\n\n— What happened —\n${what.take(3000)}\n\n— About this device —\n${details()}")
+        // The form, with what happened filled in: the console from "while playing <console> (<emulator>)".
+        val console = Regex("while playing ([^(:\\n]+)").find(what)?.groupValues?.get(1)?.trim()
+        App.open(com.samgoldsteinm.kestrellab.Page.Report(console, error = what.take(3000)))
     }
 
     private var dismissed: String? = null

@@ -1533,6 +1533,9 @@ private:
     std::string refused() const {
         if (said.find("crypted") != std::string::npos) return "This game is encrypted, the way it left the console, and can't be opened like that. A decrypted copy can.";
         if (said.find("GBA Virtual Console") != std::string::npos) return "This is a Game Boy Advance game packed for the 3DS, which the 3DS emulator can't play.";
+        // The 3DS emulator says why in plain words of its own (cores/patches/azahar-0005): a .cia installer, an update or
+        // DLC instead of the game, a damaged file, a New 3DS game, its graphics.
+        if (request.core.find("azahar") != std::string::npos && !said.empty()) return said;
         return "This game could not be started. The file may be damaged or incomplete.";
     }
 

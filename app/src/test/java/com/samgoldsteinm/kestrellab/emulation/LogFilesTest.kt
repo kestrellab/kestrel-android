@@ -106,4 +106,12 @@ class LogFilesTest {
         val text = LogFiles.readable(listOf(LogFiles.Entry(0, "app: started\n\tmore")))
         assertTrue(Regex("""^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} app: started\n    \tmore\n$""").matches(text))
     }
+
+    @Test fun sinceTheLastGameStarted() {
+        val entries = listOf(LogFiles.Entry(5, "game: starting a NES game"), LogFiles.Entry(1, "app: started"), LogFiles.Entry(9, "game: failed: no"),
+            LogFiles.Entry(7, "game: starting a SNES game"), LogFiles.Entry(8, "core: hello"))
+        assertEquals(listOf(7L, 8L, 9L), LogFiles.since(entries, "game: starting").map { it.time })
+        assertEquals("the last ones when no game started", listOf(1L, 5L), LogFiles.since(entries.take(2), "nothing").map { it.time })
+        assertEquals(listOf(8L, 9L), LogFiles.since(entries, "game: starting", most = 2).map { it.time })
+    }
 }

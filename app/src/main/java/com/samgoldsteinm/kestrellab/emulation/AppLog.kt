@@ -187,6 +187,17 @@ object AppLog {
         return target
     }
 
+    /**
+     * What the app and the emulator wrote since the last game started, readable and with nothing that signs in anywhere:
+     * the details of a game that didn't start. Off the main thread.
+     */
+    fun sinceGameStart(): String = runCatching {
+        val entries = ArrayList<LogFiles.Entry>()
+        file?.let { entries += LogFiles.parse(it.text()) }
+        runCatching { if (ring.isFile) entries += LogFiles.parse(LogFiles.unroll(ring.readBytes())) }
+        LogFiles.readable(LogFiles.since(entries, "game: starting")).trimEnd()
+    }.getOrDefault("")
+
     /** A short note to go with the file: the version, and the last crash if there was one. */
     private fun summary(): String {
         val crash = folder.listFiles { f -> f.name.endsWith(".log") }.orEmpty().flatMap { LogFiles.parse(runCatching { it.readText() }.getOrDefault("")) }

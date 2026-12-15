@@ -44,7 +44,7 @@ fun HelpScreen() {
             }
         }
         Card("Still stuck?") {
-            LinkRow("Report a problem", "An email with this device's details") { Reports.problem() }
+            LinkRow("Report a problem", "A short form, sent through the share sheet with this device's details") { Reports.problem() }
             LinkRow("Share the app's log", "The last minutes of what Kestrel Lab and its emulators did, and any crash") {
                 com.samgoldsteinm.kestrellab.emulation.AppLog.share(context)
             }
