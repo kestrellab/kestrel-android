@@ -92,6 +92,10 @@ RetroAchievements: rcheevos v12.5.0 by RetroAchievements.org (https://github.com
 built from its source at the tag; app/src/main/cpp/ra/kestrel_ra.c is Kestrel Lab's own layer over it, from the iPhone
 and Windows apps.
 The QR code is drawn with ZXing core, by the ZXing authors, under the Apache License 2.0.
+Archives (7z, tar, gzip, bzip2, xz) are opened with Apache Commons Compress 1.28.0 (https://commons.apache.org/proper/commons-compress/),
+with Apache Commons IO 2.20.0 and Apache Commons Lang 3.18.0, all by The Apache Software Foundation under the Apache License 2.0,
+and XZ for Java 1.10 by Lasse Collin and its contributors (https://tukaani.org/xz/java.html), 0BSD. All are pure Java, taken from
+Maven Central at those versions; their notices are in app/src/main/assets/licenses.
 Nunito is by the Nunito Project Authors, under the SIL Open Font License 1.1.
 Box art is looked up by name in the libretro-thumbnails collection; none is included.
 

@@ -13,3 +13,5 @@ signing.properties
 /app/src/main/assets/engines/
 /app/src/main/assets/licenses/*
 !/app/src/main/assets/licenses/Nunito-OFL.txt
+!/app/src/main/assets/licenses/Apache_Commons_Compress.txt
+!/app/src/main/assets/licenses/XZ_for_Java.txt

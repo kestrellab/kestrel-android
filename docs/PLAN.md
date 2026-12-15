@@ -21,7 +21,7 @@ and how far the work is. It is kept up to date with each build.
 
 1. Phones as controllers: the rest of what the iPhone has (the row below).
 2. Online play for Saturn, Nintendo 64, GameCube, Neo Geo CD, then Arcade.
-3. Smaller gaps: achievements for discs, changing discs, picture-in-picture, 7z, collections and genres, cheats and picture
+3. Smaller gaps: achievements for discs, changing discs, picture-in-picture, collections and genres, cheats and picture
    adjust, touch-button editing and skins, a core per console and game.
    Console save folders in sync (Wi-Fi and Drive), with the iPhone's rule ids and slots: psp, wii, wiiu, vita, the
    GameCube and PS2 cards, and iphoneos-save/<bundle id> (touchHLE's Saves/<bundle id>/ folder, a whole folder like psp).
@@ -39,8 +39,8 @@ and how far the work is. It is kept up to date with each build.
 | Game page | Cover, facts, saves, rename, remove. To do: wide art, notes, cheats, per-game settings, compatibility |
 | Box art by name | libretro-thumbnails, written. SteamGridDB and ScreenScraper need logins, kept in GitHub secrets: to do |
 | Collections, genres, release years | To do |
-| Adding games | Android's folder picker. Games stay where they are and are read in place. Zip: written. 7z: to do |
-| What's new, tips, welcome pages, help and feedback, 9 languages | What's new (docs/whats-new.md, bundled by the build), help, the report form (share sheet) and feedback written. Welcome pages and tips: to do. English only |
+| Adding games | Android's folder picker. Games stay where they are and are read in place. Zip: written. 7z, tar, gzip, xz, bzip2 and zips or 7z files with a password: written (Apache Commons Compress and XZ for Java), unpacked into Games › Unpacked after a list of what was found. RAR: left out (no unpacker with a licence that fits GPL-3.0 without adding native code) |
+| What's new, tips, welcome pages, help and feedback, 9 languages | What's new (docs/whats-new.md, bundled by the build), help, the report form (share sheet), feedback, the welcome tour and the Adding games guide written. Tips: to do. English only |
 
 ### Playing
 
@@ -50,11 +50,11 @@ and how far the work is. It is kept up to date with each build.
 | Touch buttons, skins, moving buttons | One built-in set with size and opacity. Editing and skins: to do |
 | Controllers, remapping, several players | Standard Android controllers, with mappings for a console or a game, rumble and held touch buttons |
 | Save states, resume | Written. Each records its core; another core refuses it with a sentence |
-| Run-ahead, screen effects, sound delay, language, per-game settings, clock, frame rate | Written. The offer to turn one off when a game slows, with Keep per game: written. To do: the effects' live preview in Settings |
+| Run-ahead, screen effects, sound delay, language, per-game settings, clock, frame rate | Written. The offer to turn one off when a game slows, with Keep per game: written. The effects' live preview in their list (the same shader, on a sample or the game's picture): written |
 | Rewind and its timeline | Written: the moments are kept in the host, `ui/Rewind.kt` shows them |
 | Cheats, picture adjust, core options | To do (step 5) |
 | Save backup and import | Written: `library/SaveFiles.kt`. A backup has the iPhone's layout; save states are only for this app |
-| Settings still to port | Welcome pages. Kestrel Labs has Show touches; heavy rewind and PS2 speed-ups for any game: to do |
+| Settings still to port | Kestrel Labs has Show touches; heavy rewind and PS2 speed-ups for any game: to do |
 | Core choice per console and game | To do, after the first core of each console |
 | RetroAchievements | Written: rcheevos v12.5.0, cartridge games, challenge badges, the list of consoles. Discs: to do. Signing in not yet tried |
 | Picture in Picture, playing on a TV | Second display written. Picture-in-picture: to do |
