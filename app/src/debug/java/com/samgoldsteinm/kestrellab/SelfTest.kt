@@ -340,7 +340,7 @@ object SelfTest {
         withContext(Dispatchers.IO) { Native.stop() }
         // The match's boot, exactly as the netplay-large part's (recordings): the room's clock, an empty card folder,
         // the room's options and the seed.
-        suspend fun match(): List<String>? {
+        suspend fun match(label: String): List<String>? {
             Native.env("KESTREL_NETPLAY_RTC", "1000000000")
             Native.env("KESTREL_NETPLAY_GCI_A", File(KestrelApp.context.cacheDir, "stir-card").apply { deleteRecursively(); mkdirs() }.path)
             val problem = withContext(Dispatchers.IO) {
@@ -356,9 +356,13 @@ object SelfTest {
             val checks = frames / 120
             check("GameCube plays the recording through", found.size == checks * 2 + 2, found.size)
             if (found.size != checks * 2 + 2) return null
+            // The first check's state and memory, to find where two boots differ (tools/selftest.sh takes them).
+            KestrelApp.context.getExternalFilesDir("netdump")?.let { dump ->
+                File(dump, "gamecube-$label-00120.state").writeBytes(found[checks * 2]); File(dump, "gamecube-$label-00120.ram").writeBytes(found[checks * 2 + 1])
+            }
             return (0 until checks).map { i -> found[i * 2 + 1].joinToString("") { "%02x".format(it) } }
         }
-        val afterClose = match()
+        val afterClose = match("after-close")
         val log = withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.emulation.AppLog.sinceGameStart() }
         check("the early close was undone", log.contains("the boot was undone"), log.lines().filter { "BOOT" in it }.takeLast(3))
         check("the match's boot registers no event twice", !log.contains("already registered"), log.lines().filter { "already registered" in it }.take(2))
@@ -368,7 +372,7 @@ object SelfTest {
         // For tools/selftest.sh, to set beside the netplay-large part's lines from a fresh start of the app.
         afterClose?.forEachIndexed { i, memory -> say("AFTER-CLOSE gamecube ${(i + 1) * 120} $memory") }
         // And a match boot after a game that ended normally, as an iPhone host's is.
-        val afterGame = match()
+        val afterGame = match("after-game")
         if (afterClose != null && afterGame != null) {
             val differ = afterClose.indices.firstOrNull { afterClose[it] != afterGame[it] }
             check("a match boot after an early close has the same memory as one after a whole game", differ == null, differ?.let { "first at frame ${(it + 1) * 120}" })
