@@ -25,6 +25,8 @@ object Discs {
 
     /** A file beside this one, or null when there is no permission for its folder. */
     fun beside(uri: Uri, name: String): Uri? = runCatching {
+        // A file of the app's own, such as one unpacked from an archive.
+        if (uri.scheme == "file") return java.io.File(java.io.File(uri.path!!).parentFile, name.replace('\\', '/').removePrefix("./")).takeIf { it.isFile }?.let(Uri::fromFile)
         if (!DocumentsContract.isTreeUri(uri)) return null
         val id = DocumentsContract.getDocumentId(uri)
         val cut = maxOf(id.lastIndexOf('/'), id.lastIndexOf(':'))

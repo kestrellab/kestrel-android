@@ -154,10 +154,39 @@ object TexturePacks {
         return if (files == 0) null else Installed(folders.map { it.name }.sorted(), files, bytes)
     }
 
-    /** Where a pack comes from: a zip, or a folder picked with Android's folder picker. */
+    /** Where a pack comes from: a zip, a folder picked with Android's folder picker, or a folder an archive was unpacked into. */
     sealed interface Source
     class Zip(val uri: Uri) : Source
     class Tree(val uri: Uri) : Source
+    class Folder(val dir: File) : Source
+    /** A 7z, tar or other archive ([Archives]), unpacked beside the console's packs while it is copied. */
+    class Archive(val uri: Uri, val name: String) : Source
+
+    /** Unpacks an [Archive] into a hidden folder in the console's folder. Throws [PackPlan.Problem] with words for the player. */
+    private fun unpackArchive(source: Archive, console: File): File {
+        val resolver = KestrelApp.context.contentResolver
+        val head = runCatching { resolver.openInputStream(source.uri)!!.use { it.readNBytes(512) } }.getOrDefault(ByteArray(0))
+        val kind = com.samgoldsteinm.kestrellab.library.Archives.kind(source.name, head) ?: throw PackPlan.Problem("That isn't an archive Kestrel Lab can open.")
+        val size = runCatching { resolver.openFileDescriptor(source.uri, "r")?.use { it.statSize } }.getOrNull() ?: 0L
+        val dir = File(console, ".unpacking").apply { deleteRecursively(); mkdirs() }
+        try {
+            com.samgoldsteinm.kestrellab.library.Archives.unpack(com.samgoldsteinm.kestrellab.library.AddFiles.sourceOf(source.uri, size), kind, source.name, dir, null,
+                com.samgoldsteinm.kestrellab.library.Archives.Watch(room = { console.usableSpace }, margin = 64L shl 20))
+        } catch (e: com.samgoldsteinm.kestrellab.library.Archives.Locked) {
+            dir.deleteRecursively(); throw PackPlan.Problem("It has a password. Add it in Settings, Add files, which asks for the password.")
+        } catch (e: com.samgoldsteinm.kestrellab.library.Archives.Full) {
+            dir.deleteRecursively(); throw PackPlan.Problem("There isn't enough space to unpack it.")
+        } catch (e: com.samgoldsteinm.kestrellab.library.Archives.Problem) {
+            dir.deleteRecursively(); throw PackPlan.Problem(e.message!!)
+        } catch (e: IOException) {
+            dir.deleteRecursively(); throw PackPlan.Problem("It couldn't be unpacked: it may be damaged or incomplete.")
+        }
+        return dir
+    }
+
+    /** Every file below an unpacked folder: its path in it, as a zip's would be, the file, and its size. */
+    private fun files(dir: File): List<Triple<String, Uri, Long>> = dir.walkTopDown().maxDepth(16).filter { it.isFile }.take(500_000)
+        .map { Triple(it.relativeTo(dir).invariantSeparatorsPath, Uri.fromFile(it), it.length()) }.toList()
 
     class Added(val id: String, val files: Int, val bytes: Long, val left: Int)
 
@@ -189,6 +218,8 @@ object TexturePacks {
     /** The paths in a pick, without copying anything. Throws [PackPlan.Problem] for a zip that can't be read. */
     fun paths(source: Source): List<String> = when (source) {
         is Tree -> walk(source.uri).map { it.first }
+        is Folder -> files(source.dir).map { it.first }
+        is Archive -> throw PackPlan.Problem("That archive has to be unpacked first.")
         is Zip -> try {
             KestrelApp.context.contentResolver.openInputStream(source.uri)!!.use { input ->
                 ZipInputStream(input.buffered()).use { zip -> generateSequence { zip.nextEntry }.filter { !it.isDirectory }.map { it.name }.take(500_000).toList() }
@@ -203,7 +234,8 @@ object TexturePacks {
      */
     fun install(game: Game, source: Source, id: String?, counted: (Int) -> Unit = {}): Added {
         val console = folder(game.system)?.apply { mkdirs() } ?: throw PackPlan.Problem("${game.system.label} games can't use texture packs.")
-        val listed = if (source is Tree) walk(source.uri) else null
+        val unpacked = if (source is Archive) unpackArchive(source, console) else null
+        val listed = when (source) { is Tree -> walk(source.uri); is Folder -> files(source.dir); is Archive -> files(unpacked!!); is Zip -> null }
         val plan = PackPlan.plan(listed?.map { it.first } ?: paths(source), game.system, id)
         if (!safe(plan.id) || '/' in plan.id) throw PackPlan.Problem("That pack's name can't be used as a folder name.")
         val wanted = plan.files.toMap()
@@ -241,6 +273,7 @@ object TexturePacks {
             throw PackPlan.Problem("That zip can't be opened.")
         } finally {
             staging.deleteRecursively()
+            unpacked?.deleteRecursively()
         }
         if (readId(game) != plan.id) names.edit().putString(game.id, plan.id).apply()
         counted(count)

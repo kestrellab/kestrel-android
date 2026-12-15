@@ -142,4 +142,6 @@ object Places {
 
     const val GAMES = "Games"
     const val DRIVE = "Drive"
+    /** In Games: what was unpacked from the archives the player added, a folder for each. */
+    const val UNPACKED = "Unpacked"
 }

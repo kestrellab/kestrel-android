@@ -57,7 +57,10 @@ class AddGames(val folder: () -> Unit, val files: () -> Unit)
 @Composable
 fun rememberAddGames(): AddGames {
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(Library::addFolder) }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) Library.addFiles(it) }
+    // Files picked go to Add files' list, to be checked before they are added; archives are opened there.
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        if (it.isNotEmpty()) { com.samgoldsteinm.kestrellab.library.AddFiles.pending = it; App.open(Page.AddFiles) }
+    }
     return remember(folder, files) {
         AddGames({ open { folder.launch(null) } }, { open { files.launch(arrayOf("*/*")) } })
     }

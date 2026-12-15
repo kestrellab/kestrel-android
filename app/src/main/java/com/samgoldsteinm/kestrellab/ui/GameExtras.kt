@@ -125,7 +125,15 @@ fun TexturePackCard(game: Game) {
             changed++
         }
     }
-    val zip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { add(TexturePacks.Zip(it)) } }
+    val zip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { picked ->
+            val name = runCatching {
+                context.contentResolver.query(picked, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+            }.getOrNull().orEmpty()
+            // A zip is read as it is; a 7z or other archive is unpacked first.
+            add(if (name.isEmpty() || name.endsWith(".zip", true)) TexturePacks.Zip(picked) else TexturePacks.Archive(picked, name))
+        }
+    }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { add(TexturePacks.Tree(it)) } }
     val dolphin = game.system == GameSystem.GameCube || game.system == GameSystem.Wii
 
@@ -140,14 +148,15 @@ fun TexturePackCard(game: Game) {
             else -> "None yet."
         }, 15f, weight = 600)
         Txt(when {
-            dolphin -> "Packs made for Dolphin: pictures named tex1_….png or .dds. Pick the pack's zip or folder; Kestrel Lab puts it under the game's ID and leaves out other files."
-            game.system == GameSystem.N64 -> "Packs made for GLideN64: a folder of PNGs. Pick its zip or folder; it goes under the name inside the game file."
-            else -> "Pick the pack's zip or folder; Kestrel Lab puts it under the game's ID and leaves out other files."
+            dolphin -> "Packs made for Dolphin: pictures named tex1_….png or .dds. Pick the pack's zip, 7z or folder; Kestrel Lab puts it under the game's ID and leaves out other files."
+            game.system == GameSystem.N64 -> "Packs made for GLideN64: a folder of PNGs. Pick its zip, 7z or folder; it goes under the name inside the game file."
+            else -> "Pick the pack's zip, 7z or folder; Kestrel Lab puts it under the game's ID and leaves out other files."
         } + if (id == null && installed == null) " This game's file doesn't say its ID, so the pack's folder has to be named with it." else "", 12f, weight = 500, colour = Color.White.copy(alpha = 0.6f))
         if (installed != null) SwitchRow("HD textures", "Used the next time this game starts. Big packs need a lot of memory.", on) { GameSettings.change(game) { copy(hdTextures = it) } }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(if (installed == null) "Add a zip" else "Replace from a zip") {
-                if (adding == null) runCatching { zip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }.onFailure { App.notice = "This device has no file picker." }
+            Pill(if (installed == null) "Add a zip or 7z" else "Replace from a zip or 7z") {
+                if (adding == null) runCatching { zip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/x-7z-compressed", "application/x-tar",
+                    "application/gzip", "application/x-xz", "application/x-bzip2", "application/octet-stream")) }.onFailure { App.notice = "This device has no file picker." }
             }
             Pill(if (installed == null) "Add a folder" else "Replace from a folder") {
                 if (adding == null) runCatching { folder.launch(null) }.onFailure { App.notice = "This device has no file picker." }

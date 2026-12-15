@@ -202,7 +202,8 @@ object Library {
     }.getOrDefault(folder)
 
     /** Where a game came from, in the player's words. */
-    fun origin(game: Game): String = if (game.isCopy) "From another device"
+    fun origin(game: Game): String = if (game.isCopy && "/${Places.GAMES}/${Places.UNPACKED}/" in game.uri) "Unpacked from an archive you added"
+        else if (game.isCopy) "From another device"
         else data.folders.firstOrNull { game.uri.startsWith(it) }?.let { "From the folder " + folderName(it) } ?: "A file you added"
 
     /** Jump back in: last played first, then favourites, then what was added last. */
@@ -424,17 +425,8 @@ object Library {
             }
         }
         keep()
-        // Each set of discs as one game: the lists of the .m3u games read again, then the later discs left out.
-        val lists = withContext(Dispatchers.IO) { data.games.filter { it.entry == null && it.extension == "m3u" }.associate { it.id to DiscSets.listed(it) } }
-        discLists.putAll(lists.filterValues { it != null }.mapValues { it.value!! })
-        val tidy = grouped(data.games)
-        if (tidy.size != data.games.size) {
-            change(data.copy(games = tidy))
-            val left = tidy.mapTo(mutableSetOf()) { it.id }
-            added.retainAll { it.id in left }
-        }
+        settle(added)
         if (tally.opened.isNotEmpty()) change(data.copy(opened = data.opened + tally.opened))
-        if (added.isNotEmpty()) Manuals.gamesAdded(added)
         progress = null
         if (quiet && added.isEmpty()) return
         val lines = mutableListOf(when (added.size) {
@@ -450,6 +442,60 @@ object Library {
         if (!quiet && tally.big > 0) lines += "${tally.big} big ${if (tally.big == 1) "zip is" else "zips are"} in the cloud: copy ${if (tally.big == 1) "it" else "them"} to this device to add ${if (tally.big == 1) "it" else "them"}."
         if (!quiet && tally.unreadable > 0) lines += "${tally.unreadable} couldn't be read."
         App.notice = lines.joinToString(" ")
+    }
+
+    /** After games are added: each set of discs as one game, and manuals looked for. `added` keeps only those still shown. */
+    private suspend fun settle(added: MutableList<Game>) {
+        // The lists of the .m3u games read again, then the later discs left out.
+        val lists = withContext(Dispatchers.IO) { data.games.filter { it.entry == null && it.extension == "m3u" }.associate { it.id to DiscSets.listed(it) } }
+        discLists.putAll(lists.filterValues { it != null }.mapValues { it.value!! })
+        val tidy = grouped(data.games)
+        if (tidy.size != data.games.size) {
+            change(data.copy(games = tidy))
+            val left = tidy.mapTo(mutableSetOf()) { it.id }
+            added.retainAll { it.id in left }
+        }
+        if (added.isNotEmpty()) Manuals.gamesAdded(added)
+    }
+
+    // ---- Looking before adding (Add files' list) -------------------------------------------------------------------
+
+    /** What a file would add: its games, not yet in the library; and when there are none, why, in words for the player. */
+    class Look(val games: List<Game>, val reason: String?, /** A zip whose games are discs, which have to be taken out to be played. */ val zippedDiscs: Boolean = false)
+
+    /** Looks at one file without adding anything; only a console's system file among them is kept, as always. Off the main thread. */
+    fun look(uri: Uri, name: String, size: Long): Look {
+        val tally = Tally()
+        val games = try { recognise(Found(uri, name, size), tally) } catch (e: Exception) { return Look(emptyList(), "It couldn't be read.") }
+        if (games.isNotEmpty()) return Look(games, null)
+        val reason = when {
+            SystemFiles.named(name) != null -> null
+            tally.zipped > 0 -> "The discs in this zip have to be taken out to be played."
+            tally.later > 0 -> "This version of Kestrel Lab doesn't play this console's games yet."
+            tally.unclear > 0 -> "This disc doesn't say which console it is for."
+            tally.parts > 0 -> "This disc is made of several files: choose its folder with Add a folder instead."
+            name.substringAfterLast('.', "").lowercase() in setOf("bin", "rom") -> "A .${name.substringAfterLast('.').lowercase()} file doesn't say which console it is for."
+            else -> "Kestrel Lab doesn't know what this file is."
+        }
+        return Look(emptyList(), reason, tally.zipped > 0)
+    }
+
+    /** A game made by hand from a file whose console the player chose. */
+    fun candidate(uri: Uri, name: String, size: Long, system: GameSystem): Game = make(Found(uri, name, size), null, name, system, size)
+
+    /** The same game, its file now at `uri` (moved out of the folder it was unpacked into). */
+    fun movedTo(game: Game, uri: Uri): Game = game.copy(id = idOf(uri.toString() + "|" + (game.entry ?: "")), uri = uri.toString())
+
+    /** Adds games looked at before (see [look]) and checked by the player. How many are new in the library. */
+    suspend fun addLooked(games: List<Game>): Int = withContext(Dispatchers.Main) {
+        val known = data.games.mapTo(mutableSetOf()) { it.id }
+        val now = System.currentTimeMillis()
+        val fresh = games.filter { known.add(it.id) }.map { it.copy(addedAt = now) }
+        if (fresh.isEmpty()) return@withContext 0
+        change(data.copy(games = data.games + fresh, removed = data.removed - fresh.mapTo(mutableSetOf()) { it.id }))
+        val added = fresh.toMutableList()
+        settle(added)
+        added.size
     }
 
     /** The discs each .m3u game lists, as last read. */

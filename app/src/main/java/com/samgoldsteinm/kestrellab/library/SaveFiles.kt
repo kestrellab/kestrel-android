@@ -240,7 +240,7 @@ object SaveImport {
     private val states = Regex("""(state\d*|st\d|ss\d|sav\d|\d{3}|savestate|oops|ppst|p2s|dst|frz|gs\d|state\.auto)""")
 
     /** Copies what was picked and works out which game each save is for. Away from the main thread. */
-    fun scan(picked: List<Uri>): Scan {
+    fun scan(picked: List<Uri>, unpacked: List<Pair<String, File>> = emptyList()): Scan {
         folder.deleteRecursively()
         folder.mkdirs()
         val found = mutableListOf<Found>()
@@ -351,12 +351,26 @@ object SaveImport {
             val name = nameOf(uri)
             val file = File(folder, "p${serial++}")
             copy(uri, file)
-            if (!name.endsWith(".zip", ignoreCase = true)) { take(name, file); continue }
+            val archive = if (name.substringAfterLast('.', "").lowercase() in Archives.endings) Archives.kind(name, start(file, 512)) ?: Archives.kind(name, ByteArray(0)) else null
+            if (archive == null) { take(name, file); continue }
             val into = File(folder, "z${serial++}").apply { mkdirs() }
-            if (!unzip(file, into)) left += name to "This zip can't be opened, or is too large."
-            else walk(into, name, name.substringBeforeLast('.'), 0)
+            if (archive == Archives.Kind.Zip) {
+                if (!unzip(file, into)) left += name to "This zip can't be opened, is too large, or has a password. Add it in Settings, Add files, which asks for the password."
+                else walk(into, name, name.substringBeforeLast('.'), 0)
+            } else try {
+                Archives.unpack(Archives.Source.of(file), archive, name, into, null, Archives.Watch(room = { folder.usableSpace }, margin = 64L shl 20))
+                walk(into, name, name.substringBeforeLast('.'), 0)
+            } catch (locked: Archives.Locked) {
+                left += name to "It has a password. Add it in Settings, Add files, which asks for the password."
+            } catch (full: Archives.Full) {
+                left += name to "There isn't enough space to unpack it."
+            } catch (e: IOException) {
+                left += name to (if (e is Archives.Problem) e.message!! else "This archive can't be opened.")
+            }
             file.delete()
         }
+        // Archives Add files has unpacked already, each with its name.
+        for ((name, dir) in unpacked) walk(dir, name, name.substringBeforeLast('.'), 0)
         // Folder saves of consoles with no game in the library can't go anywhere.
         val known = Library.games.map { it.system }.toSet()
         val (usable, homeless) = found.partition { it.systems.any(known::contains) }
