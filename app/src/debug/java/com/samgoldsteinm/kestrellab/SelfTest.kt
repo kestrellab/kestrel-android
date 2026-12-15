@@ -153,7 +153,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -242,6 +242,64 @@ object SelfTest {
                 File(dump, "${console.id}-00120.state").writeBytes(found[checks * 2]); File(dump, "${console.id}-00120.ram").writeBytes(found[checks * 2 + 1])
             }
         }
+    }
+
+    /** GameCube games closed straight after they start, as a guest's game is when the match starts it again, or a player
+     *  who leaves while it loads: before its first frame and a second in, with and without a texture pack (dolphin-0016). */
+    private suspend fun quickClose() {
+        val root = File(KestrelApp.context.filesDir, "quick-close").apply { deleteRecursively(); mkdirs() }
+        val system = File(root, "system").apply { mkdirs() }
+        val content = File(root, "content").apply { mkdirs() }
+        val program = KestrelApp.context.assets.open("netplay/gamecube/stir.dol").use { it.readBytes() }
+        val file = File(root, "stir.dol").apply { writeBytes(program) }
+        // A texture pack of our own for the program (Dolphin names a .dol's game "ID-" and its file's name): tiny pictures.
+        fun saves(pack: Boolean) = File(root, if (pack) "saves-pack" else "saves").apply {
+            mkdirs()
+            if (pack) {
+                val folder = File(this, "User/Load/Textures/ID-stir").apply { mkdirs() }
+                val picture = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF3366CC.toInt()) }
+                for (i in 0 until 24) File(folder, "tex1_4x4_%016x_14.png".format(0x1234567L * (i + 1))).outputStream().use {
+                    picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }
+        }
+        Native.env("KESTREL_NETPLAY_RTC", null)
+        Native.env("KESTREL_NETPLAY_GCI_A", null)
+        val room = OnlinePlay.roomOptions(GameSystem.GameCube)
+        suspend fun once(label: String, pack: Boolean, cache: Boolean, playFor: Long) {
+            val options = room + mapOf("dolphin_load_custom_textures" to if (pack) "enabled" else "disabled",
+                "dolphin_cache_custom_textures" to if (cache) "enabled" else "disabled")
+            val problem = withContext(Dispatchers.IO) {
+                Native.start("libdolphin_libretro.so", program, file.path, system.path, saves(pack).path, "", content.path,
+                    options.flatMap { listOf(it.key, it.value) }.toTypedArray(), false)
+            }
+            check("GameCube starts ($label)", problem == null, problem)
+            if (problem != null) return
+            if (playFor > 0) Native.run(true)
+            delay(if (playFor > 0) playFor else 1000)
+            val frames = Native.frames()
+            say("closing the GameCube game ($label) after $frames frames")
+            withContext(Dispatchers.IO) { Native.run(false); Native.stop() }
+            check("GameCube closes ($label)", true)
+        }
+        once("a second in, no pack", pack = false, cache = false, playFor = 1000)
+        repeat(3) { once("before its first frame, no pack, ${it + 1}", pack = false, cache = false, playFor = 0) }
+        repeat(3) { once("before its first frame, with a pack, ${it + 1}", pack = true, cache = false, playFor = 0) }
+        once("before its first frame, a pack read ahead", pack = true, cache = true, playFor = 0)
+        repeat(2) { once("a second in, with a pack, ${it + 1}", pack = true, cache = false, playFor = 1000) }
+        // And a game started after all that plays.
+        val problem = withContext(Dispatchers.IO) {
+            Native.start("libdolphin_libretro.so", program, file.path, system.path, saves(true).path, "", content.path,
+                (room + mapOf("dolphin_load_custom_textures" to "enabled")).flatMap { listOf(it.key, it.value) }.toTypedArray(), false)
+        }
+        check("GameCube starts again after being closed early", problem == null, problem)
+        if (problem == null) {
+            Native.run(true)
+            val played = wait(90) { Native.frames() >= 120 }
+            check("and plays", played, Native.frames())
+            withContext(Dispatchers.IO) { Native.run(false); Native.stop() }
+        }
+        root.deleteRecursively()
     }
 
     private suspend fun everything() {
