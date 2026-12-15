@@ -86,8 +86,8 @@ object Session {
                     withContext(Dispatchers.Main) { matchSave = battery }
                     // Dolphin's determinism patch (dolphin-0010) reads the room's clock and slot A's folder from these.
                     if (game.system == GameSystem.GameCube) {
-                        Os.setenv("KESTREL_NETPLAY_RTC", clock.coerceAtLeast(1).toString(), true)
-                        Os.setenv("KESTREL_NETPLAY_GCI_A", saves.path, true)
+                        Native.env("KESTREL_NETPLAY_RTC", clock.coerceAtLeast(1).toString())
+                        Native.env("KESTREL_NETPLAY_GCI_A", saves.path)
                     }
                     again(saves.path, battery.path, roomLater.flatMap { listOf(it.key, it.value) }.toTypedArray() + matchOptions(game.system, clock))
                 }
@@ -252,8 +252,8 @@ object Session {
                     // This emulator opens the disc's own file, not the .cue that names it.
                     val file = if (game.system == GameSystem.Ps2 && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
                     // Only a large console's match sets these (restartForMatch).
-                    Os.unsetenv("KESTREL_NETPLAY_RTC")
-                    Os.unsetenv("KESTREL_NETPLAY_GCI_A")
+                    Native.env("KESTREL_NETPLAY_RTC", null)
+                    Native.env("KESTREL_NETPLAY_GCI_A", null)
                     Achievements.prepare(game.system, online != null)
                     // The same start, with another save folder and save file and more options: a large console's match.
                     val begin = { folder: String, battery: String, more: Array<String> ->

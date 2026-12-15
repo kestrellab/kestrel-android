@@ -18,6 +18,7 @@
 #include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <deque>
@@ -2180,6 +2181,13 @@ JNI(void, viewport)(JNIEnv *, jobject, jint left, jint top, jint right, jint bot
 
 JNI(void, run)(JNIEnv *, jobject, jboolean on) { if (auto host = game()) host->run(on); }
 JNI(void, reset)(JNIEnv *, jobject) { if (auto host = game()) host->restart(); }
+// An environment variable the cores read (KESTREL_NETPLAY_RTC and so on), set here rather than with Os.setenv: on a device
+// that runs this app's ARM code by translation (an x86 emulator or Chromebook), that code has a C library and an
+// environment of its own, which Java's Os.setenv never reaches. Null unsets it.
+JNI(void, env)(JNIEnv *env, jobject, jstring name, jstring value) {
+    const std::string key = text(env, name);
+    if (value) setenv(key.c_str(), text(env, value).c_str(), 1); else unsetenv(key.c_str());
+}
 JNI(void, option)(JNIEnv *env, jobject, jstring key, jstring value) {
     auto host = game();
     if (!host) return;

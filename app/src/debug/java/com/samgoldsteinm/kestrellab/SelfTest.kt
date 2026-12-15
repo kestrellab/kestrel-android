@@ -199,11 +199,11 @@ object SelfTest {
             // A room's clock, as a match sets it, so two starts agree.
             // And an empty card folder, as a match always gives: without one, a new card takes the device's own clock.
             if (console.id == GameSystem.GameCube.id) {
-                android.system.Os.setenv("KESTREL_NETPLAY_RTC", "1000000000", true)
-                android.system.Os.setenv("KESTREL_NETPLAY_GCI_A", File(KestrelApp.context.cacheDir, "stir-card").apply { deleteRecursively(); mkdirs() }.path, true)
+                Native.env("KESTREL_NETPLAY_RTC", "1000000000")
+                Native.env("KESTREL_NETPLAY_GCI_A", File(KestrelApp.context.cacheDir, "stir-card").apply { deleteRecursively(); mkdirs() }.path)
             } else {
-                android.system.Os.unsetenv("KESTREL_NETPLAY_RTC")
-                android.system.Os.unsetenv("KESTREL_NETPLAY_GCI_A")
+                Native.env("KESTREL_NETPLAY_RTC", null)
+                Native.env("KESTREL_NETPLAY_GCI_A", null)
             }
             val problem = withContext(Dispatchers.IO) {
                 // blueMSX reads its machines and C-BIOS from the files that come with the app.
