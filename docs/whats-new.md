@@ -1,3 +1,5 @@
+- Touch buttons' look shows a small preview of each look, drawn as the touch buttons are, in a game's menu and in Settings.
+- Save states can be imported from a file on a game's page (RetroArch's states too), and shared: hold a state, or press X on it, to share or delete it.
 - Fixed: a game whose "where you left it" save state closes the app while loading, such as one made by an earlier GameCube emulator, now starts from the beginning the next time; the state stays in its save states.
 - Old iPhone games: games that open Game Center's leaderboard or achievements screen, such as Flappy Bird, carry on instead of stopping.
 - Home: in the Cinema look, a controller outlines only the game in front, not the whole row.
