@@ -153,7 +153,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = true); else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -377,7 +377,7 @@ object SelfTest {
     /** Two GameCube match boots in one start of the app, with the options an iPhone host gives its room (one thread): the
      *  first as a guest's (a cold start), the second as a host's, whose match starts the game again after playing it. A
      *  room compares their memory every 120 frames. */
-    private suspend fun matchBoots(short: Boolean = false) {
+    private suspend fun matchBoots(short: Int = 0) {
         val assets = KestrelApp.context.assets
         val record = java.nio.ByteBuffer.wrap(assets.open("netplay/recording.kinp").use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         check("the recording is one", record.int == 0x504E494B && record.get() == 1.toByte())
@@ -414,7 +414,7 @@ object SelfTest {
             memory.forEachIndexed { i, m -> say("BOOT $label ${(i + 1) * 120} $m") }
             return memory
         }
-        if (short) {
+        if (short != 0) {
             // A game that plays one frame, then the match's boot: is it the playing, or how long?
             Native.env("KESTREL_NETPLAY_RTC", "1000000000")
             Native.env("KESTREL_NETPLAY_GCI_A", File(KestrelApp.context.cacheDir, "stir-card").apply { deleteRecursively(); mkdirs() }.path)
@@ -424,10 +424,12 @@ object SelfTest {
             }
             check("GameCube starts for one frame", problem == null, problem)
             if (problem == null) {
-                withContext(Dispatchers.Default) { Native.recorded(pads.copyOf(players * 5), players) }
+                // 1: a frame with a state saved and loaded (recorded's middle); 2: a frame alone; 3: a frame, then a state saved.
+                if (short == 1) withContext(Dispatchers.Default) { Native.recorded(pads.copyOf(players * 5), players) }
+                else withContext(Dispatchers.Default) { Native.runQuietly(); if (short == 3) Native.state() }
                 withContext(Dispatchers.IO) { Native.stop() }
             }
-            boot("after-one-frame")
+            boot(when (short) { 1 -> "after-one-frame"; 2 -> "after-a-frame-alone"; else -> "after-a-frame-and-a-state" })
             root.deleteRecursively()
             return
         }
