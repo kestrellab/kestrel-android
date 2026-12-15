@@ -1765,15 +1765,19 @@ private:
             // The 3DS emulator opens the game only now, and speaks only when it couldn't.
             if (request.core.find("azahar") != std::string::npos && !said.empty()) return refused();
         }
-        // RetroAchievements, for a cartridge; not in a room, where every device must play alike. Its bytes when they are
-        // here, else the copy an emulator that opens the file itself was given (as on the PC). Discs come later.
+        // RetroAchievements; not in a room, where every device must play alike. A cartridge by its bytes when they are
+        // here, else the copy an emulator that opens the file itself was given (as on the PC); a disc read where it is,
+        // through kestrel_open (ra/kestrel_ra_discs.c), and hashed by rcheevos' own rules for its console.
         const unsigned console = raConsole.exchange(0);
         const bool disc = request.path.rfind("/kestrel-game/", 0) == 0;
-        if (console && !request.room && !disc) {
+        if (console && !request.room) {
             const auto memoryData = [](unsigned id) { return current ? current->core.get_memory_data(id) : nullptr; };
             const auto memorySize = [](unsigned id) { return current ? current->core.get_memory_size(id) : size_t(0); };
             const auto answer = [](int result, const char *message, void *) { raSay("game", result, message ? message : ""); };
-            if (game.data && game.size) {
+            if (disc) {
+                achieving = true;
+                kra_load_game(console, request.path.c_str(), memoryData, memorySize, answer, nullptr);
+            } else if (game.data && game.size) {
                 achieving = true;
                 kra_load_game_buffer(console, request.path.c_str(), static_cast<const uint8_t *>(game.data), game.size,
                     memoryData, memorySize, answer, nullptr);
@@ -2269,7 +2273,7 @@ extern "C" JNIEXPORT int kestrel_open(const char *name) {
 
 namespace {
 jclass achievements = nullptr;
-jmethodID raHttp = nullptr, raEvent = nullptr, raResult = nullptr;
+jmethodID raHttp = nullptr, raEvent = nullptr, raResult = nullptr, raEntries = nullptr;
 
 // Calls into Kotlin from whichever thread rcheevos is on.
 template <typename F> void inKotlin(F f) {
@@ -2305,7 +2309,8 @@ JNI(void, raInit)(JNIEnv *env, jobject) {
         raHttp = env->GetStaticMethodID(achievements, "http", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V");
         raEvent = env->GetStaticMethodID(achievements, "event", "(IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V");
         raResult = env->GetStaticMethodID(achievements, "result", "(Ljava/lang/String;ILjava/lang/String;)V");
-        if (!raHttp || !raEvent || !raResult) { env->ExceptionClear(); achievements = nullptr; return; }
+        raEntries = env->GetStaticMethodID(achievements, "entries", "(IILjava/lang/String;Ljava/lang/String;I)V");
+        if (!raHttp || !raEvent || !raResult || !raEntries) { env->ExceptionClear(); achievements = nullptr; return; }
     }
     kra_init(
         [](const char *url, const char *post, const char *type, void *request) {
@@ -2373,6 +2378,36 @@ JNI(jstring, raList)(JNIEnv *env, jobject) {
             clean(a.description) + "\t" + clean(a.unlocked ? a.badge_url : a.locked_badge_url) + "\t" + clean(a.progress) + "\n";
     }
     return env->NewStringUTF(out.c_str());
+}
+
+// The game's leaderboards, one a line: id, lower is better (1 or 0), title, description; tabs between.
+JNI(jstring, raLeaderboards)(JNIEnv *env, jobject) {
+    static kra_leaderboard list[256];
+    const int count = std::min(kra_leaderboards(list, 256), 256);
+    auto clean = [](const char *s) { std::string t(s); for (char &c : t) if (c == '\t' || c == '\n') c = ' '; return t; };
+    std::string out;
+    for (int i = 0; i < count; i++)
+        out += std::to_string(list[i].id) + "\t" + (list[i].lower_is_better ? "1" : "0") + "\t" + clean(list[i].title) + "\t" + clean(list[i].description) + "\n";
+    return env->NewStringUTF(out.c_str());
+}
+// One leaderboard's entries from the server: the top `count`, or `count` around the player. The answer comes to
+// Achievements.entries, on the thread that finished the request: its rows are rank, the player's own (1 or 0), name and
+// score, tabs between.
+JNI(void, raFetch)(JNIEnv *, jobject, jint board, jboolean around, jint count) {
+    kra_fetch_leaderboard(uint32_t(board), around ? 1 : 0, uint32_t(count),
+        [](int result, const char *message, const kra_leaderboard_entry *entries, int found, int total, void *context) {
+            auto clean = [](const char *s) { std::string t(s); for (char &c : t) if (c == '\t' || c == '\n') c = ' '; return t; };
+            std::string rows;
+            for (int i = 0; i < found; i++)
+                rows += std::to_string(entries[i].rank) + "\t" + (entries[i].is_user ? "1" : "0") + "\t" + clean(entries[i].user) + "\t" + clean(entries[i].score) + "\n";
+            const jint board = jint(intptr_t(context));
+            inKotlin([&](JNIEnv *env) {
+                jstring m = text(env, message), r = text(env, rows.c_str());
+                env->CallStaticVoidMethod(achievements, raEntries, board, jint(result), m, r, jint(total));
+                env->DeleteLocalRef(m);
+                env->DeleteLocalRef(r);
+            });
+        }, reinterpret_cast<void *>(intptr_t(board)));
 }
 
 // How many of the picture's shaders the graphics driver refused (the self-test asks).

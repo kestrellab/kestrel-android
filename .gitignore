@@ -15,3 +15,5 @@ signing.properties
 !/app/src/main/assets/licenses/Nunito-OFL.txt
 !/app/src/main/assets/licenses/Apache_Commons_Compress.txt
 !/app/src/main/assets/licenses/XZ_for_Java.txt
+!/app/src/main/assets/licenses/rcheevos.txt
+!/app/src/main/assets/licenses/libchdr.txt

@@ -81,6 +81,8 @@ object Native {
     external fun raGame(console: Int)
     external fun raUserAgentClause(): String
     external fun raList(): String
+    external fun raLeaderboards(): String
+    external fun raFetch(board: Int, around: Boolean, count: Int)
     external fun motion(ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
     /** The loudest sample played so far, for the self-test. */
     external fun peak(): Int

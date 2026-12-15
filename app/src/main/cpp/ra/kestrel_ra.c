@@ -11,7 +11,7 @@
 
 // Copied from the iPhone app (Tools/kestrel-ra) by way of the Windows app (kestrellab/kestrel-windows, native/kestrel-ra).
 // For Android: a game can be identified from the bytes the host already has (kra_load_game_buffer), and discs are
-// hashed by rcheevos' own reader for now (no kestrel_ra_discs.c).
+// read through kestrel_ra_discs.c, which opens the player's files through the host.
 
 // The memory lock: pthreads on Apple platforms, a slim reader/writer lock on Windows (no winpthread DLL to ship).
 #ifdef _WIN32
@@ -167,7 +167,7 @@ static void on_event(const rc_client_event_t *event, rc_client_t *c) {
     }
 }
 
-static void kra_use_disc_reader(void) {}
+void kra_use_disc_reader(void);
 
 static kra_log_fn hash_log;
 static void RC_CCONV on_hash_message(const char *message) { if (hash_log && message) hash_log(message); }

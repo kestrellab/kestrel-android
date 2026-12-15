@@ -1,6 +1,12 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +32,7 @@ import com.samgoldsteinm.kestrellab.emulation.Achievements
 @Composable
 fun AchievementsCard() {
     Card("RetroAchievements", "A free community site (retroachievements.org) with achievements for older games. Only your name and a sign-in token are kept " +
-        "on this device, never your password. Achievements are off in online rooms. Disc games come later.") {
+        "on this device, never your password. Achievements are off in online rooms.") {
         val user = Achievements.user
         if (user != null) {
             Txt("Signed in as $user · ${Achievements.points} points", 15f, weight = 600, modifier = Modifier.padding(vertical = 6.dp))
@@ -55,14 +61,76 @@ fun AchievementsCard() {
 /** Settings › Playing, under the sign-in: where achievements can be earned here. */
 @Composable
 fun AchievementConsolesCard() {
-    Card("Consoles with achievements", "Achievements load when a game starts. Disc games come later.") {
+    Card("Consoles with achievements", "Achievements load when a game starts. Disc games are recognised from the disc itself, as RetroAchievements lists them.") {
         Txt(Achievements.consoles().joinToString(", ") + ".", 14f, weight = 500, colour = Wafer.copy(alpha = 0.8f), modifier = Modifier.padding(vertical = 8.dp))
     }
 }
 
-/** Pause menu: the game's achievements, unlocked ones first. */
+/** Pause menu: the game's achievements, and its leaderboards when it has any. */
 @Composable
 fun AchievementsList() {
+    val boards = remember { Achievements.leaderboards() }
+    var showing by remember { mutableStateOf(false) }
+    if (boards.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
+        Choice("Achievements", !showing) { showing = false }
+        Choice("Leaderboards", showing) { showing = true }
+    }
+    if (showing) Leaderboards(boards) else AchievementRows()
+}
+
+@Composable
+private fun Choice(text: String, on: Boolean, action: () -> Unit) {
+    Box(Modifier.tap(17.dp, lift = 1.03f, action = action).height(34.dp).glass(17.dp, if (on) 0f else 0.2f, lifted = false)
+        .background(if (on) colours.u.copy(alpha = 0.45f) else Color.Transparent, RoundedCornerShape(17.dp)).padding(horizontal = 14.dp), Alignment.Center) {
+        Txt(text, 13f, weight = 700, lines = 1)
+    }
+}
+
+/** The game's leaderboards; one opened shows its Top 50, or the 50 around you. */
+@Composable
+private fun Leaderboards(boards: List<Achievements.Leaderboard>) {
+    var open by remember { mutableStateOf<Achievements.Leaderboard?>(null) }
+    var around by remember { mutableStateOf(false) }
+    val board = open
+    if (board == null) {
+        boards.forEach { item ->
+            Column(Modifier.fillMaxWidth().tap(10.dp, lift = 1.01f) { open = item; around = false; Achievements.fetch(item.id, false) }.padding(vertical = 6.dp)) {
+                Txt(item.title, 15f, weight = 600)
+                if (item.description.isNotEmpty()) Txt(item.description, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+            }
+        }
+        return
+    }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Txt(board.title, 15f, weight = 700, modifier = Modifier.weight(1f))
+        Pill("All") { open = null }
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
+        Choice("Top 50", !around) { around = false; Achievements.fetch(board.id, false) }
+        Choice("Around you", around) { around = true; Achievements.fetch(board.id, true) }
+    }
+    val shown = Achievements.entries?.takeIf { it.board == board.id && it.around == around }
+    val rows = shown?.rows
+    when {
+        shown?.problem != null -> Txt(shown.problem, 13f, weight = 500, colour = colours.rose)
+        rows == null -> Txt("Loading…", 13f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+        rows.isEmpty() -> Txt(if (around) "You have no score on this leaderboard yet." else "No scores yet.", 13f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+        else -> rows.forEach { row ->
+            Row(Modifier.fillMaxWidth().background(if (row.mine) colours.u.copy(alpha = 0.25f) else Color.Transparent, RoundedCornerShape(8.dp))
+                .padding(horizontal = 6.dp, vertical = 5.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Txt("${row.rank}", 13f, weight = 800, colour = colours.v, modifier = Modifier.width(40.dp), lines = 1)
+                Txt(row.name, 14f, weight = if (row.mine) 800 else 600, modifier = Modifier.weight(1f), lines = 1)
+                Txt(row.score, 14f, weight = 700, lines = 1)
+            }
+        }
+    }
+    if (shown?.rows != null && shown.total > 0) Txt("${shown.total} on this leaderboard", 11f, weight = 600, colour = Wafer.copy(alpha = 0.5f),
+        modifier = Modifier.padding(top = 4.dp))
+}
+
+/** The game's achievements, unlocked ones first. */
+@Composable
+private fun AchievementRows() {
     val list = remember { Achievements.list() }
     Txt("${list.count { it.unlocked }} of ${list.size} unlocked · ${list.filter { it.unlocked }.sumOf { it.points }} of ${list.sumOf { it.points }} points",
         13f, weight = 600, colour = Wafer.copy(alpha = 0.6f))

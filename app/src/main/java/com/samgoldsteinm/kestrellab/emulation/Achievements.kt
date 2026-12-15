@@ -22,7 +22,8 @@ import kotlinx.coroutines.withContext
 /**
  * RetroAchievements (retroachievements.org, a community server), through rcheevos in the host (cpp/ra). The player signs
  * in once with their name and password; only the token the server gives back is kept, never the password. Softcore:
- * save states, rewind and speed stay on. Not in an online room. Cartridge games for now; discs come later.
+ * save states, rewind and speed stay on. Not in an online room. Discs are read where they are and hashed by rcheevos' own
+ * rules for their console (cpp/ra/kestrel_ra_discs.c).
  */
 object Achievements {
     private val store by lazy { KestrelApp.context.getSharedPreferences("achievements", Context.MODE_PRIVATE) }
@@ -130,6 +131,9 @@ object Achievements {
         GameSystem.Atari5200 -> 50; GameSystem.Atari7800 -> 51; GameSystem.WonderSwan -> 53; GameSystem.SuperCassetteVision -> 55
         GameSystem.ChannelF -> 57; GameSystem.GameAndWatch -> 60; GameSystem.Supervision -> 63; GameSystem.Tic80 -> 65
         GameSystem.MegaDuck -> 69; GameSystem.Arduboy -> 71; GameSystem.Wasm4 -> 72; GameSystem.Uzebox -> 80
+        // Disc consoles: a game is found by its disc, read where it is.
+        GameSystem.SegaCd -> 9; GameSystem.Ps1 -> 12; GameSystem.GameCube -> 16; GameSystem.Wii -> 19; GameSystem.Ps2 -> 21
+        GameSystem.Saturn -> 39; GameSystem.Dreamcast -> 40; GameSystem.Psp -> 41; GameSystem.NeoGeoCd -> 56
         else -> 0
     }
 
@@ -245,11 +249,57 @@ object Achievements {
         }
     }
 
+    class Leaderboard(val id: Int, val lowerIsBetter: Boolean, val title: String, val description: String)
+
+    /** The game's leaderboards, as rcheevos lists them. */
+    fun leaderboards(): List<Leaderboard> = AchievementLines.leaderboards(Native.raLeaderboards())
+
+    /** One row of a leaderboard: its rank, whether it is the player's own, the name and the score as the game shows it. */
+    class Entry(val rank: Int, val mine: Boolean, val name: String, val score: String)
+
+    /** A leaderboard's rows as last fetched: which board, Top 50 or around the player, and the rows or why there are none. */
+    class Entries(val board: Int, val around: Boolean, val rows: List<Entry>?, val problem: String?, val total: Int)
+    var entries by mutableStateOf<Entries?>(null)
+        private set
+    private var asked: Pair<Int, Boolean>? = null
+
+    /** Asks the server for a leaderboard's top 50, or the 50 around the player; the answer comes to [entries]. */
+    fun fetch(board: Int, around: Boolean) {
+        asked = board to around
+        entries = Entries(board, around, null, null, 0)
+        Native.raFetch(board, around, 50)
+    }
+
+    @JvmStatic
+    fun entries(board: Int, result: Int, message: String, rows: String, total: Int) {
+        KestrelApp.scope.launch(Dispatchers.Main) {
+            val wanted = asked ?: return@launch
+            if (wanted.first != board) return@launch
+            entries = if (result == 0) Entries(board, wanted.second, AchievementLines.entries(rows), null, total)
+                else Entries(board, wanted.second, null, message.ifEmpty { "The leaderboard couldn't be loaded. Try again in a moment." }, 0)
+        }
+    }
+
     class Achievement(val id: Int, val points: Int, val unlocked: Boolean, val title: String, val description: String, val badge: String, val progress: String)
 
     /** The game's achievements, unlocked first, as rcheevos lists them. */
     fun list(): List<Achievement> = Native.raList().lines().drop(1).mapNotNull { line ->
         val f = line.split('\t')
         if (f.size < 7) null else Achievement(f[0].toIntOrNull() ?: 0, f[1].toIntOrNull() ?: 0, f[2] == "1", f[3], f[4], f[5], f[6])
+    }
+}
+
+/** The host's lists, a line each with tabs between (cpp/host.cpp, raLeaderboards and raFetch). */
+object AchievementLines {
+    fun leaderboards(text: String): List<Achievements.Leaderboard> = text.lines().mapNotNull { line ->
+        val f = line.split('\t')
+        val id = f.getOrNull(0)?.toIntOrNull()
+        if (f.size < 4 || id == null) null else Achievements.Leaderboard(id, f[1] == "1", f[2], f[3])
+    }
+
+    fun entries(text: String): List<Achievements.Entry> = text.lines().mapNotNull { line ->
+        val f = line.split('\t')
+        val rank = f.getOrNull(0)?.toIntOrNull()
+        if (f.size < 4 || rank == null) null else Achievements.Entry(rank, f[1] == "1", f[2], f[3])
     }
 }
