@@ -483,11 +483,13 @@ public:
             }
             const int px = l + (w - pw) / 2 + int(std::lround(dx * w)), py = t + (h - ph) / 2 + int(std::lround(dy * h));
             // The game's own colours, blurred and dimmed, in the space the picture leaves.
-            const bool glowing = glow && (px > 0 || py > 0 || px + pw < sw || py + ph < sh);
+            // Only in the picture's own space: around it are a skin's housing or the touch buttons, over which no glow
+            // would show or be wanted.
+            const bool glowing = glow && (px > l || py > t || px + pw < l + w || py + ph < t + h);
             if (glowing) makeGlow(frame, shown, changed);
             clear();
             if (glowing) {
-                showGlow(sw, sh, px, py, pw, ph);
+                showGlow(sw, sh, l, t, w, h, px, py, pw, ph);
                 glBindTexture(GL_TEXTURE_2D, shown);
             }
             placed[0] = px;
@@ -686,16 +688,18 @@ void main() {
     GLint glowPart = -1, glowSwapped = -1, glowFlipped = -1, glowTurn = -1;
     bool glowFresh = true;
 
-    // The bars' glow, over the screen outside the picture. The screen is cleared and bound.
-    void showGlow(int sw, int sh, int px, int py, int pw, int ph) {
+    // The bars' glow: in the picture's space (l, t, w, h), outside the picture. The screen is cleared and bound.
+    void showGlow(int sw, int sh, int l, int t, int w, int h, int px, int py, int pw, int ph) {
         glViewport(0, 0, sw, sh);
         glUseProgram(glowShow);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, glowShown);
         glEnable(GL_SCISSOR_TEST);
-        const int top = std::clamp(py, 0, sh), bottom = std::clamp(py + ph, 0, sh), left = std::clamp(px, 0, sw), right = std::clamp(px + pw, 0, sw);
-        // Above and below the picture across the whole width, then beside it. In GL's rows, counted from the bottom.
-        const int bars[4][4] = {{0, sh - top, sw, top}, {0, 0, sw, sh - bottom}, {0, sh - bottom, left, bottom - top}, {right, sh - bottom, sw - right, bottom - top}};
+        const int x0 = std::clamp(l, 0, sw), y0 = std::clamp(t, 0, sh), x1 = std::clamp(l + w, 0, sw), y1 = std::clamp(t + h, 0, sh);
+        const int top = std::clamp(py, y0, y1), bottom = std::clamp(py + ph, y0, y1), left = std::clamp(px, x0, x1), right = std::clamp(px + pw, x0, x1);
+        // Above and below the picture across the space, then beside it. In GL's rows, counted from the bottom.
+        const int bars[4][4] = {{x0, sh - top, x1 - x0, top - y0}, {x0, sh - y1, x1 - x0, y1 - bottom},
+                                {x0, sh - bottom, left - x0, bottom - top}, {right, sh - bottom, x1 - right, bottom - top}};
         for (const auto &bar : bars) {
             if (bar[2] <= 0 || bar[3] <= 0) continue;
             glScissor(bar[0], bar[1], bar[2], bar[3]);
