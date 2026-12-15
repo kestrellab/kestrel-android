@@ -261,9 +261,9 @@ private fun Root() {
             BackHandler(App.pages.isNotEmpty()) { App.back() }
             AnimatedVisibility(App.quickMenu, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) { QuickMenu() }
             if (Reports.pending != null && App.playing == null)
-                Ask("Kestrel Lab closed unexpectedly", (Reports.pending?.lineSequence()?.first()?.removeSuffix(":") ?: "It closed during a game last time.") + "\n\nSending a report by email helps find the cause. " +
-                    "It has this device's details and the error, and no game titles or files. You see it before it goes. " +
-                    "The app's log says more, with the file names of the games it opened: you can share it instead.", "Write the email",
+                Ask("Kestrel Lab closed unexpectedly", (Reports.pending?.lineSequence()?.first()?.removeSuffix(":") ?: "It closed during a game last time.") + "\n\nA report helps find the cause. It opens filled in with the error and this device's details; " +
+                    "you add what you were doing, choose whether the app's log (with the file names of the games it opened) goes too, and send it " +
+                    "through the share sheet. You see it before it goes.", "Write a report",
                     Reports::dismiss, "Share the log" to { AppLog.share(KestrelApp.context) }, Reports::sendCrash)
         }
         App.reading?.let { game ->
