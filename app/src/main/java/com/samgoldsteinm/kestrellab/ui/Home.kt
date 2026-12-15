@@ -286,7 +286,7 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
                         Column(Modifier.bleed(20.dp).padding(bottom = 6.dp)) {
                             RowHeading(state, picks, wide = true, ::select)
                             Spacer(Modifier.height(6.dp))
-                            PadRow(picks, state, ::select, live, Modifier.fillMaxWidth().height(deckHeight)) {
+                            PadRow(picks, state, ::select, live, Modifier.fillMaxWidth().height(deckHeight), ring = look.deck != DeckStyle.Cinema) {
                                 Deck(look.deck, picks, { state.position.value.coerceIn(0f, max(0f, picks.size - 1f)) },
                                     middle.coerceIn(0, max(0, picks.size - 1)), scale,
                                     Modifier.fillMaxSize().swipeGames(state.position, picks.size, scope) { state.front = picks[it].id },
@@ -641,7 +641,7 @@ private fun RowHeading(state: HomeState, picks: List<Game>, wide: Boolean, selec
 
 /** A controller treats the row as one thing: left and right move through it, A plays, Y favourites, X opens the page. */
 @Composable
-private fun PadRow(picks: List<Game>, state: HomeState, select: (Game) -> Unit, live: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+private fun PadRow(picks: List<Game>, state: HomeState, select: (Game) -> Unit, live: Boolean, modifier: Modifier, ring: Boolean = true, content: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val index = picks.indexOfFirst { it.id == state.front }.coerceAtLeast(0)
@@ -660,7 +660,8 @@ private fun PadRow(picks: List<Game>, state: HomeState, select: (Game) -> Unit, 
         }
     }.drawWithContent {
         drawContent()
-        if (focused) {
+        // Cinema outlines its front game itself, so the row as a whole has no ring there.
+        if (focused && ring) {
             val line = 3.dp.toPx()
             drawRoundRect(brand, Offset(line * 3, line / 2), Size(size.width - line * 6, size.height - line), CornerRadius(24.dp.toPx()), style = Stroke(line))
         }
