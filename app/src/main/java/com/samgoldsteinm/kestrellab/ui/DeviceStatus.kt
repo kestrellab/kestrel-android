@@ -118,7 +118,7 @@ object SystemControls {
     var volume by mutableFloatStateOf(0f)
         private set
 
-    fun setVolume(value: Float) {
+    fun changeVolume(value: Float) {
         runCatching {
             val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(value.coerceIn(0f, 1f) * max), 0)
@@ -287,7 +287,7 @@ fun QuickControls() {
     }
     LevelRow(Icons.Rounded.BrightnessMedium, "Brightness", SystemControls.shownBrightness()) { SystemControls.brightness = it.coerceAtLeast(0.02f) }
     if (SystemControls.brightness != null) Pill("Use the device's brightness") { SystemControls.brightness = null }
-    LevelRow(Icons.AutoMirrored.Rounded.VolumeUp, "Volume", SystemControls.volume) { SystemControls.setVolume(it) }
+    LevelRow(Icons.AutoMirrored.Rounded.VolumeUp, "Volume", SystemControls.volume) { SystemControls.changeVolume(it) }
     LevelRow(Icons.Rounded.SportsEsports, "Game sound", Prefs.volume) { Prefs.volume = it }
     MusicControls()
     SwitchRow("Keep awake", "The screen stays on until Kestrel Lab is closed.", SystemControls.keepAwake) { SystemControls.keepAwake = it }
