@@ -89,7 +89,7 @@ object Session {
                         Os.setenv("KESTREL_NETPLAY_RTC", clock.coerceAtLeast(1).toString(), true)
                         Os.setenv("KESTREL_NETPLAY_GCI_A", saves.path, true)
                     }
-                    again(saves.path, battery.path, matchOptions(game.system, clock))
+                    again(saves.path, battery.path, roomLater.flatMap { listOf(it.key, it.value) }.toTypedArray() + matchOptions(game.system, clock))
                 }
                 if (wrong != null) {
                     problem = wrong
@@ -110,6 +110,12 @@ object Session {
     }
 
     /** What every device of a large console's match sets: a start that doesn't depend on this device's clock or chance. */
+    /** The room's settings a waiting host leaves until the match starts (see [waits]). */
+    private var roomLater = emptyMap<String, String>()
+
+    /** A GameCube room's host: the match starts the game again anyway, so the room's slow, exact settings can wait for it. */
+    private fun waits(game: Game, guest: Boolean) = !guest && game.system == GameSystem.GameCube
+
     private fun matchOptions(system: GameSystem, clock: Long): Array<String> = arrayOf("kestrel_seed", "1") + when (system) {
         GameSystem.Saturn -> arrayOf("kestrel_rtc", clock.toString())
         GameSystem.GameCube -> arrayOf("dolphin_netplay_rtc", clock.toString())
@@ -221,8 +227,13 @@ object Session {
                         listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() }) +
                         // The Wii's pointer: the right stick of a controller, or a finger on the picture or an iPhone that is turned.
                         (if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected && !PhonePads.aims) "1" else "2")) +
-                        // A room's host: what every device of a room has to play with (joiners take the host's options).
-                        (if (online != null) OnlinePlay.roomOptions(game.system) else emptyMap())
+                        // A room's host: what every device of a room has to play with (joiners take the host's options). A
+                        // GameCube host plays on at full speed while it waits: every device starts again when the match
+                        // begins (restartForMatch), and only then with the room's slower, exact settings.
+                        (if (online != null && !waits(game, guest)) OnlinePlay.roomOptions(game.system) else emptyMap())
+                    withContext(Dispatchers.Main) {
+                        roomLater = if (online != null && waits(game, guest)) OnlinePlay.roomOptions(game.system) else emptyMap()
+                    }
                     // HD texture packs change only what is drawn, so each device of a room keeps its own choice.
                     val packs = TexturePacks.supports(game.system) && GameSettings[game].hdTextures
                     if (packs) TexturePacks.link(game.system, own, system)
@@ -291,7 +302,8 @@ object Session {
                 if (online != null && this@Session.online === online) {
                     Native.speed(1f)
                     Native.room(online.room)
-                    online.started(Native.options().toList().chunked(2).associate { it[0] to it[1] }, Native.rate())
+                    // A waiting GameCube host names the room's settings it will play the match with.
+                    online.started(Native.options().toList().chunked(2).associate { it[0] to it[1] } + roomLater, Native.rate())
                     paused = false
                     if (foreground) go() else background()
                 } else if (foreground && !paused) go() else paused = true
