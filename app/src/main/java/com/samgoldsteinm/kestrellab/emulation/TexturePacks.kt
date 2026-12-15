@@ -31,7 +31,8 @@ import java.util.zip.ZipInputStream
 object TexturePacks {
     private const val TAG = "kestrel-textures"
 
-    val root: File get() = File(KestrelApp.context.filesDir, "Texture Packs")
+    /** In Kestrel Lab's folder the player can see (Storage.folder): a pack copied there by hand is used. */
+    val root: File get() = com.samgoldsteinm.kestrellab.library.Storage.folder(com.samgoldsteinm.kestrellab.library.Storage.Kind.TexturePacks)
 
     private val folders = linkedMapOf(
         "GameCube and Wii" to setOf(GameSystem.GameCube, GameSystem.Wii),

@@ -79,7 +79,8 @@ object SystemFiles {
         return false
     }
 
-    val folder get() = File(KestrelApp.context.filesDir, "System").apply { mkdirs() }
+    /** In Kestrel Lab's folder the player can see (Storage.folder), where a file can be checked or put by hand. */
+    val folder get() = Storage.folder(Storage.Kind.System).apply { mkdirs() }
 
     /** Goes up when a file is added or removed, so the settings page looks again. */
     var changed by mutableIntStateOf(0)

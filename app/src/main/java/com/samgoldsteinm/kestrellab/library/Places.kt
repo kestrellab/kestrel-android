@@ -5,8 +5,9 @@ import java.util.Locale
 /**
  * Where the game files Kestrel Lab keeps itself go, decided without Android so it can be tested. Those files are the games
  * it receives from the iPhone (over Wi-Fi or from Google Drive), downloads under way, and the copies old iPhone games are
- * played from. They live in the app's own folder on a volume, `…/Android/data/<package>/files/`, under `Games/` and
- * `Drive/`; the same path below that folder on every volume.
+ * played from. They live in the app's own folder on a volume, `…/Android/media/<package>/`, under `Games/` and `Drive/`;
+ * the same path below that folder on every volume. (Before, that folder was `…/Android/data/<package>/files/`, which
+ * Android hides from file managers; FolderMove brings what is there across.)
  */
 object Places {
     /** What the player chose: this device, or a volume by its folder's path. */
@@ -27,8 +28,31 @@ object Places {
         else -> Chosen.Missing(saved)
     }
 
-    /** The part of a path below the app's own folder, on whichever volume ("Games/NES/Game.nes"), or null when it isn't in one. */
-    fun relative(path: String, pkg: String): String? = path.substringAfter("/Android/data/$pkg/files/", "").ifEmpty { null }
+    /**
+     * The part of a path below the app's own folder, on whichever volume ("Games/NES/Game.nes"), or null when it isn't in
+     * one. That folder is `Android/media/<package>` now, which the player can see, and was `Android/data/<package>/files`.
+     */
+    fun relative(path: String, pkg: String): String? =
+        (path.substringAfter("/Android/media/$pkg/", "").ifEmpty { null } ?: path.substringAfter("/Android/data/$pkg/files/", "")).ifEmpty { null }
+
+    /** A volume chosen before the app's folder moved (`…/Android/data/<package>/files`), as its folder now (`…/Android/media/<package>`). */
+    fun visible(saved: String, pkg: String): String =
+        if (saved.endsWith("/Android/data/$pkg/files")) saved.removeSuffix("/Android/data/$pkg/files") + "/Android/media/$pkg" else saved
+
+    /**
+     * The Files app's name for a folder of shared storage ("primary:Android/media/<package>" on this device,
+     * "1A2B-3C4D:Android/media/<package>" on a card), or null when the path isn't on one.
+     */
+    fun documentId(path: String): String? {
+        val emulated = Regex("""^/storage/emulated/0(/.*)?$""").find(path)
+        if (emulated != null) return "primary:" + emulated.groupValues[1].removePrefix("/")
+        val card = Regex("""^/storage/([0-9A-Za-z-]+)(/.*)?$""").find(path) ?: return null
+        if (card.groupValues[1] in setOf("emulated", "self")) return null
+        return card.groupValues[1] + ":" + card.groupValues[2].removePrefix("/")
+    }
+
+    /** The way to the app's folder on a volume, as a file manager shows it: "SD card › Android › media › <package>". */
+    fun shown(volume: String, pkg: String) = "$volume › Android › media › $pkg"
 
     /** A file of the app's own on a volume that isn't there now: the one it is on isn't among those mounted. */
     fun onMissingVolume(path: String, pkg: String, mounted: List<String>): Boolean =

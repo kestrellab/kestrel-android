@@ -80,7 +80,7 @@ object Drive : Source {
      */
     private fun staging(game: Boolean): File = File(Storage.gamesRoot() ?: if (game) throw SyncProblem(Storage.missingWords) else Storage.primary, Places.DRIVE)
     /** Every volume's, for what is left over. */
-    private fun stagings(): List<File> = Storage.roots().map { File(it, Places.DRIVE) }
+    private fun stagings(): List<File> = Storage.allRoots().map { File(it, Places.DRIVE) }
     private var memory by mutableStateOf(runCatching { json.decodeFromString<Memory>(file.readText()) }.getOrElse { Memory() })
 
     @Synchronized

@@ -158,10 +158,10 @@ object Share : Source {
      */
     private fun receiving(): File = File(Storage.gamesRoot() ?: throw SyncProblem(Storage.missingWords), Places.GAMES)
     /** The same, for reading: this device's when the chosen card is missing. */
-    val received: File get() = File(Storage.gamesRoot() ?: storage, Places.GAMES)
+    val received: File get() = File(Storage.gamesRoot() ?: Storage.primary, Places.GAMES)
     /** A received file or folder, wherever it is kept now; a move can have left a game's files on two volumes. */
     private fun receivedFile(path: String): File? = receivedEverywhere(path).firstOrNull()
-    private fun receivedEverywhere(path: String): List<File> = Storage.roots().mapNotNull { Layout.inside(File(it, Places.GAMES), path)?.takeIf(File::exists) }
+    private fun receivedEverywhere(path: String): List<File> = Storage.allRoots().mapNotNull { Layout.inside(File(it, Places.GAMES), path)?.takeIf(File::exists) }
 
     private var memory by mutableStateOf(read())
     private var server: WifiServer? = null
@@ -205,7 +205,7 @@ object Share : Source {
     }
 
     /** What this device has room for. */
-    fun room(): Long = (Storage.gamesRoot() ?: storage).usableSpace
+    fun room(): Long = (Storage.gamesRoot() ?: Storage.primary).usableSpace
 
     override fun pick(offers: Collection<Offer>, on: Boolean) {
         val keys = offers.filter { !it.here && it.key !in wants }.map { it.key }.toSet()

@@ -65,7 +65,7 @@ private suspend fun <T> quietly(work: () -> T): T {
  * Games, system files and keys are never in it. Restoring matches each game by id, or else by title and console.
  */
 object SaveBackup {
-    val folder get() = File(filesDir, "Save Backups").apply { mkdirs() }
+    val folder get() = Storage.folder(Storage.Kind.SaveBackups).apply { mkdirs() }
     private const val BEFORE = "Before "
 
     class Restored(val files: Int, val games: Int, val left: List<String>)

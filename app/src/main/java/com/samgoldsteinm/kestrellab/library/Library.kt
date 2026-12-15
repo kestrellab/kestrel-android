@@ -120,7 +120,7 @@ object Library {
         Manuals.load()
         loaded = true
         // New games in the folders turn up by themselves.
-        if (read.folders.isNotEmpty()) rescan(quiet = true)
+        if (read.folders.isNotEmpty()) rescan(quiet = true) else scanOwn(quiet = true)
     }
 
     private fun change(next: LibraryData) {
@@ -303,9 +303,26 @@ object Library {
 
     /** Looks through every folder again. `quiet` says nothing unless there is something new. */
     fun rescan(quiet: Boolean = false) {
+        scanOwn(quiet = true)
         val (cloud, here) = data.folders.map(Uri::parse).partition(::isCloud)
         if (quiet) for (some in listOf(here, cloud)) { if (some.isNotEmpty()) KestrelApp.scope.launch { scan(some, true, restoring = false) } }
         else KestrelApp.scope.launch { scan(here + cloud, false, restoring = false) }
+    }
+
+    /**
+     * Games put by hand into the Games folders of Kestrel Lab's own folder (Storage), which the player can see: added as
+     * the app's own copies, like the games received there. Not while files are arriving or being moved there.
+     */
+    fun scanOwn(quiet: Boolean = true) {
+        KestrelApp.scope.launch {
+            if (Share.moving || Share.status != null || com.samgoldsteinm.kestrellab.sync.Drive.status != null || Storage.moving != null || Storage.bringing != null) return@launch
+            val known = data.games.mapTo(HashSet()) { it.uri }
+            val copies = data.games.mapTo(HashSet()) { game -> game.fileName.map { if (it in "/\\:*?\"<>|") '-' else it }.joinToString("") }
+            val found = withContext(Dispatchers.IO) {
+                runCatching { Storage.ownGames(copies) }.getOrDefault(emptyList()).map { Found(Uri.fromFile(it), it.name, it.length()) }
+            }.filter { it.uri.toString() !in known }
+            if (found.isNotEmpty()) take(found, Tally(), quiet, restoring = false)
+        }
     }
 
     private suspend fun scan(trees: List<Uri>, quiet: Boolean, restoring: Boolean) {
@@ -441,6 +458,8 @@ object Library {
         // The folder it is in, from the path Android gives a document.
         // In the cloud that says nothing, and the folders' names have to do more: the nearest one that names a console.
         val folder = if (found.cloud) found.folders.lastOrNull { GameSystem.forFolder(it) != null || Discs.forFolder(it) != null }.orEmpty()
+            // A file of the app's own (Kestrel Lab's Games folder): its folder is in its path.
+            else if (found.uri.scheme == "file") File(found.uri.path.orEmpty()).parentFile?.name.orEmpty()
             else found.uri.lastPathSegment.orEmpty().substringBeforeLast('/', "").substringAfterLast('/').substringAfterLast(':')
         if (extension == "zip") {
             if (found.cloud && found.size > CLOUD_ZIP) { tally.big++; return emptyList() }

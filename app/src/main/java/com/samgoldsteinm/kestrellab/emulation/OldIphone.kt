@@ -19,11 +19,12 @@ import org.libsdl.app.SDLActivity
  *
  * touchHLE keeps its own files under SDL's external storage path: `Saves/<bundle id>/` (each game's own data),
  * `Options.txt` and `Log.txt`. SDL takes that path from Context.getExternalFilesDir(null) (SDLActivity's
- * getExternalStoragePath), which is always this device's volume, so that folder stays where it is.
+ * getExternalStoragePath), which is always this device's volume, so that folder stays where it is: the hidden
+ * `Android/data/<package>/files`, not Kestrel Lab's visible folder (Storage). Only touchHLE writes there.
  *
  * The game itself is only an argument (patch touchhle-0003), an absolute path that touchHLE opens as any file, so it can
  * be anywhere this app can read with a plain path. A game received from the iPhone is read where it is kept; any other is
- * copied once to `Games/` in the app's folder on the volume chosen in Settings, Storage (this device or an SD card), and
+ * copied once to `Games/` in Kestrel Lab's folder on the volume chosen in Settings, Storage (this device or an SD card), and
  * a copy made before is used from whichever volume it is on.
  */
 object OldIphone {

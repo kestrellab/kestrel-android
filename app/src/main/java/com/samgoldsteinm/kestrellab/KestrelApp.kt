@@ -43,6 +43,8 @@ class KestrelApp : Application() {
         com.samgoldsteinm.kestrellab.emulation.AppLog.start(this, process)
         com.samgoldsteinm.kestrellab.emulation.Reports.begin(main = process == packageName)
         // Made here, before any screen: Compose state first made inside a screen can't be read elsewhere until it's done.
+        // Kestrel Lab's folder the player can see, and bringing into it what an older version kept elsewhere.
+        if (process == packageName) com.samgoldsteinm.kestrellab.library.Storage.begin()
         listOf(App, Prefs, GameSettings, Mappings, Library, Art, Session, SystemFiles, Share, Manuals, Manuals.Batch, Art.All, Music, PhonePads, com.samgoldsteinm.kestrellab.emulation.Achievements, com.samgoldsteinm.kestrellab.sync.Updates).hashCode()
     }
 

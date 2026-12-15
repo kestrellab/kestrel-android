@@ -608,7 +608,7 @@ object SelfTest {
         check("Drive: its save comes with it", wait(20) { file?.isFile == true && bytesOf(file).contentEquals(save) }, Drive.problem)
         check("Drive: a system file comes too", wait(20) { Drive.status == null && File(SystemFiles.folder, "bios_drive.bin").length() == 2048L }, Drive.problem)
         check("Drive: what wasn't chosen stays there", Library.games.none { it.title == "Small Comet" })
-        check("Drive: nothing is left over", File(KestrelApp.context.getExternalFilesDir(null), "Drive").list().isNullOrEmpty())
+        check("Drive: nothing is left over", File(com.samgoldsteinm.kestrellab.library.Storage.primary, "Drive").list().isNullOrEmpty())
         val own = ByteArray(8192) { 1 }
         file?.writeBytes(own)
         Drive.run()

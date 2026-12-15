@@ -16,9 +16,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.library.Places
 import com.samgoldsteinm.kestrellab.library.Storage
+import android.content.Context
+import android.content.Intent
+import android.provider.DocumentsContract
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -41,6 +46,8 @@ fun StorageScreen() {
     }
 
     SettingsPage("Storage") {
+        KestrelFolder(volumes)
+
         Card("Where games Kestrel Lab downloads go", "Games from Google Drive and from your iPhone, and the copies old iPhone games are played from. " +
             "Android deletes Kestrel Lab's folder on an SD card when Kestrel Lab is uninstalled, as it does on this device.") {
             val list = volumes
@@ -120,4 +127,69 @@ fun StorageScreen() {
             }
         }
     }
+}
+
+/**
+ * Kestrel Lab's folder on each volume, which the player can see and change by hand: where it is, a way to open it in the
+ * Files app, and what each folder in it holds. Also what is being brought into it from where an older version kept things.
+ */
+@Composable
+private fun KestrelFolder(volumes: List<Storage.Volume>?) {
+    val context = LocalContext.current
+    var opened by remember { mutableStateOf<String?>(null) }
+    Card("Kestrel Lab's folder", "You can look in it and change it with the Files app, another file manager, or a computer connected by USB " +
+        "(choose File transfer on the phone, then open Internal storage or the SD card, then Android, media). " +
+        "Android deletes it when Kestrel Lab is uninstalled, as it does Kestrel Lab's other data: copy out what you want to keep first.") {
+        Storage.bringing?.let { now ->
+            Txt("Moving Kestrel Lab's files into this folder: $now", 14f, weight = 600, modifier = Modifier.padding(top = 10.dp), lines = 2)
+            LinearProgressIndicator({ Storage.brought }, Modifier.fillMaxWidth().padding(vertical = 8.dp), color = colours.v, trackColor = Color.White.copy(alpha = 0.15f))
+            Txt("Games can start once it's done. Until then, everything is used where it was.", 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+        }
+        Storage.stuck?.let { why ->
+            if (Storage.bringing == null) {
+                Txt(why, 13f, weight = 600, colour = colours.rose, modifier = Modifier.padding(vertical = 8.dp))
+                LinkRow("Try again", "After making room") { Storage.begin() }
+            }
+        }
+        val list = volumes
+        if (list == null) Txt("Looking…", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 10.dp))
+        else list.forEach { volume ->
+            LinkRow(Storage.shown(volume), "Open in Files") {
+                opened = if (openFolder(context, volume.dir)) null
+                    else "Android didn't open it from here. Open the Files app (or another file manager) and go to ${Storage.shown(volume)}."
+            }
+        }
+        opened?.let { Txt(it, 13f, weight = 600, colour = colours.v, modifier = Modifier.padding(vertical = 8.dp)) }
+        Txt("What is in it", 15f, weight = 700, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+        val rows = listOf(
+            "Games" to "Games from your iPhone or Google Drive, in a folder for each console, and the copies old iPhone games are played from. " +
+                "A game copied here by hand is added the next time Kestrel Lab starts or looks for new games",
+            "Drive" to "Google Drive downloads under way",
+        ) + Storage.Kind.entries.map { it.folder to it.about + " (on this device)" }
+        rows.forEach { (name, about) ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                Txt(name, 14f, weight = 600)
+                Txt(about, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+            }
+        }
+        Txt("Saves, save states and the emulators' own files stay in Kestrel Lab's private storage, where emulators write to them quickly. " +
+            "To take saves out or bring them in, use Save backup and the save import in Settings, Data.", 12f, weight = 500,
+            colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
+    }
+}
+
+/** Opens a folder of shared storage in the Files app. False when nothing on the device will. */
+private fun openFolder(context: Context, dir: File): Boolean {
+    dir.mkdirs()
+    val id = Places.documentId(dir.path) ?: return false
+    val uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", id)
+    val tries = listOf(
+        Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR),
+        Intent(Intent.ACTION_VIEW, uri),
+    )
+    for (intent in tries) {
+        val started = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.isSuccess
+        if (started) return true
+    }
+    return false
 }

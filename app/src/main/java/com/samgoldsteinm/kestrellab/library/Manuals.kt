@@ -51,7 +51,7 @@ private data class ManualData(
  */
 object Manuals {
     private val json = Json { ignoreUnknownKeys = true }
-    private val folder get() = File(KestrelApp.context.filesDir, "Manuals").apply { mkdirs() }
+    private val folder get() = Storage.folder(Storage.Kind.Manuals).apply { mkdirs() }
     private val fetched get() = File(folder, "Downloaded").apply { mkdirs() }
     private val file get() = File(KestrelApp.context.filesDir, "manuals.json")
     private val pages by lazy { KestrelApp.context.getSharedPreferences("manualPages", Context.MODE_PRIVATE) }
@@ -70,6 +70,15 @@ object Manuals {
 
     suspend fun load() {
         data = withContext(Dispatchers.IO) { runCatching { json.decodeFromString<ManualData>(file.readText()) }.getOrDefault(ManualData()) }
+        refresh()
+    }
+
+    /** The app's own manuals were brought to another folder (Storage): the choices made for games follow them. */
+    suspend fun folderMoved(from: File, to: File) = withContext(Dispatchers.Main) {
+        val old = Uri.fromFile(from).toString() + "/"
+        val new = Uri.fromFile(to).toString() + "/"
+        val chosen = data.chosen.mapValues { (_, uri) -> if (uri.startsWith(old)) new + uri.removePrefix(old) else uri }
+        if (chosen != data.chosen) change(data.copy(chosen = chosen))
         refresh()
     }
 

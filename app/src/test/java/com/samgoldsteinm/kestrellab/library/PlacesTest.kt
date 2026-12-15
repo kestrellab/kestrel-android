@@ -110,4 +110,27 @@ class PlacesTest {
         assertEquals("Games/NES/Tetris.nes", Places.group("Games/NES/Tetris.nes"))
         assertEquals("Tetris", Places.groupTitle("Games/NES/Tetris.nes"))
     }
+
+    @Test fun theVisibleFolderIsFoundToo() {
+        val shown = "/storage/1A2B-3C4D/Android/media/$pkg"
+        assertEquals("Games/NES/Game.nes", Places.relative("$shown/Games/NES/Game.nes", pkg))
+        assertEquals("Games/NES/Game.nes", Places.relative("/storage/emulated/0/Android/media/$pkg/Games/NES/Game.nes", pkg))
+        assertNull("another app's", Places.relative("/storage/emulated/0/Android/media/other.app/Games/x.nes", pkg))
+        assertTrue("a card that was taken out", Places.onMissingVolume("$shown/Games/NES/Game.nes", pkg, listOf("/storage/emulated/0/Android/media/$pkg")))
+    }
+
+    @Test fun aCardChosenBeforeIsItsVisibleFolderNow() {
+        assertEquals("/storage/1A2B-3C4D/Android/media/$pkg", Places.visible(card, pkg))
+        assertEquals("/storage/emulated/0/Android/media/$pkg", Places.visible(device, pkg))
+        assertEquals("this device stays this device", "", Places.visible("", pkg))
+        assertEquals("already moved", "/storage/1A2B-3C4D/Android/media/$pkg", Places.visible("/storage/1A2B-3C4D/Android/media/$pkg", pkg))
+    }
+
+    @Test fun theFilesAppsNameForTheFolder() {
+        assertEquals("primary:Android/media/$pkg", Places.documentId("/storage/emulated/0/Android/media/$pkg"))
+        assertEquals("1A2B-3C4D:Android/media/$pkg", Places.documentId("/storage/1A2B-3C4D/Android/media/$pkg"))
+        assertNull("the app's private folder", Places.documentId("/data/user/0/$pkg/files"))
+        assertNull("another user's", Places.documentId("/storage/emulated/10/Android/media/$pkg"))
+        assertEquals("SD card › Android › media › $pkg", Places.shown("SD card", pkg))
+    }
 }

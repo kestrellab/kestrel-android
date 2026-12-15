@@ -25,6 +25,9 @@ object EngineFiles {
             // Its machines, C-BIOS and databases; the player's own MSX2+ ROMs are put beside them before each game.
             GameSystem.Msx -> "MSX" to "bluemsx"
             GameSystem.Ps2 -> return File(KestrelApp.context.filesDir, "Engines").apply { mkdirs() }
+            // Needs no file of the player's. Its caches and the link to its texture packs (TexturePacks.link) need a private
+            // folder: the player's system files are in a shared one, which can't hold a link.
+            GameSystem.N64 -> return File(KestrelApp.context.filesDir, "Engines/N64").apply { mkdirs() }
             else -> return null
         }
         val root = File(KestrelApp.context.filesDir, "Engines")
