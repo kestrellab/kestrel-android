@@ -1,0 +1,86 @@
+package com.samgoldsteinm.kestrellab.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.samgoldsteinm.kestrellab.library.Places
+import com.samgoldsteinm.kestrellab.library.Storage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** What Kestrel Lab keeps, where the games it downloads go, and moving those already here. */
+@Composable
+fun StorageScreen() {
+    var counted by remember { mutableIntStateOf(0) }
+    val moving = Storage.moving
+    // Counted again when a move ends, and when asked.
+    val key = counted to (moving == null)
+    val volumes by produceState<List<Storage.Volume>?>(null, key, Storage.saved) { value = withContext(Dispatchers.IO) { runCatching { Storage.volumes() }.getOrNull() } }
+    val usage by produceState<Storage.Usage?>(null, key, Storage.saved) { value = null; value = withContext(Dispatchers.IO) { runCatching { Storage.usage() }.getOrNull() } }
+    val missing = volumes.let { list -> list != null && Storage.saved.isNotEmpty() && list.none { it.path == Storage.saved } }
+    val there = if (Storage.saved.isEmpty()) "this device" else "the ${Storage.cardName}"
+
+    SettingsPage("Storage") {
+        Card("Where games Kestrel Lab downloads go", "Games from Google Drive and from your iPhone, and the copies old iPhone games are played from. " +
+            "Android deletes Kestrel Lab's folder on an SD card when Kestrel Lab is uninstalled, as it does on this device.") {
+            val list = volumes
+            if (list == null) Txt("Looking…", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 10.dp))
+            else {
+                list.forEach { volume ->
+                    ChoiceRow(volume.name, "${Places.size(volume.free)} free of ${Places.size(volume.total)}", volume.path == Storage.saved) {
+                        if (moving == null) Storage.choose(volume)
+                    }
+                }
+                if (missing) ChoiceRow(Storage.cardName, "Not in this device now", true) {}
+                if (list.size == 1 && !missing) Txt("Android offers Kestrel Lab no SD card or other storage on this device.", 13f, weight = 500,
+                    colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
+            }
+            if (missing) Txt("The ${Storage.cardName} isn't in this device, so nothing can be downloaded to it. Put it back, or choose This device.",
+                13f, weight = 600, colour = colours.rose, modifier = Modifier.padding(vertical = 8.dp))
+        }
+
+        Card("Move them there", "One game at a time: each is copied, checked, and only then deleted from where it was. Its saves, save states and play time stay with it.") {
+            val use = usage
+            when {
+                moving != null -> {
+                    Txt(moving, 14f, weight = 600, modifier = Modifier.padding(top = 10.dp), lines = 2)
+                    LinearProgressIndicator({ Storage.moved }, Modifier.fillMaxWidth().padding(vertical = 8.dp), color = colours.v, trackColor = Color.White.copy(alpha = 0.15f))
+                    LinkRow("Stop", "What is moved stays moved; the rest stays where it is") { Storage.stop() }
+                }
+                missing -> Txt("Choose a place that is here first.", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 10.dp))
+                use == null -> Txt("Adding it up…", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 10.dp))
+                use.elsewhere == 0L -> Txt("Everything is on $there already.", 14f, weight = 600, colour = Wafer.copy(alpha = 0.75f), modifier = Modifier.padding(vertical = 10.dp))
+                else -> LinkRow("Move them to $there", "${use.elsewhereFiles} ${if (use.elsewhereFiles == 1) "file" else "files"}, ${Places.size(use.elsewhere)}, " +
+                    "are somewhere else") { Storage.move() }
+            }
+            Storage.report?.let { Txt(it, 13f, weight = 600, colour = colours.v, modifier = Modifier.padding(vertical = 8.dp)) }
+        }
+
+        Card("What Kestrel Lab keeps", "Games in folders you added stay where they are and aren't counted.") {
+            val use = usage
+            LinkRow(if (use == null) "Adding it up…" else "All of it: ${Places.size(use.total)}", "Count again") { counted++ }
+            use?.rows?.filter { it.bytes > 0 || it.title.startsWith("Games") }?.forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Txt(row.title, 15f, weight = 600)
+                        if (row.detail.isNotEmpty()) Txt(row.detail, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+                    }
+                    Txt(Places.size(row.bytes), 14f, weight = 700, colour = Wafer.copy(alpha = 0.85f), lines = 1)
+                }
+            }
+        }
+    }
+}

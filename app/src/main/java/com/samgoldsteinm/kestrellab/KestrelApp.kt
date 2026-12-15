@@ -88,6 +88,8 @@ sealed interface Page {
     data object MenuMusic : Page
     data object SaveBackup : Page
     data object SaveImport : Page
+    /** What Kestrel Lab keeps, and where the games it downloads go. */
+    data object Storage : Page
     /** Playing with friends; from a game's page, with that game. */
     data class Online(val id: String? = null) : Page
     data object Licences : Page

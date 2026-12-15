@@ -8,6 +8,8 @@ import android.os.Build
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.Places
+import com.samgoldsteinm.kestrellab.library.Storage
 import java.io.File
 import org.libsdl.app.SDLActivity
 
@@ -15,23 +17,29 @@ import org.libsdl.app.SDLActivity
  * Old iPhone games (iPhone OS 2 to 4) in touchHLE, as iDared 32bit v1.6.0 ships it: not a libretro core but its own
  * SDL program, so it runs in its own activity, in its own process, and that process ends with the game.
  *
- * touchHLE keeps everything under SDL's external storage path, this app's external files folder: `Games/` (the
- * games it is given, copied there once), `Saves/<bundle id>/` (each game's own data) and `Options.txt`.
+ * touchHLE keeps its own files under SDL's external storage path: `Saves/<bundle id>/` (each game's own data),
+ * `Options.txt` and `Log.txt`. SDL takes that path from Context.getExternalFilesDir(null) (SDLActivity's
+ * getExternalStoragePath), which is always this device's volume, so that folder stays where it is.
+ *
+ * The game itself is only an argument (patch touchhle-0003), an absolute path that touchHLE opens as any file, so it can
+ * be anywhere this app can read with a plain path. A game received from the iPhone is read where it is kept; any other is
+ * copied once to `Games/` in the app's folder on the volume chosen in Settings, Storage (this device or an SD card), and
+ * a copy made before is used from whichever volume it is on.
  */
 object OldIphone {
     val folder: File get() = KestrelApp.context.getExternalFilesDir(null) ?: KestrelApp.context.filesDir
 
-    /** Puts the game where touchHLE reads it, then starts it. Off the main thread for the copy. */
+    /** Where touchHLE reads the game, copied there first if need be. Off the main thread. Storage.CardMissing when the card chosen for copies isn't there. */
     fun prepare(game: Game): File {
-        val games = File(folder, "Games").apply { mkdirs() }
+        if (game.isCopy) File(android.net.Uri.parse(game.uri).path.orEmpty()).takeIf { it.isFile }?.let { return it }
         val name = game.fileName.map { if (it in "/\\:*?\"<>|") '-' else it }.joinToString("")
+        Storage.everywhere("${Places.GAMES}/$name").firstOrNull { it.isFile && it.length() == game.size }?.let { return it }
+        val games = File(Storage.gamesRootOrThrow(), Places.GAMES).apply { mkdirs() }
         val target = File(games, name)
-        if (!target.isFile || target.length() != game.size) {
-            if (game.size > games.usableSpace - (200L shl 20)) throw java.io.IOException("no space")
-            val part = File(target.path + ".part")
-            Library.stream(game).use { input -> part.outputStream().use { input.copyTo(it, 1 shl 18) } }
-            check(part.renameTo(target))
-        }
+        if (game.size > games.usableSpace - (200L shl 20)) throw java.io.IOException("no space")
+        val part = File(target.path + ".part")
+        Library.stream(game).use { input -> part.outputStream().use { input.copyTo(it, 1 shl 18) } }
+        check(part.renameTo(target))
         return target
     }
 

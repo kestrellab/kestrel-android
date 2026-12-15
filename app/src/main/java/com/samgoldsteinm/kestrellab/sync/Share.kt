@@ -16,6 +16,8 @@ import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.Places
+import com.samgoldsteinm.kestrellab.library.Storage
 import com.samgoldsteinm.kestrellab.library.SystemFiles
 import java.io.File
 import java.io.IOException
@@ -149,8 +151,15 @@ object Share : Source {
     private val file get() = File(KestrelApp.context.noBackupFilesDir, "share.json")
     private val storage get() = KestrelApp.context.getExternalFilesDir(null) ?: KestrelApp.context.filesDir
     private val root get() = File(storage, "Wi-Fi Sync/Kestrel Lab Sync")
-    /** Games received from another device. They are the app's own copies, unlike every other game in the library. */
-    val received get() = File(storage, "Games")
+    /**
+     * Where games received from another device go now: the place chosen in Settings, Storage (this device or an SD card).
+     * They are the app's own copies, unlike every other game in the library. When the chosen card is missing nothing is
+     * put on this device instead: the player is told, and chooses.
+     */
+    private fun received(): File = File(Storage.gamesRoot() ?: throw SyncProblem(Storage.missingWords), Places.GAMES)
+    /** A received file or folder, wherever it is kept now; a move can have left a game's files on two volumes. */
+    private fun receivedFile(path: String): File? = receivedEverywhere(path).firstOrNull()
+    private fun receivedEverywhere(path: String): List<File> = Storage.roots().mapNotNull { Layout.inside(File(it, Places.GAMES), path)?.takeIf(File::exists) }
 
     private var memory by mutableStateOf(read())
     private var server: WifiServer? = null
@@ -194,7 +203,7 @@ object Share : Source {
     }
 
     /** What this device has room for. */
-    fun room(): Long = storage.usableSpace
+    fun room(): Long = (Storage.gamesRoot() ?: storage).usableSpace
 
     override fun pick(offers: Collection<Offer>, on: Boolean) {
         val keys = offers.filter { !it.here && it.key !in wants }.map { it.key }.toSet()
@@ -217,12 +226,12 @@ object Share : Source {
         KestrelApp.scope.launch {
             one.withLock {
                 withContext(Dispatchers.IO) {
-                    val gone = listOfNotNull(memory.kept.firstOrNull { it.key == key }?.let { Layout.inside(received, it.folder) }) +
+                    val gone = (memory.kept.firstOrNull { it.key == key }?.let { receivedEverywhere(it.folder) } ?: emptyList()) +
                         memory.files.filter { FILE + Consoles.group(it) == key }.mapNotNull { Layout.inside(SystemFiles.folder, it) }
                     // Another device may still need them.
                     memory.links.filter { (_, link) -> gone.any { link.path == it.path || link.path?.startsWith(it.path + "/") == true } }
                         .forEach { (name, link) -> File(link.path!!).let { file -> giveBack(name, link, file) { file.inputStream() } } }
-                    memory.kept.firstOrNull { it.key == key }?.let { Layout.inside(received, it.folder)?.deleteRecursively() }
+                    memory.kept.firstOrNull { it.key == key }?.let { kept -> receivedEverywhere(kept.folder).forEach { it.deleteRecursively() } }
                     memory.files.filter { FILE + Consoles.group(it) == key }.forEach { Layout.inside(SystemFiles.folder, it)?.delete() }
                     // The firmware's empty folders would pass for firmware.
                     if (key == FILE + Consoles.FIRMWARE) File(SystemFiles.folder, Consoles.FIRMWARE).deleteRecursively()
@@ -415,6 +424,12 @@ object Share : Source {
         return Piece(from, minOf(Blob.PART, link.size - from), source)
     }
 
+    /** A file of the app's own was moved to another volume (Storage.move): the names it stood in for follow it. */
+    fun fileMoved(from: File, to: File) {
+        if (memory.links.values.none { it.path == from.path }) return
+        remember { it.copy(links = it.links.mapValues { (_, link) -> if (link.path == from.path) link.copy(path = to.path, date = to.lastModified()) else link }) }
+    }
+
     /** Only the name goes: this device's copy stays. */
     fun unlink(name: String) { if (whole(name) in memory.links) remember { it.copy(links = it.links - whole(name)) } }
     fun relink(name: String, to: String) {
@@ -588,8 +603,9 @@ object Share : Source {
         /** Copies something out, checked against its name before it takes its place. */
         fun fetch(blob: Blob, target: File) {
             val pieces = find(blob) ?: throw SyncProblem("Some files haven't arrived yet. Sync again from the iPhone.")
-            if (blob.size > root.usableSpace - (200L shl 20)) throw SyncProblem("There isn't enough space on this device for that game.")
             target.parentFile?.mkdirs()
+            // Where it goes, which can be an SD card, not where the folder is.
+            if (blob.size > (target.parentFile ?: root).usableSpace - (200L shl 20)) throw SyncProblem("There isn't enough space on this device for that game.")
             val part = File(target.path + ".part")
             try {
                 part.outputStream().use { out -> pieces.forEach { name -> (piece(name) ?: throw IOException("$name is gone")).open().use { it.copyTo(out, 1 shl 18) } } }
@@ -854,7 +870,7 @@ object Share : Source {
             else if (game.size == blob.size && (game.entry == null || blob.parts == 1)) once(blob, Link(blob.size, blob.hash, game = game.id)) { fingerprint(Library.stream(game)) }
         }
         for (game in memory.kept) library[game.key]?.files?.forEach { (path, blob) ->
-            Layout.inside(received, "${game.folder}/$path")?.takeIf { it.isFile }?.let { file -> once(blob, link(file, blob)) { fingerprint(file.inputStream()) } }
+            receivedFile("${game.folder}/$path")?.takeIf { it.isFile }?.let { file -> once(blob, link(file, blob)) { fingerprint(file.inputStream()) } }
         }
         for ((path, blob) in (others.map { it.catalog } + own).flatMap { it.system.entries })
             place(path)?.takeIf { it.isFile && it.length() == blob.size }?.let { file -> once(blob, link(file, blob)) { systemPrint(file) } }
@@ -1177,7 +1193,7 @@ object Share : Source {
     private suspend fun addGame(fetch: (Blob, File) -> Unit, offer: Offer, game: SharedGame) {
         val blob = offer.files.values.first()
         val target = withContext(Dispatchers.IO) {
-            val plain = File(received, Layout.received(game))
+            val plain = File(received(), Layout.received(game))
             // Two different games can have the same file name.
             val file = if (plain.exists() && fingerprint(plain.inputStream()) != blob) File(plain.parentFile, "${blob.hash.take(8)} ${plain.name}") else plain
             if (!file.exists()) fetch(blob, file)
@@ -1192,7 +1208,8 @@ object Share : Source {
 
     /** All of a set, or none of it: it is put together beside its place and then moved there. */
     private fun together(fetch: (Blob, File) -> Unit, files: Map<String, Blob>, target: File) {
-        if (files.values.sumOf { it.size } > room() - (200L shl 20)) throw SyncProblem("There isn't enough space on this device.")
+        target.parentFile?.mkdirs()
+        if (files.values.sumOf { it.size } > (target.parentFile ?: storage).usableSpace - (200L shl 20)) throw SyncProblem("There isn't enough space on this device.")
         val staging = File(target.path + ".part")
         staging.deleteRecursively()
         try {
@@ -1216,7 +1233,7 @@ object Share : Source {
 
     private fun keep(fetch: (Blob, File) -> Unit, offer: Offer, game: SharedGame) {
         val place = Layout.kept(game, offer.key)
-        together(fetch, offer.files, Layout.inside(received, place) ?: throw damaged())
+        together(fetch, offer.files, Layout.inside(received(), place) ?: throw damaged())
         remember { it.copy(kept = it.kept.filter { old -> old.key != offer.key } + Kept(offer.key, game.system, game.title, game.launch, place, offer.files.size)) }
     }
 
@@ -1225,7 +1242,7 @@ object Share : Source {
         val ready = memory.kept.filter { GameSystem.of(it.system) != null && it.files == 1 }
         if (ready.isEmpty()) return
         ready.forEach { game ->
-            val file = Layout.inside(received, "${game.folder}/${game.launch}")?.takeIf { it.isFile } ?: return@forEach
+            val file = receivedFile("${game.folder}/${game.launch}")?.takeIf { it.isFile } ?: return@forEach
             Library.addReceived(file, game.launch.substringAfterLast('/'), game.title, GameSystem.of(game.system)!!)
         }
         remember { it.copy(kept = it.kept - ready.toSet()) }

@@ -159,12 +159,18 @@ object Session {
             online?.failed?.invoke("Kestrel Lab has to restart before another Xbox game")
             return
         }
+        // A game the app keeps itself on an SD card that was taken out says so, rather than that it can't be opened.
+        com.samgoldsteinm.kestrellab.library.Storage.missing(game)?.let { words ->
+            if (online != null) online.failed(words) else App.notice = words
+            return
+        }
         if (game.system == GameSystem.IphoneOs) {
             if (online != null) return online.failed("Old iPhone games can't be played online")
             KestrelApp.scope.launch {
-                val file = withContext(Dispatchers.IO) { runCatching { OldIphone.prepare(game) }.getOrNull() }
-                if (file == null) App.notice = "This game couldn't be copied to where its emulator reads it. Check the free space."
-                else { Library.markPlayed(game.id); OldIphone.start(KestrelApp.context, file) }
+                val file = withContext(Dispatchers.IO) { runCatching { OldIphone.prepare(game) } }
+                file.onSuccess { Library.markPlayed(game.id); OldIphone.start(KestrelApp.context, it) }
+                    .onFailure { App.notice = (it as? com.samgoldsteinm.kestrellab.library.Storage.CardMissing)?.message
+                        ?: "This game couldn't be copied to where its emulator reads it. Check the free space." }
             }
             return
         }

@@ -1,3 +1,4 @@
+- Games Kestrel Lab downloads can go on an SD card: Settings, Data, Storage, which also shows what uses the space and moves the games already here.
 - Updates from inside the app: turn on the update check in Settings, About; Android asks once to allow Kestrel Lab to install apps, and confirms each update.
 - Neo Geo CD: discs as .cue or .chd, with your own neocdz.zip (Settings, under System files).
 - Fixed: RetroAchievements no longer signs you out when the phone has no network, achievements are no longer switched off for games whose memory appears late, and unlocks earned offline are sent once the network is back. Games for emulators that open the file themselves now get achievements too.

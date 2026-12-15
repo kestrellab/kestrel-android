@@ -160,13 +160,32 @@ object Library {
         game?.let(Share::removed)
     }
 
-    /** A game another device sent, kept in the app's own folder. */
+    /** A game another device sent, kept in the app's own folder, on this device or the SD card chosen in Storage. */
     /** Gives the game's id. */
     fun addReceived(file: File, name: String, title: String, system: GameSystem): String {
         val uri = Uri.fromFile(file)
         val game = make(Found(uri, name, file.length()), null, name, system, file.length()).copy(title = title)
         if (game(game.id) == null) change(data.copy(games = data.games + game, removed = data.removed - game.id))
         return game.id
+    }
+
+    /** A game the app keeps itself is found in another place (Storage.missing): the same game, under the same id. */
+    fun relocate(id: String, file: File) {
+        val uri = Uri.fromFile(file).toString()
+        if (game(id)?.uri != uri) update(id) { it.copy(uri = uri) }
+    }
+
+    /** The same, during a move: on the main thread, and written out before it returns, as the old file is deleted next. */
+    suspend fun moved(id: String, file: File) {
+        withContext(Dispatchers.Main) { relocate(id, file) }
+        writing.withLock {
+            val latest = data
+            withContext(Dispatchers.IO) {
+                val part = File(this@Library.file.path + ".part")
+                part.writeText(json.encodeToString(LibraryData.serializer(), latest))
+                if (!part.renameTo(this@Library.file)) part.copyTo(this@Library.file, overwrite = true)
+            }
+        }
     }
 
     fun removeFolder(folder: String) {

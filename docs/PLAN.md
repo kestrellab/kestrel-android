@@ -93,6 +93,10 @@ states load, and the player's own system files where it needs any.
 - Updates, as on Windows (Settings, About): an opt-in check of this project's GitHub releases, then the download checked
   against GitHub's SHA-256 and handed to Android's installer. Android asks once to allow Kestrel Lab to install apps, and
   asks the player to confirm each update (from the second one on, Android 12 and newer may not ask again).
+- Storage (Settings, Data): what the app keeps, by kind, and where the games it stores itself go (from Google Drive, from
+  the iPhone, old iPhone games' copies): this device or an SD card Android offers the app. A move takes those already
+  here, file by file, and carries on after being stopped. Android deletes the app's folder on the card on uninstall;
+  touchHLE's own folder stays on this device, where SDL puts it.
 
 ## What can't be done
 

@@ -15,6 +15,8 @@ import com.samgoldsteinm.kestrellab.emulation.SaveStates
 import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.Places
+import com.samgoldsteinm.kestrellab.library.Storage
 import com.samgoldsteinm.kestrellab.library.SystemFiles
 import java.io.File
 import java.io.IOException
@@ -72,7 +74,13 @@ object Drive : Source {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val file get() = File(KestrelApp.context.noBackupFilesDir, "drive.json")
-    private val staging get() = File(KestrelApp.context.getExternalFilesDir(null) ?: KestrelApp.context.filesDir, "Drive")
+    /**
+     * Where downloads are put together: beside where games go (Settings, Storage), so a finished game is only renamed into
+     * place. A game waits for a chosen card that is missing; saves and system files, which stay on this device, don't.
+     */
+    private fun staging(game: Boolean): File = File(Storage.gamesRoot() ?: if (game) throw SyncProblem(Storage.missingWords) else Storage.primary, Places.DRIVE)
+    /** Every volume's, for what is left over. */
+    private fun stagings(): List<File> = Storage.roots().map { File(it, Places.DRIVE) }
     private var memory by mutableStateOf(runCatching { json.decodeFromString<Memory>(file.readText()) }.getOrElse { Memory() })
 
     @Synchronized
@@ -134,7 +142,7 @@ object Drive : Source {
         early = 0
         problem = null
         question = null
-        KestrelApp.scope.launch(Dispatchers.IO) { staging.deleteRecursively() }
+        KestrelApp.scope.launch(Dispatchers.IO) { stagings().forEach { it.deleteRecursively() } }
     }
 
     /** The question was answered, with yes or no. */
@@ -352,7 +360,7 @@ object Drive : Source {
             if (put(staged)) mine[blob.hash] = staged
             // Kept for another path with the same bytes; the staging folder is emptied at the end.
         }
-        withContext(Dispatchers.IO) { wanted.forEach { File(staging, it.first.hash).delete() } }
+        withContext(Dispatchers.IO) { wanted.forEach { blob -> stagings().forEach { File(it, blob.first.hash).delete() } } }
     }
 
     /** The player took back what was being downloaded. */
@@ -369,7 +377,7 @@ object Drive : Source {
                 val fetched = HashMap<String, File>()
                 try {
                     val blobs = offer.files.values.distinct()
-                    shown(offer) { for (blob in blobs) fetched[blob.hash] = fetch(account, blob) { offer.key in memory.queue } }
+                    shown(offer) { for (blob in blobs) fetched[blob.hash] = fetch(account, blob, game = offer.game != null) { offer.key in memory.queue } }
                     Share.add(offer) { blob, target ->
                         val staged = fetched[blob.hash]?.takeIf { it.isFile } ?: throw SyncProblem("A file went missing on this device. Try again.")
                         target.parentFile?.mkdirs()
@@ -432,9 +440,9 @@ object Drive : Source {
      * Downloads a file, three pieces at a time, and reads it through before anything uses it. Which pieces are whole is written
      * beside it, so after a lost connection or a closed app only the rest has to come.
      */
-    private suspend fun fetch(account: String, blob: Blob, wanted: () -> Boolean): File = withContext(Dispatchers.IO) {
+    private suspend fun fetch(account: String, blob: Blob, game: Boolean = false, wanted: () -> Boolean): File = withContext(Dispatchers.IO) {
         val pieces = find(blob) ?: throw SyncProblem("Some of its files aren't in Google Drive yet. Sync again from the iPhone.")
-        staging.mkdirs()
+        val staging = staging(game).apply { mkdirs() }
         val target = File(staging, blob.hash)
         val notes = File(staging, blob.hash + ".have")
         fun length(index: Int) = minOf(Blob.PART, blob.size - index * Blob.PART)

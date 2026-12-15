@@ -235,6 +235,9 @@ fun SettingsScreen() {
                     LinkRow("Save backup", "Every save in one file, and back from one") { App.open(Page.SaveBackup) }
                     LinkRow("Import saves", "From other emulators") { App.open(Page.SaveImport) }
                 }
+                Card("Storage", "Games in folders you added stay where they are and aren't counted.") {
+                    LinkRow("Storage", "What Kestrel Lab keeps, and where the games it downloads go: this device or an SD card") { App.open(Page.Storage) }
+                }
                 Card("Your iPhone", "Both devices have to be on the same Wi-Fi. Nothing goes through the internet.") {
                 LinkRow("Share with iPhone", if (Share.on) "On: games and saves go both ways" else "Send games and saves between this device and Kestrel Lab on an iPhone") { App.open(Page.Wifi) }
                 }

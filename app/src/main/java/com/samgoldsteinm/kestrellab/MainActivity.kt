@@ -79,6 +79,7 @@ import com.samgoldsteinm.kestrellab.ui.Player
 import com.samgoldsteinm.kestrellab.ui.Pill
 import com.samgoldsteinm.kestrellab.ui.RewindKeys
 import com.samgoldsteinm.kestrellab.ui.SaveBackupScreen
+import com.samgoldsteinm.kestrellab.ui.StorageScreen
 import com.samgoldsteinm.kestrellab.ui.SaveImportScreen
 import com.samgoldsteinm.kestrellab.ui.SettingsScreen
 import com.samgoldsteinm.kestrellab.ui.SystemFilesScreen
@@ -232,6 +233,7 @@ private fun Root() {
                         Page.MenuMusic -> MenuMusicScreen()
                         Page.SaveBackup -> SaveBackupScreen()
                         Page.SaveImport -> SaveImportScreen()
+                        Page.Storage -> StorageScreen()
                         is Page.Online -> OnlineScreen(page.id)
                         is Page.GameSettings -> GameSettingsScreen(page.id)
                         is Page.Mapping -> MappingScreen(page.system?.let(GameSystem::of), page.mapping)
