@@ -306,6 +306,9 @@ object Session {
                     if (packs) TexturePacks.link(game.system, own, system)
                     val options = (chosen + community.options + TexturePacks.options(game.system, packs)).flatMap { listOf(it.key, it.value) }.toTypedArray()
                     Pads.stick = game.system.hasStick && wii != WiiController.Sideways
+                    // The Miis, and the saves it doesn't have yet, from the player's imported Wii system backup (WiiNand).
+                    if (game.system == GameSystem.Wii && game.id != com.samgoldsteinm.kestrellab.library.WiiNand.MII_ID && online == null)
+                        com.samgoldsteinm.kestrellab.library.WiiNand.seed(File(own, "User/Wii"))
                     // The player's keys, where the Wii U emulator reads them.
                     if (game.system == GameSystem.WiiU) File(SystemFiles.folder, "Cemu/keys.txt").takeIf { it.isFile }
                         ?.copyTo(File(system, "Cemu/keys.txt"), overwrite = true)

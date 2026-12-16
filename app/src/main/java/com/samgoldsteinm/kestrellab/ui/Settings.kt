@@ -434,6 +434,11 @@ fun SystemFilesScreen() {
                 }
             }
         }
+        // The player's own Wii's Miis, saves and channels (ui/WiiBackupScreen).
+        if (!missing && com.samgoldsteinm.kestrellab.library.SystemSearch.fileScore(GameSystem.Wii, listOf("System backup", "NAND", "BootMii", "Mii Channel"), query) > 0)
+            Card(GameSystem.Wii.label) {
+                LinkRow("Import your Wii's system backup", "Optional. Brings your own Wii's Miis, saves and channels, such as the Mii Channel, into Kestrel Lab.") { App.open(Page.WiiBackup) }
+            }
         if (vitaShown) Card(GameSystem.Vita.label) {
             listOf(false to ("Firmware" to "The console's system update, a .PUP file of your own. Some games need its parts"),
                 true to ("Fonts" to "The font package, also a .PUP file. Games that show text in the console's fonts need it")).forEach { (fonts, words) ->
