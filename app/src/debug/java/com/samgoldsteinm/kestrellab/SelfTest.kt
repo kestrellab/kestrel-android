@@ -661,6 +661,7 @@ object SelfTest {
         rewind(Library.games.first { it.fileName == "selftest.nes" })
         manuals(known)
         saves()
+        consoleExtras()
         music(Library.games.first { it.fileName == "selftest.nes" })
         fullView("wide")
         val all = Art.All
@@ -1696,6 +1697,48 @@ object SelfTest {
         App.open(Page.SaveImport); shot("43-save-import"); App.back()
         save.delete()
         dsSave.delete()
+    }
+
+    /**
+     * Console extras with files made here: a made-up 3DS game encrypted with made-up keys is decrypted the way Play does
+     * it, and the pages for 3DS updates and DLC and the Wii system backup open. Real games, keys and backups only on a device.
+     */
+    private suspend fun consoleExtras() {
+        val context = KestrelApp.context
+        val n3ds = com.samgoldsteinm.kestrellab.library.N3ds
+        val crypto = com.samgoldsteinm.kestrellab.library.N3dsCrypto
+        val folder = File(context.cacheDir, "selftest-3ds").apply { deleteRecursively(); mkdirs() }
+        val encrypted = File(folder, "Kestrel Test.3ds")
+        val keys = File(folder, "aes_keys.txt")
+        val made = withContext(Dispatchers.IO) { crypto.makeTestGame(0, encrypted.path, File(folder, "plain.3ds").path, null, keys.path, null) }
+        check("a made-up encrypted 3DS game is made", made == 0 && encrypted.isFile, made)
+        val before = withContext(Dispatchers.IO) { crypto.info(encrypted.path) }
+        check("it reads as encrypted", before?.encrypted == true, before?.titleId)
+        val kept = n3ds.keysFile.takeIf { it.isFile }?.readBytes()
+        val note = withContext(Dispatchers.IO) { runCatching { n3ds.addKeys(keys.readBytes()) } }
+        check("the made-up keys go in as aes_keys.txt", note.isSuccess && n3ds.keysFile.isFile, note.exceptionOrNull()?.message)
+        val game = Game("selftest-3ds", "Kestrel Test", GameSystem.N3ds, Uri.fromFile(encrypted).toString(), fileName = encrypted.name)
+        val decryption = com.samgoldsteinm.kestrellab.emulation.N3dsDecryption
+        check("Play would decrypt it first", withContext(Dispatchers.IO) { decryption.needs(game) })
+        var highest = 0f
+        val copy = withContext(Dispatchers.IO) { runCatching { decryption.run(game, { highest = maxOf(highest, it) }, { false }) } }
+        val after = copy.getOrNull()?.let { withContext(Dispatchers.IO) { crypto.info(it.path) } }
+        check("it is decrypted into Kestrel Lab's folder, with progress", after != null && !after.encrypted && highest >= 1f && encrypted.isFile,
+            copy.exceptionOrNull()?.message ?: "$highest")
+        check("the same title ID", after?.titleId == before?.titleId, after?.titleId)
+        check("and then starts from that copy", withContext(Dispatchers.IO) { !decryption.needs(game) && decryption.ready(game) != null })
+        decryption.noKeys = game; delay(800); shot("44-3ds-encrypted"); decryption.noKeys = null
+        withContext(Dispatchers.IO) {
+            decryption.forget(game)
+            if (kept != null) n3ds.keysFile.writeBytes(kept) else n3ds.keysFile.delete()
+            folder.deleteRecursively()
+        }
+        Library.games.firstOrNull { it.system == GameSystem.N3ds }?.let { three ->
+            App.open(Page.AddOns(three.id)); delay(1500)
+            check("a 3DS game's page has Updates and DLC", shown("Updates and DLC")); shot("44-3ds-updates-and-dlc"); App.back(); delay(700)
+        }
+        App.open(Page.WiiBackup); delay(1200)
+        check("the Wii system backup page opens", shown("Choose nand.bin and keys.bin")); shot("44-wii-system-backup"); App.back(); delay(700)
     }
 
     /** Menu music starts, stops for a game, and comes back. */
