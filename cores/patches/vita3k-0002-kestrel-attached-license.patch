@@ -1,0 +1,19 @@
+Kestrel Lab: a protected Vita game (sce_pfs) installed without its work.bin is decrypted with the license the player
+attached on its page (ux0/license/<title ID>/<content ID>.rif), as Vita3K already does for patches. Nothing changes for
+anything else.
+
+diff --git a/vita3k/interface.cpp b/vita3k/interface.cpp
+--- a/vita3k/interface.cpp
++++ b/vita3k/interface.cpp
+@@ -97,7 +97,10 @@ static std::string fallback_theme_root_name(const std::string &content_path) {
+ 
+ static bool is_nonpdrm(EmuEnvState &emuenv, const fs::path &output_path) {
+     const auto app_license_path{ emuenv.vita_fs_path / "ux0/license" / emuenv.app_info.app_title_id / fmt::format("{}.rif", emuenv.app_info.app_content_id) };
+-    const auto is_patch_found_app_license = (emuenv.app_info.app_category == "gp") && fs::exists(app_license_path);
++    // Kestrel: a game's own license, attached by the player on its page, decrypts a protected game that came without
++    // its work.bin, as it already does for a patch.
++    const bool has_work_bin = fs::exists(output_path / "sce_sys/package/work.bin");
++    const auto is_patch_found_app_license = (emuenv.app_info.app_category == "gp" || (emuenv.app_info.app_category == "gd" && !has_work_bin)) && fs::exists(app_license_path);
+     if (fs::exists(output_path / "sce_sys/package/work.bin") || is_patch_found_app_license) {
+         fs::path licpath = is_patch_found_app_license ? app_license_path : output_path / "sce_sys/package/work.bin";
+         LOG_INFO("Decrypt layer: {}", output_path);

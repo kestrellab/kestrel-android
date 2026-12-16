@@ -93,6 +93,8 @@ sealed interface Page {
     data class Cheats(val id: String) : Page
     /** A 3DS or Wii U game's update and DLC. */
     data class AddOns(val id: String) : Page
+    /** A Vita game's license: the player's own .rif, work.bin or zRIF code. */
+    data class VitaLicense(val id: String) : Page
     data object Manuals : Page
     data object MenuMusic : Page
     data object SaveBackup : Page

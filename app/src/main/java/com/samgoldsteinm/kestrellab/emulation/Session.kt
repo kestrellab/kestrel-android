@@ -192,7 +192,7 @@ object Session {
     /** An Xbox game started in this process: the emulator holds it until the app starts again. */
     private var xboxStarted = false
 
-    /** The 3DS game whose need for decrypting was just looked at, so the start that follows goes ahead. */
+    /** The 3DS or Vita game whose need for decrypting was just looked at, so the start that follows goes ahead. */
     private var checked3ds: String? = null
 
     fun play(game: Game, from: SaveState? = null, fresh: Boolean = false, online: Online? = null) {
@@ -208,11 +208,16 @@ object Session {
             return
         }
         // An encrypted 3DS game is decrypted first, once, with the player's own keys (N3dsDecryption).
-        if (game.system == GameSystem.N3ds && checked3ds != game.id) {
+        // A protected Vita game without its license can't be installed: say how to add it (VitaLicense).
+        if ((game.system == GameSystem.N3ds || game.system == GameSystem.Vita) && checked3ds != game.id) {
             KestrelApp.scope.launch {
-                val needs = withContext(Dispatchers.IO) { runCatching { N3dsDecryption.needs(game) }.getOrDefault(false) }
+                val vita = game.system == GameSystem.Vita
+                val needs = withContext(Dispatchers.IO) {
+                    runCatching { if (vita) com.samgoldsteinm.kestrellab.library.VitaLicense.blocks(game) else N3dsDecryption.needs(game) }.getOrDefault(false)
+                }
                 when {
                     !needs -> { checked3ds = game.id; play(game, from, fresh, online); checked3ds = null }
+                    vita -> { online?.failed("This Vita game is encrypted"); com.samgoldsteinm.kestrellab.library.VitaLicense.locked = game }
                     online != null -> online.failed("This 3DS game is encrypted. Play it once by itself first, so Kestrel Lab decrypts it with your keys")
                     else -> N3dsDecryption.begin(game, from, fresh)
                 }

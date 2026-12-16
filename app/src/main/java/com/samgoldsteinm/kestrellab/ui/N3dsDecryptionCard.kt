@@ -40,6 +40,13 @@ fun N3dsDecryptionCard() {
             "Add aes_keys.txt in Settings › System files › Nintendo 3DS (the keys dumped from your own 3DS). Kestrel Lab then decrypts ${game.title} " +
                 "on this device, once, and starts it.", "System files", { N3dsDecryption.noKeys = null }) { App.open(Page.SystemFiles) }
     }
+    com.samgoldsteinm.kestrellab.library.VitaLicense.locked?.let { game ->
+        val close = { com.samgoldsteinm.kestrellab.library.VitaLicense.locked = null }
+        Ask("This Vita game is encrypted",
+            "This copy is protected (it has an sce_pfs folder) and came without its license. Add your license for it, its .rif or work.bin " +
+                "file or its zRIF code, in Vita License on the game's page: Kestrel Lab's Vita emulator then decrypts it as it installs it. " +
+                "A copy decrypted on your Vita or in Vita3K also works.", "Vita License", close) { close(); App.open(Page.VitaLicense(game.id)) }
+    }
     val job = N3dsDecryption.job ?: return
     val scope = rememberCoroutineScope()
     var seedProblem by remember(job) { mutableStateOf<String?>(null) }

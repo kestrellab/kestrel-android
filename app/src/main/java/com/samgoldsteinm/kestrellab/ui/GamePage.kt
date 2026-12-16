@@ -220,6 +220,7 @@ fun GamePage(id: String) {
                     remember(game.id, com.samgoldsteinm.kestrellab.emulation.Cheats.changed) { cheatsSummary(game.id) }) { App.open(Page.Cheats(game.id)) }
                 if (com.samgoldsteinm.kestrellab.library.AddOns.supports(game.system))
                     GlassTile(Icons.Outlined.Extension, "Updates and DLC", Modifier.fillMaxWidth(), addOnsSummary(game)) { App.open(Page.AddOns(game.id)) }
+                if (game.system == GameSystem.Vita && game.extension == "vpk") VitaLicenseTile(game)
                 if (ConsoleSaves.suits(game.system)) ConsoleSavesTiles(game)
                 if (game.system in OnlinePlay.systems) GlassTile(Icons.Outlined.Groups, "Play online", Modifier.fillMaxWidth(), "With friends, by room code") { App.open(Page.Online(game.id)) }
                 if (Share.on && !game.inParts) (game.id in Share.sending).let { sent ->
