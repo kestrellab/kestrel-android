@@ -1,3 +1,4 @@
+- Online GameCube and Wii matches draw a shader a moment later instead of pausing both players while it is prepared.
 - Full view for every console with a skin: the picture as large as it fits, and the console's own buttons over it, in its colours and shapes (the Super NES's purple and lavender, the GameCube's green A and kidney X and Y, the PlayStation's symbols, and so on). Choose Console skin or Full view in the pause menu.
 - Touch controls in the pause menu, per console: Console skin or Full-screen overlay; the overlay's buttons in Console, White, Clear or Tinted; Button opacity; Move overlay buttons, to place and size each button upright and sideways; Touch control haptics; and the four shortcuts.
 - In Full view the shortcuts float over the picture: sideways beside L and R, upright in a row above the buttons.
