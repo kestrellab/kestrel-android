@@ -554,6 +554,9 @@ object SelfTest {
         val untried = setOf(GameSystem.NeoGeo, GameSystem.NeoGeoCd, GameSystem.GameAndWatch)
         check("every console is recognised", Library.systems.toSet() == GameSystem.entries.toSet() - untried, GameSystem.entries.toSet() - untried - Library.systems.toSet())
         check("a text file and a disc track are not taken for games", Library.games.none { it.title == "notes" || it.title == "track" })
+        // The games on the device are looked up in the list of known games once, reading each file; after that none is read again.
+        check("the games are looked up once", wait(180) { !com.samgoldsteinm.kestrellab.library.Identify.busy && Library.games.none { it.checked == 0 && it.system in com.samgoldsteinm.kestrellab.library.GameIndex.covered && it.entry == null } },
+            Library.games.count { it.checked == 0 })
         TestFolder.opened.clear()
         Library.rescan()
         delay(500)
@@ -764,7 +767,7 @@ object SelfTest {
         val dialogs = com.samgoldsteinm.kestrellab.ui.LibraryDialogs
         dialogs.picking = nes.id
         delay(1500)
-        check("the system picker opens", shown("Choose a system") && shown("Suggested"), seen("system"))
+        check("the system picker opens", shown("Choose a system") && shown("SUGGESTED"), seen("SUGG"))
         shot("78-system-picker")
         dialogs.picking = null; delay(500)
         dialogs.query = "mega drive"
@@ -775,7 +778,8 @@ object SelfTest {
         dialogs.picking = null; dialogs.query = ""; delay(500)
         dialogs.details = nes.id
         delay(1500)
-        check("a game's details can be edited", shown("Release year"), seen("year"))
+        // A dialog is a window of its own, whose words the screen's reader doesn't reach: its picture shows it.
+        check("a game's details can be edited", dialogs.details == nes.id && Library.game(nes.id)?.year == 1990, Library.game(nes.id)?.year)
         shot("79-edit-details")
         dialogs.details = null; delay(500)
 

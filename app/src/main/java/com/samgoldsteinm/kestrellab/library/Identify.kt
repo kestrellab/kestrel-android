@@ -21,6 +21,9 @@ import kotlinx.coroutines.withContext
 object Identify {
     private val running = AtomicBoolean(false)
 
+    /** Whether games are being looked up now. */
+    val busy: Boolean get() = running.get()
+
     /** Looks up every game not looked up yet. */
     fun pending() {
         if (!running.compareAndSet(false, true)) return
@@ -28,7 +31,8 @@ object Identify {
             try {
                 while (true) {
                     val next = withContext(Dispatchers.Main) { waiting() } ?: break
-                    while (App.playing != null) delay(3000)
+                    // Never while a game is played, nor beside a scan of the folders, which reads files of its own.
+                    while (App.playing != null || Library.progress != null) delay(3000)
                     val (found, other) = withContext(Dispatchers.IO) { runCatching { look(next) }.getOrDefault(null to null) }
                     val cover = found != null && withContext(Dispatchers.IO) { runCatching { Art.missing(next.id) }.getOrDefault(false) }
                     withContext(Dispatchers.Main) {
@@ -55,7 +59,7 @@ object Identify {
         else families.firstOrNull { game.system in it }?.filter { it != game.system }.orEmpty()
 
     /** Small enough to be read into memory to be tried against other consoles' lists. */
-    private const val SHARED_LIMIT = 16 shl 20
+    const val SHARED_LIMIT = 16L shl 20
 
     /** What the database says the game is, and another console whose list has it instead. Off the main thread. */
     private fun look(game: Game): Pair<Known?, GameSystem?> {
@@ -75,7 +79,7 @@ object Identify {
 
     /** The console of a .bin or .rom whose folder doesn't say, when a list of cartridges has it. Off the main thread. */
     fun consoleByChecksum(open: () -> InputStream): GameSystem? {
-        val bytes = open().use { it.upTo(SHARED_LIMIT + 1) }
+        val bytes = open().use { it.upTo(SHARED_LIMIT.toInt() + 1) }
         if (bytes.isEmpty() || bytes.size > SHARED_LIMIT) return null
         val head = bytes.copyOf(minOf(512, bytes.size))
         return GameIndex.consoles(GameSystem.sharedConsoles.filter { it in GameIndex.covered }) {

@@ -647,7 +647,7 @@ object Library {
             if (found.cloud) tally.opened += markOf(found)
             val games = inside.mapNotNull { (name, size) ->
                 val short = name.substringAfterLast('/')
-                val system = consoleOf(short, folder) { open(found.uri, name) } ?: return@mapNotNull null
+                val system = consoleOf(short, folder, size, found.cloud) { open(found.uri, name) } ?: return@mapNotNull null
                 make(found, name, short, system, size)
             }
             if (games.isEmpty() && inside.any { it.first.substringAfterLast('.', "").lowercase() in Discs.extensions }) tally.zipped++
@@ -674,7 +674,7 @@ object Library {
         }
         // Far bigger than any Genesis cartridge, so a disc's track.
         if (found.cloud && (extension == "bin" || extension == "md") && found.size > CLOUD_CARTRIDGE) return emptyList()
-        val system = consoleOf(found.name, folder) { open(found.uri, null) }
+        val system = consoleOf(found.name, folder, found.size, found.cloud) { open(found.uri, null) }
         if (found.cloud && (extension == "bin" || extension == "md")) tally.opened += markOf(found)
         if (system == null) {
             if (extension in GameSystem.comingLater) tally.later++
@@ -691,11 +691,13 @@ object Library {
      * .bin is also a disc track, and .md a text file: those are Genesis games only with Sega's name in the cartridge
      * header. Otherwise .bin and .rom belong to the console their folder is named for, if any.
      */
-    private fun consoleOf(name: String, folder: String, open: () -> InputStream): GameSystem? {
+    private fun consoleOf(name: String, folder: String, size: Long, cloud: Boolean, open: () -> InputStream): GameSystem? {
         val extension = name.substringAfterLast('.', "").lowercase()
         if (extension == "md" || extension == "bin") if (looksLikeGenesis(open)) return GameSystem.Genesis
         // With no folder named for a console, the lists of cartridges may know the file.
-        if (extension in GameSystem.sharedExtensions) return GameSystem.forFolder(folder) ?: runCatching { Identify.consoleByChecksum(open) }.getOrNull()
+        // Only a small file on the device is read whole for that: never one in the cloud, nor a disc's track.
+        if (extension in GameSystem.sharedExtensions) return GameSystem.forFolder(folder)
+            ?: if (cloud || size !in 1..Identify.SHARED_LIMIT) null else runCatching { Identify.consoleByChecksum(open) }.getOrNull()
         return if (extension == "md") null else GameSystem.forName(name)
     }
 
