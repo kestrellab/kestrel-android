@@ -56,6 +56,11 @@ class LibraryOrganizingTest {
         assertEquals(listOf("c.sfc", "b.sfc", "d.sfc", "a.sfc"), sorted.map { it.fileName })
     }
 
+    @Test fun recentlyAddedPutsTheLastAddedFirst() {
+        val games = listOf(game("b.sfc").copy(addedAt = 100), game("c.sfc").copy(addedAt = 300), game("a.sfc").copy(addedAt = 100), game("d.sfc").copy(addedAt = 200))
+        assertEquals(listOf("c.sfc", "d.sfc", "a.sfc", "b.sfc"), Library.recentlyAdded(games).map { it.fileName })
+    }
+
     @Test fun filtersNarrowByGenrePlayersDecadeAndCollection() {
         val games = listOf(game("a.sfc", year = 1991, genre = "Racing", players = 2), game("b.sfc", year = 1995, genre = "Platform", players = 1),
             game("c.sfc", year = 2003, genre = "Racing", players = 4), game("d.sfc"))

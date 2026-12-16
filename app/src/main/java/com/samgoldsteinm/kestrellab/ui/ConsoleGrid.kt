@@ -80,6 +80,7 @@ fun ConsoleGrid(state: GridState) {
     val recent = remember(Library.data) { Library.quickPlay(null, 60).filter { it.lastPlayedAt != null } }
     val tabs = buildList {
         add("all" to "All")
+        if (Library.games.isNotEmpty()) add("added" to "Recently added")
         if (recent.isNotEmpty()) add("recent" to "Recent")
         systems.forEach { add(it.id to it.tag) }
         // The player's collections after the consoles, as on the home screen.
@@ -90,7 +91,11 @@ fun ConsoleGrid(state: GridState) {
     val system = GameSystem.of(tab)
     val collection = Collections.find(tab.removePrefix("collection:").takeIf { tab.startsWith("collection:") })
     val games = remember(Library.data, tab, collection) {
-        if (tab == "recent") recent else Library.games(system, "", LibrarySort.Title, false, LibraryFilter(collection))
+        when (tab) {
+            "recent" -> recent
+            "added" -> Library.recentlyAdded()
+            else -> Library.games(system, "", LibrarySort.Title, false, LibraryFilter(collection))
+        }
     }
     val focused = games.firstOrNull { it.id == state.focused } ?: games.firstOrNull()
     val aspect = system?.boxAspect ?: PORTRAIT

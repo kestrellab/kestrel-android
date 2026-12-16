@@ -161,6 +161,8 @@ class HomeState {
     var query by mutableStateOf("")
     var searching by mutableStateOf(false)
     var system by mutableStateOf<GameSystem?>(null)
+    /** Recently added, beside All: every game, the last added first. */
+    var recent by mutableStateOf(false)
     var favourites by mutableStateOf(false)
     /** The collection shown, by its id; null is every game. */
     var collection by mutableStateOf<String?>(null)
@@ -187,6 +189,7 @@ class HomeState {
 
     fun choose(next: GameSystem?) {
         system = next
+        recent = false
         picked = null
         front = null
     }
@@ -238,8 +241,8 @@ fun facts(game: Game): String {
 fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
     val recent = remember(Library.data, state.system) { Library.quickPlay(state.system) }
     val filter = state.filter
-    val games = remember(Library.data, state.system, state.query, Prefs.sort, state.favourites, filter) {
-        Library.games(state.system, state.query, Prefs.sort, state.favourites, filter)
+    val games = remember(Library.data, state.system, state.query, Prefs.sort, state.favourites, filter, state.recent) {
+        Library.games(state.system, state.query, Prefs.sort, state.favourites, filter).let { if (state.recent) Library.recentlyAdded(it) else it }
     }
     val picks = remember(recent, state.picked, Library.data) {
         val picked = state.picked?.let(Library::game)
@@ -347,18 +350,20 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
     }
     if (live) {
         PadKeys { key ->
-            val order = listOf<GameSystem?>(null) + Library.systems
-            val at = order.indexOf(state.system)
+            // All, Recently added, then each console.
+            val order = listOf<GameSystem?>(null, null) + Library.systems
+            val at = if (state.recent) 1 else order.indexOf(state.system)
+            fun go(to: Int) { state.choose(order[to]); state.recent = to == 1 }
             when (key) {
-                PadKey.Left -> { order.getOrNull(at - 1).let { if (at > 0) state.choose(it) }; true }
-                PadKey.Right -> { if (at < order.lastIndex) state.choose(order[at + 1]); true }
+                PadKey.Left -> { if (at > 0) go(at - 1); true }
+                PadKey.Right -> { if (at < order.lastIndex) go(at + 1); true }
                 PadKey.Menu -> { App.quickMenu = true; true }
                 else -> false
             }
         }
         // Out of choosing games first, then out of a collection.
         BackHandler(state.selecting || state.collection != null) { if (state.selecting) state.stopSelecting() else state.collection = null }
-        if (!state.selecting && state.collection == null) BackHandler(state.query.isNotEmpty() || state.searching || state.system != null) {
+        if (!state.selecting && state.collection == null) BackHandler(state.query.isNotEmpty() || state.searching || state.system != null || state.recent) {
             if (state.query.isNotEmpty() || state.searching) { state.query = ""; state.searching = false } else state.choose(null)
         }
     }
@@ -598,7 +603,8 @@ private fun Dock(state: HomeState, compact: Boolean, modifier: Modifier = Modifi
     val side = if (compact) 10.dp else 20.dp
     Row(modifier.horizontalScroll(scroll).padding(horizontal = side, vertical = if (compact) 4.dp else 10.dp),
         horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)) {
-        DockTile("All", Library.games.size, state.system == null, compact, Modifier.leaving(scroll, side)) { state.choose(null) }
+        DockTile("All", Library.games.size, state.system == null && !state.recent, compact, Modifier.leaving(scroll, side)) { state.choose(null) }
+        DockTile("Recently added", Library.games.size, state.recent, compact, Modifier.leaving(scroll, side)) { state.choose(null); state.recent = true }
         for (system in Library.systems) DockTile(system.tag, counts[system] ?: 0, state.system == system, compact, Modifier.leaving(scroll, side)) { state.choose(system) }
     }
 }
@@ -893,12 +899,12 @@ private fun ShelfHeading(state: HomeState, games: List<Game>) {
         CollectionChips(state.collection, Modifier.padding(bottom = 10.dp)) { state.collection = it; state.picked = null }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             val collection = Collections.find(state.collection)?.name
-            Txt(listOfNotNull(collection, state.system?.label).joinToString(" · ").ifEmpty { "All games" }, 19f, Modifier.weight(1f, fill = false), weight = 800, lines = 1)
+            Txt(listOfNotNull(collection, state.system?.label, "Recently added".takeIf { state.recent }).joinToString(" · ").ifEmpty { "All games" }, 19f, Modifier.weight(1f, fill = false), weight = 800, lines = 1)
             Box(Modifier.height(20.dp).background(Color.White.copy(alpha = 0.1f), CircleShape).padding(horizontal = 7.dp), Alignment.Center) {
                 Txt("${games.size}", 12f, colour = Color.White.copy(alpha = 0.8f), lines = 1)
             }
             Spacer(Modifier.weight(1f))
-            Txt(Prefs.sort.label, 12f, weight = 600, colour = Color.White.copy(alpha = 0.5f), lines = 1)
+            Txt(if (state.recent) "Last added first" else Prefs.sort.label, 12f, weight = 600, colour = Color.White.copy(alpha = 0.5f), lines = 1)
             var menu by remember { mutableStateOf(false) }
             var list by remember { mutableStateOf<String?>(null) }
             Box {

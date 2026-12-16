@@ -137,11 +137,38 @@ object Library {
         Manuals.load()
         Collections.load()
         loaded = true
+        datedOnce()
         // Games not yet looked up in the database, one at a time in the background.
         Identify.pending()
         // New games in the folders turn up by themselves.
         if (read.folders.isNotEmpty()) rescan(quiet = true) else scanOwn(quiet = true)
     }
+
+    /**
+     * Games kept from before the library noted when each was added get the date of their file instead, once: from then
+     * on it is theirs, and Recently added goes by it. A file that doesn't say gets today.
+     */
+    private fun datedOnce() {
+        val undated = data.games.filter { it.addedAt <= 0 }
+        if (undated.isEmpty()) return
+        KestrelApp.scope.launch {
+            val now = System.currentTimeMillis()
+            val dates = withContext(Dispatchers.IO) { undated.associate { it.id to (fileTime(Uri.parse(it.uri)).takeIf { t -> t in 1..now } ?: now) } }
+            change(data.copy(games = data.games.map { game -> dates[game.id]?.takeIf { game.addedAt <= 0 }?.let { game.copy(addedAt = it) } ?: game }))
+        }
+    }
+
+    /** When a file was last changed, as its folder says; 0 when it doesn't. Off the main thread. */
+    private fun fileTime(uri: Uri): Long = runCatching {
+        if (uri.scheme == "file") return@runCatching File(uri.path!!).lastModified()
+        KestrelApp.context.contentResolver.query(uri, arrayOf(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L
+        } ?: 0L
+    }.getOrDefault(0L)
+
+    /** Every game, the last one added first: the home screen's Recently added. */
+    fun recentlyAdded(games: List<Game> = this.games): List<Game> =
+        games.sortedWith(compareByDescending<Game> { it.addedAt }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title })
 
     private fun change(next: LibraryData) {
         data = next

@@ -745,6 +745,19 @@ object SelfTest {
         shot("79-game-page-facts")
         App.back(); delay(700)
 
+        // Recently added: a game added now is the first there.
+        val newest = File(KestrelApp.context.filesDir, "selftest-added/Newest Kestrel.nes").apply { parentFile?.mkdirs() }
+        withContext(Dispatchers.IO) { newest.writeBytes(Library.read(nes)) }
+        val added = Library.addReceived(newest, newest.name, "Newest Kestrel", GameSystem.Nes)
+        home?.choose(null); home?.recent = true
+        delay(2500)
+        check("a game just added is first under Recently added", Library.recentlyAdded().firstOrNull()?.id == added && shown("Recently added"),
+            Library.recentlyAdded().take(3).map { it.title })
+        shot("77-home-recently-added")
+        home?.choose(null)
+        Library.remove(added)
+        newest.parentFile?.deleteRecursively()
+
         made?.let { collections.delete(it) }
         index.source = real
         index.forget()

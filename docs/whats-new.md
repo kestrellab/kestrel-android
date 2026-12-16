@@ -1,3 +1,4 @@
+- Recently added, beside All on the home screen and as a tab in the controller layout: every game, the last one added first. Games already in your library take the date of their file, once.
 - Games are recognised by what is in their files, not just their names: cartridges by their checksum, discs by their own serial, from the No-Intro and Redump lists of the libretro database that come with the app. A recognised game gets its proper name, its region, release year, genre and number of players, and finds its cover more often. A name or details you gave it yourself stay.
 - Collections: your own groups of games, under the consoles on the home screen. Add a game from its menu or its page, or choose several games at once (Select in a game's menu). Hold a collection to rename or delete it. In the controller layout they are tabs after the consoles.
 - The sort and filter menu sorts by Release year, and narrows the shelf by Genre, Players and Decade, with Clear filters.
