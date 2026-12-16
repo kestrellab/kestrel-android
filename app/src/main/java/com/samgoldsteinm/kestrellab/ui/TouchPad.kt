@@ -273,7 +273,7 @@ fun touchLayout(system: GameSystem, size: IntSize, left: Float, right: Float, to
  * controller is doing the buttons) only the picture is there to touch.
  */
 @Composable
-fun TouchPad(layout: TouchLayout?, skin: SkinArt? = null) {
+fun TouchPad(layout: TouchLayout?, skin: SkinArt? = null, overlay: FullViewPlan? = null, overlayArt: OverlayArt? = null, opacity: Float = Prefs.padOpacity) {
     var held by remember { mutableIntStateOf(0) }
     var lean by remember { mutableStateOf(Offset.Zero) }
     var lean2 by remember { mutableStateOf(Offset.Zero) }
@@ -282,7 +282,7 @@ fun TouchPad(layout: TouchLayout?, skin: SkinArt? = null) {
     val density = LocalDensity.current
     val p = colours
     DisposableEffect(Unit) { onDispose { Pads.touch(0); Pads.point(null) } }
-    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = if (skin != null) 1f else Prefs.padOpacity }.pointerInput(layout) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = if (skin != null) 1f else opacity }.pointerInput(layout) {
         // The finger on the picture, if any: it keeps touching it wherever it slides.
         var pen: PointerId? = null
         var thumb: PointerId? = null
@@ -339,6 +339,11 @@ fun TouchPad(layout: TouchLayout?, skin: SkinArt? = null) {
         if (layout == null) return@Canvas
         if (skin != null) {
             drawSkin(skin, held or Pads.latched, lean, lean2)
+            return@Canvas
+        }
+        if (overlay != null) {
+            // Full view: nothing shows until its pictures are drawn, a moment after the game starts; the buttons work meanwhile.
+            overlayArt?.let { drawOverlay(overlay.pieces, it, held or Pads.latched, lean, lean2) }
             return@Canvas
         }
         drawGlassPad(layout, held, Pads.latched, lean, lean2, measurer, density.density, density.fontScale, p.brand, Prefs.padTint.colour)

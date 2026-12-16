@@ -8,7 +8,8 @@ import com.samgoldsteinm.kestrellab.library.GameSystem
  * Every look a console skin can take, as the iPhone app offers them: the console's own colours, the other colours it came
  * in, solid colours, translucent shells, the older themes, Kestrel's palettes and Kestrel's colours (metals and
  * translucent plastics among them). Each is the console's own drawn controller in other colours, so every console gets
- * every shared one. The glass buttons are the last choice.
+ * every shared one. Glass buttons over the picture are Full view's Clear look now (FullView.kt); an older build's glass
+ * choice counts as Full view.
  */
 
 const val LOOK_CONSOLE = "console"
@@ -146,7 +147,6 @@ fun lookChoices(system: GameSystem?): List<LookChoice> {
     list += kestrelColours.map {
         LookChoice(it.id, it.name, when { it.metallic -> "Kestrel colour · metal"; it.resin -> "Kestrel colour · translucent"; else -> "Kestrel colour" })
     }
-    list += LookChoice(LOOK_GLASS, "Glass buttons", "Clear buttons over the picture, without a console")
     return list
 }
 

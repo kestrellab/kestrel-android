@@ -89,17 +89,22 @@ private fun Shortcut.run(game: Game) {
 @Composable
 fun ShortcutStrip(game: Game, size: Dp, modifier: Modifier = Modifier, extra: (@Composable () -> Unit)? = null) {
     Row(modifier, Arrangement.spacedBy(size / 4), Alignment.CenterVertically) {
-        Shortcut.read(Prefs.shortcutSlots).forEach { shortcut ->
-            val icon = shortcut.icon
-            if (icon == null || !shortcut.works(game)) Spacer(Modifier.size(size))
-            else {
-                val lit = shortcut == Shortcut.FastForward && Session.speed != 1f
-                Box(Modifier.fading { alpha = Prefs.padOpacity }.size(size).tap(size / 2, reachable = false) { shortcut.run(game) }
-                    .glass(size / 2, if (lit) 0f else 0.3f).background(if (lit) colours.u.copy(alpha = 0.5f) else Color.Transparent, RoundedCornerShape(size / 2)),
-                    Alignment.Center) { Icon(icon, shortcut.label, Modifier.size(size / 2), Color.White) }
-            }
-        }
+        Shortcut.read(Prefs.shortcutSlots).forEach { shortcut -> ShortcutButton(game, shortcut, size) }
         extra?.invoke()
+    }
+}
+
+/** One shortcut: a glass disc with its icon, lit while it is on; an empty place if the game can't use it. `tint` colours the glass. */
+@Composable
+fun ShortcutButton(game: Game, shortcut: Shortcut, size: Dp, modifier: Modifier = Modifier, opacity: Float = Prefs.padOpacity, tint: Color? = null) {
+    val icon = shortcut.icon
+    if (icon == null || !shortcut.works(game)) Spacer(modifier.size(size))
+    else {
+        val lit = shortcut == Shortcut.FastForward && Session.speed != 1f
+        Box(modifier.fading { alpha = opacity }.size(size).tap(size / 2, reachable = false) { shortcut.run(game) }
+            .glass(size / 2, if (lit || tint != null) 0f else 0.3f)
+            .background(if (lit) colours.u.copy(alpha = 0.5f) else tint?.copy(alpha = 0.72f) ?: Color.Transparent, RoundedCornerShape(size / 2)),
+            Alignment.Center) { Icon(icon, shortcut.label, Modifier.size(size / 2), Color.White) }
     }
 }
 

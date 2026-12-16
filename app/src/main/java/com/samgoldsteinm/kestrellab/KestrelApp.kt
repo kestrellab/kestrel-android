@@ -212,6 +212,18 @@ object Prefs {
         store.edit { if (id == null) remove("touch.look.${system.name}") else putString("touch.look.${system.name}", id) }
         consoleLooks.intValue++
     }
+    private val consoleChoices = androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** One console's own touch-control choice (`name`: display, overlayLook, tint, opacity, overlay), or null if none was made. */
+    fun consoleChoice(name: String, system: com.samgoldsteinm.kestrellab.library.GameSystem): String? {
+        consoleChoices.intValue
+        return store.getString("touch.$name.${system.name}", null)
+    }
+
+    fun setConsoleChoice(name: String, system: com.samgoldsteinm.kestrellab.library.GameSystem, value: String?) {
+        store.edit { if (value == null) remove("touch.$name.${system.name}") else putString("touch.$name.${system.name}", value) }
+        consoleChoices.intValue++
+    }
     var vibration by flag("touch.vibration", true)
     /** The shortcuts strip under the picture while the touch buttons show, and its four shortcuts (emulation/Shortcuts.kt). */
     var shortcutsShown by flag("quickActions.shown", true)
