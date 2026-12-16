@@ -153,6 +153,19 @@ jobs:
           cp cores-built/vita3k_openssl.LICENSE.txt app/src/main/assets/licenses/OpenSSL.txt
           python3 tools/make_test_roms.py app/src/debug/assets/selftest
           python3 tools/make_test_roms.py --netplay app/src/debug/assets/netplay
+      - name: Make the list of games the app recognises
+        # The No-Intro and Redump lists of the libretro database at a fixed revision, made into one small table per
+        # console by tools/make_game_index.py. Names, checksums and serials only: no game is in it.
+        run: |
+          db="$RUNNER_TEMP/libretro-database"
+          git init -q "$db"
+          git -C "$db" remote add origin https://github.com/libretro/libretro-database.git
+          git -C "$db" sparse-checkout set --no-cone /LICENSE /metadat/no-intro/ /metadat/redump/ /metadat/releaseyear/ /metadat/genre/ \
+            /metadat/maxusers/ '/metadat/Sony - Play*' '/dat/Nintendo - GameCube.dat' '/dat/Nintendo - Wii.dat'
+          git -C "$db" fetch -q --depth 1 --filter=blob:none origin 78e7c2022fae3416dd02092ebe3c8b317f389998
+          git -C "$db" checkout -q FETCH_HEAD
+          python3 tools/make_game_index.py "$db" app/src/main/assets/gamedb
+          cp "$db/LICENSE" app/src/main/assets/licenses/libretro-database.txt
       - name: Build
         env:
           SIGNING_KEY_P12: ${{ secrets.SIGNING_KEY_P12 }}

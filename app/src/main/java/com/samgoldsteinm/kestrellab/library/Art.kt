@@ -426,6 +426,23 @@ object Art {
         for (mark in listOf("nohero2", "nowide2", "noportrait2")) File(folder, "$id.$mark").delete()
     }
 
+    /**
+     * A game was just recognised, so its cover may now be found under its database name: the note that none was found is
+     * dropped. Off the main thread. Whether it has no cover yet.
+     */
+    fun missing(id: String): Boolean {
+        if (file(id).exists() || removed(id).exists()) return false
+        File(folder, "$id.none3").delete()
+        File(folder, "$id.none").delete()
+        return true
+    }
+
+    /** Then, on the main thread: looked for again the next time it is shown. */
+    fun askAgain(id: String) {
+        asked.remove(id)
+        changed(id)
+    }
+
     private fun forget(id: String) {
         heroAsked.remove(id)
         ArtKind.entries.forEach { fetched.remove("$id/$it") }
@@ -733,6 +750,8 @@ object Art {
 
     private suspend fun boxArt(game: Game): ByteArray? {
         if (game.system.coverCollection.isEmpty()) return null
+        // The collection names its pictures as the database names the games: a recognised game's name is the surest.
+        game.known?.let { known -> picture(game.system, known.map { if (it in "&*/:`<>?\\|\"") '_' else it }.joinToString("")) }?.let { return it }
         val direct = game.originalName.map { if (it in "&*/:`<>?\\|\"") '_' else it }.joinToString("")
         picture(game.system, direct)?.let { return it }
         val name = bestMatch(game.title, listing(game.system)) ?: return null

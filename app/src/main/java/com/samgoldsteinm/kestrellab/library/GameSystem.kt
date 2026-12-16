@@ -190,6 +190,9 @@ enum class GameSystem(
             "supervision" to Supervision, "megaduck" to MegaDuck, "virtualboy" to VirtualBoy, "myvision" to MyVision, "vmu" to Vmu, "msx" to Msx)
         val sharedExtensions = setOf("bin", "rom")
 
+        /** The consoles a .bin or .rom may be for. */
+        val sharedConsoles: List<GameSystem> get() = (shared.map { it.second } + Genesis).distinct().sortedBy { it.ordinal }
+
         fun forFolder(folder: String): GameSystem? {
             val plain = folder.lowercase().filter { it.isLetterOrDigit() }
             return shared.firstOrNull { it.first in plain }?.second

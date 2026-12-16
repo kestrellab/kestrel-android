@@ -59,7 +59,24 @@ data class Game(
     /** Counted on the player's other devices, as they last said. */
     val otherSeconds: Long = 0,
     val favorite: Boolean = false,
+    /** The name it had before the player gave it their own, to go back to; null while it has the one it came with. */
+    val originalTitle: String? = null,
+    /** Its name in the libretro database, when its file was recognised there ("Legend of Kestrel, The (USA)"). */
+    val known: String? = null,
+    val year: Int? = null,
+    val genre: String? = null,
+    val players: Int? = null,
+    /** The player filled in the year, genre and players: what is recognised later leaves them alone. */
+    val factsByHand: Boolean = false,
+    /** The GameIndex.VERSION it was last looked up in; 0 before it was. */
+    val checked: Int = 0,
+    /** Another console whose list has this file (its id): the game may have been put under the wrong one. */
+    val looksLike: String? = null,
+    /** The player chose its console: it is never said to look like another's. */
+    val systemByHand: Boolean = false,
 ) {
+    /** The region its database name gives ("USA", "Europe"), when it was recognised. */
+    val region: String? get() = known?.let(GameIndex::region)
     /** The name the collections know it by: the file's, without its ending. */
     val originalName: String get() = fileName.substringBeforeLast('.')
     val totalSeconds: Long get() = playSeconds + otherSeconds
@@ -83,7 +100,7 @@ data class LibraryData(
 )
 
 enum class LibrarySort(val label: String) {
-    Title("Title"), Recent("Recently played"), Added("Recently added"), Played("Most played"), Console("Console")
+    Title("Title"), Recent("Recently played"), Added("Recently added"), Played("Most played"), Console("Console"), Year("Release year")
 }
 
 object Library {
@@ -118,7 +135,10 @@ object Library {
         // Titles made before a second ending was dropped ("Curious George.xiso" from Curious George (USA).xiso.iso).
         data = if (read.games.none { inner(it.title) != it.title }) read else read.copy(games = read.games.map { it.copy(title = inner(it.title)) })
         Manuals.load()
+        Collections.load()
         loaded = true
+        // Games not yet looked up in the database, one at a time in the background.
+        Identify.pending()
         // New games in the folders turn up by themselves.
         if (read.folders.isNotEmpty()) rescan(quiet = true) else scanOwn(quiet = true)
     }
@@ -139,7 +159,67 @@ object Library {
 
     fun update(id: String, edit: (Game) -> Game) = change(data.copy(games = data.games.map { if (it.id == id) edit(it) else it }))
     fun toggleFavorite(id: String) = update(id) { it.copy(favorite = !it.favorite) }
-    fun rename(id: String, title: String) = update(id) { it.copy(title = title.trim().ifEmpty { it.title }) }
+    /** The player's own name for a game. The one it had is kept, to go back to. */
+    fun rename(id: String, title: String) = update(id) { game -> renamed(game, title) }
+
+    /** Gives a game back the name it came with (or was recognised by). */
+    fun useOriginalName(id: String) = update(id) { game -> game.originalTitle?.let { game.copy(title = it, originalTitle = null) } ?: game }
+
+    /** The year, genre and players, as the player fills them in. Empty ones are cleared. */
+    fun setFacts(id: String, year: Int?, genre: String?, players: Int?) = update(id) {
+        it.copy(year = year, genre = genre?.trim()?.ifEmpty { null }, players = players, factsByHand = true)
+    }
+
+    /**
+     * Moves a game to another console, as the player chose. It is looked up again in that console's list; a name taken
+     * from the old one goes back to the file's.
+     */
+    fun changeSystem(id: String, system: GameSystem) {
+        update(id) { game -> moved(game, system) }
+        Identify.pending()
+    }
+
+    /** The player keeps the game where it is: it isn't said to look like another console's again. */
+    fun keepSystem(id: String) = update(id) { it.copy(looksLike = null, systemByHand = true) }
+
+    /** What identifying a game found, kept with it. Nothing changes if the game moved to another console meanwhile. */
+    fun identified(id: String, system: GameSystem, found: Known?, looksLike: GameSystem?) = update(id) { game ->
+        if (game.system != system) game else recognised(game, found, looksLike)
+    }
+
+    /** Looks a game up again (the self-test, after giving the index a game of its own). */
+    fun recheck(id: String) {
+        update(id) { it.copy(checked = 0) }
+        Identify.pending()
+    }
+
+    // The changes above, on their own, so they can be tried without a library.
+    internal fun renamed(game: Game, title: String): Game {
+        val name = title.trim()
+        if (name.isEmpty() || name == game.title) return game
+        val original = game.originalTitle ?: game.title
+        return game.copy(title = name, originalTitle = original.takeIf { it != name })
+    }
+
+    internal fun moved(game: Game, system: GameSystem): Game {
+        if (game.system == system) return game.copy(looksLike = null, systemByHand = true)
+        val automatic = game.originalTitle == null && game.known != null && game.title == GameIndex.displayTitle(game.known)
+        return game.copy(system = system, systemByHand = true, looksLike = null, checked = 0, known = null,
+            title = if (automatic) titleOf(game.fileName) else game.title,
+            year = if (game.factsByHand) game.year else null, genre = if (game.factsByHand) game.genre else null,
+            players = if (game.factsByHand) game.players else null)
+    }
+
+    internal fun recognised(game: Game, found: Known?, looksLike: GameSystem?): Game {
+        var next = game.copy(checked = GameIndex.VERSION, looksLike = if (game.systemByHand || looksLike == game.system) null else looksLike?.id)
+        if (found == null) return next
+        next = next.copy(known = found.name)
+        if (!game.factsByHand) next = next.copy(year = found.year ?: game.year, genre = found.genre ?: game.genre, players = found.players ?: game.players)
+        // The database's name replaces the one made from the file, unless the player gave it their own.
+        if (game.originalTitle == null && (game.title == titleOf(game.fileName) || game.known != null && game.title == GameIndex.displayTitle(game.known)))
+            next = next.copy(title = found.title)
+        return next
+    }
     fun markPlayed(id: String) = update(id) { it.copy(lastPlayedAt = System.currentTimeMillis()) }
     fun addPlayTime(id: String, seconds: Long) = update(id) { it.copy(playSeconds = it.playSeconds + seconds) }
 
@@ -213,18 +293,24 @@ object Library {
             .thenByDescending { it.addedAt }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title })
         .take(limit)
 
-    fun games(system: GameSystem?, query: String, sort: LibrarySort, favoritesOnly: Boolean): List<Game> {
+    fun games(system: GameSystem?, query: String, sort: LibrarySort, favoritesOnly: Boolean, filter: LibraryFilter = LibraryFilter()): List<Game> =
+        sorted(games, system, query, sort, favoritesOnly, filter)
+
+    /** The games shown for a console (or all), a search, a sort and the filters. Games without a release year go last in that sort. */
+    internal fun sorted(games: List<Game>, system: GameSystem?, query: String, sort: LibrarySort, favoritesOnly: Boolean, filter: LibraryFilter): List<Game> {
         val words = query.trim().lowercase()
         val byTitle = compareBy(String.CASE_INSENSITIVE_ORDER) { game: Game -> game.title }
         return games.filter {
-            (system == null || it.system == system) && (!favoritesOnly || it.favorite) &&
-                (words.isEmpty() || it.title.lowercase().contains(words))
+            (system == null || it.system == system) && (!favoritesOnly || it.favorite) && filter.matches(it) &&
+                (words.isEmpty() || it.title.lowercase().contains(words) || it.known?.lowercase()?.contains(words) == true)
         }.sortedWith(when (sort) {
             LibrarySort.Title -> byTitle
             LibrarySort.Recent -> compareByDescending<Game> { it.lastPlayedAt ?: 0L }.then(byTitle)
             LibrarySort.Added -> compareByDescending<Game> { it.addedAt }.then(byTitle)
             LibrarySort.Played -> compareByDescending<Game> { it.totalSeconds }.then(byTitle)
             LibrarySort.Console -> compareBy<Game> { it.system.ordinal }.then(byTitle)
+            // Newest first, as on the iPhone.
+            LibrarySort.Year -> compareByDescending<Game> { it.year ?: Int.MIN_VALUE }.then(byTitle)
         })
     }
 
@@ -456,6 +542,7 @@ object Library {
             added.retainAll { it.id in left }
         }
         if (added.isNotEmpty()) Manuals.gamesAdded(added)
+        if (added.isNotEmpty()) Identify.pending()
     }
 
     // ---- Looking before adding (Add files' list) -------------------------------------------------------------------
@@ -578,7 +665,8 @@ object Library {
     private fun consoleOf(name: String, folder: String, open: () -> InputStream): GameSystem? {
         val extension = name.substringAfterLast('.', "").lowercase()
         if (extension == "md" || extension == "bin") if (looksLikeGenesis(open)) return GameSystem.Genesis
-        if (extension in GameSystem.sharedExtensions) return GameSystem.forFolder(folder)
+        // With no folder named for a console, the lists of cartridges may know the file.
+        if (extension in GameSystem.sharedExtensions) return GameSystem.forFolder(folder) ?: runCatching { Identify.consoleByChecksum(open) }.getOrNull()
         return if (extension == "md") null else GameSystem.forName(name)
     }
 

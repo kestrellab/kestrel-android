@@ -98,5 +98,9 @@ and XZ for Java 1.10 by Lasse Collin and its contributors (https://tukaani.org/x
 Maven Central at those versions; their notices are in app/src/main/assets/licenses.
 Nunito is by the Nunito Project Authors, under the SIL Open Font License 1.1.
 Box art is looked up by name in the libretro-thumbnails collection; none is included.
+Games are recognised with a table made at build time from the libretro-database project's No-Intro, Redump and
+GameTDB lists and its release year, genre and players lists (https://github.com/libretro/libretro-database, revision
+78e7c2022fae3416dd02092ebe3c8b317f389998), under the Creative Commons Attribution-ShareAlike 4.0 licence. The table
+is that data rearranged and stays under the same licence; it holds names, checksums and serials, no games.
 
 None of these projects endorses this app. Console names belong to their owners.
