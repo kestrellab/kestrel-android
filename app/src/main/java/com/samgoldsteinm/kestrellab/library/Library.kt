@@ -346,7 +346,8 @@ object Library {
     // ---- Adding games ---------------------------------------------------------------------------------------------
 
     /** `folders` are the ones it is in, from the one the player chose. A `cloud` file would have to be downloaded to look inside. */
-    private class Found(val uri: Uri, val name: String, val size: Long, val folders: List<String> = emptyList(), val cloud: Boolean = false)
+    private class Found(val uri: Uri, val name: String, val size: Long, val folders: List<String> = emptyList(), val cloud: Boolean = false,
+                        /** Beside a disc's .cue, .gdi or .m3u, where a .bin is a track. */ val disc: Boolean = false)
 
     private class Tally {
         var later = 0; var unreadable = 0; var unclear = 0; var zipped = 0
@@ -488,10 +489,12 @@ object Library {
         val skip = if (restoring) emptySet() else data.removed
         val opened = if (restoring) emptySet() else data.opened
         // Opening a file on the device is quick, so a zip there is looked at again: it may have a new game in it.
+        // Folders with a disc's sheet in them, where a .bin is a track, not a cartridge to be read whole for its checksum.
+        val discFolders = files.filter { it.name.substringAfterLast('.', "").lowercase() in setOf("cue", "gdi", "m3u", "ccd") }.mapTo(HashSet()) { it.folders }
         val rest = files.filter { found ->
             val uri = found.uri.toString()
             !(uri in here && (found.cloud || !found.name.endsWith(".zip", true))) && !(found.cloud && markOf(found) in opened) && idOf("$uri|") !in skip
-        }
+        }.map { if (it.folders in discFolders) Found(it.uri, it.name, it.size, it.folders, it.cloud, disc = true) else it }
         val added = mutableListOf<Game>()
         val ready = mutableListOf<Game>()
         val turn = Mutex()
@@ -561,8 +564,11 @@ object Library {
 
     /** After games are added: each set of discs as one game, and manuals looked for. `added` keeps only those still shown. */
     private suspend fun settle(added: MutableList<Game>) {
-        // The lists of the .m3u games read again, then the later discs left out.
-        val lists = withContext(Dispatchers.IO) { data.games.filter { it.entry == null && it.extension == "m3u" }.associate { it.id to DiscSets.listed(it) } }
+        // The lists of the .m3u games not read yet (new ones, or since the app started), then the later discs left out. A list
+        // read once isn't read on every scan: games already here aren't opened again.
+        val lists = withContext(Dispatchers.IO) {
+            data.games.filter { it.entry == null && it.extension == "m3u" && (it.id !in discLists || added.any { new -> new.id == it.id }) }.associate { it.id to DiscSets.listed(it) }
+        }
         discLists.putAll(lists.filterValues { it != null }.mapValues { it.value!! })
         val tidy = grouped(data.games)
         if (tidy.size != data.games.size) {
@@ -647,7 +653,7 @@ object Library {
             if (found.cloud) tally.opened += markOf(found)
             val games = inside.mapNotNull { (name, size) ->
                 val short = name.substringAfterLast('/')
-                val system = consoleOf(short, folder, size, found.cloud) { open(found.uri, name) } ?: return@mapNotNull null
+                val system = consoleOf(short, folder, size, found.cloud || found.disc) { open(found.uri, name) } ?: return@mapNotNull null
                 make(found, name, short, system, size)
             }
             if (games.isEmpty() && inside.any { it.first.substringAfterLast('.', "").lowercase() in Discs.extensions }) tally.zipped++
@@ -674,7 +680,7 @@ object Library {
         }
         // Far bigger than any Genesis cartridge, so a disc's track.
         if (found.cloud && (extension == "bin" || extension == "md") && found.size > CLOUD_CARTRIDGE) return emptyList()
-        val system = consoleOf(found.name, folder, found.size, found.cloud) { open(found.uri, null) }
+        val system = consoleOf(found.name, folder, found.size, found.cloud || found.disc) { open(found.uri, null) }
         if (found.cloud && (extension == "bin" || extension == "md")) tally.opened += markOf(found)
         if (system == null) {
             if (extension in GameSystem.comingLater) tally.later++
@@ -691,13 +697,13 @@ object Library {
      * .bin is also a disc track, and .md a text file: those are Genesis games only with Sega's name in the cartridge
      * header. Otherwise .bin and .rom belong to the console their folder is named for, if any.
      */
-    private fun consoleOf(name: String, folder: String, size: Long, cloud: Boolean, open: () -> InputStream): GameSystem? {
+    private fun consoleOf(name: String, folder: String, size: Long, dear: Boolean, open: () -> InputStream): GameSystem? {
         val extension = name.substringAfterLast('.', "").lowercase()
         if (extension == "md" || extension == "bin") if (looksLikeGenesis(open)) return GameSystem.Genesis
         // With no folder named for a console, the lists of cartridges may know the file.
-        // Only a small file on the device is read whole for that: never one in the cloud, nor a disc's track.
+        // Only a small file on the device is read whole for that: never one in the cloud, nor a track beside a disc's sheet.
         if (extension in GameSystem.sharedExtensions) return GameSystem.forFolder(folder)
-            ?: if (cloud || size !in 1..Identify.SHARED_LIMIT) null else runCatching { Identify.consoleByChecksum(open) }.getOrNull()
+            ?: if (dear || size !in 1..Identify.SHARED_LIMIT) null else runCatching { Identify.consoleByChecksum(open) }.getOrNull()
         return if (extension == "md") null else GameSystem.forName(name)
     }
 
