@@ -52,6 +52,9 @@ class StartupScreensTest {
         // GameCube rooms skip the IPL and PlayStation rooms use the HLE BIOS, as before.
         assertEquals("enabled", OnlinePlay.roomOptions(GameSystem.GameCube)["dolphin_skip_gc_bios"])
         assertEquals("HLE", OnlinePlay.roomOptions(GameSystem.Ps1)["pcsx_rearmed_bios"])
+        // Game Boy, Color and Advance rooms run mGBA's built-in BIOS replacement, whatever files a device has.
+        for (system in listOf(GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance))
+            assertEquals(mapOf("mgba_use_bios" to "OFF", "mgba_skip_bios" to "ON"), OnlinePlay.roomOptions(system))
     }
 
     @Test fun onlyTheConsolesWithAWay() {

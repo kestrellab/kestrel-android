@@ -151,6 +151,9 @@ object OnlinePlay {
             "dolphin_cheats_enabled" to "disabled", "dolphin_gc_sp1" to "255", "dolphin_skip_gc_bios" to "enabled",
             "dolphin_emulation_speed" to "1.0", "dolphin_efb_access_enable" to "disabled", "dolphin_bbox_enabled" to "disabled",
             "dolphin_per_queries_enable" to "disabled", "dolphin_efb_to_texture" to "enabled", "dolphin_xfb_to_texture_enable" to "enabled")
+        // Game Boy, Color and Advance: mGBA uses a BIOS file whenever one is present, so every device of a room runs its
+        // built-in replacement instead (agreed with the iPhone and the PC, 2026-12-16).
+        GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance -> mapOf("mgba_use_bios" to "OFF", "mgba_skip_bios" to "ON")
         else -> emptyMap()
     }
 
