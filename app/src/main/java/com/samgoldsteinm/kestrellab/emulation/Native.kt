@@ -62,7 +62,7 @@ object Native {
     /** Plays on from that moment. */
     external fun goBack(index: Int): Boolean
     external fun frames(): Long
-    /** The pace the game loop keeps: 2 runs two of the console's frames in the time of one. 1 online. */
+    /** The pace the game loop keeps: 2 runs two of the console's frames in the time of one (an online room keeps 1). */
     external fun pace(): Float
     /** The console's own speed, in frames a second. */
     external fun rate(): Float
