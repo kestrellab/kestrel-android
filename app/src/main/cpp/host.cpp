@@ -2568,6 +2568,11 @@ JNI(void, env)(JNIEnv *env, jobject, jstring name, jstring value) {
     const std::string key = text(env, name);
     if (value) setenv(key.c_str(), text(env, value).c_str(), 1); else unsetenv(key.c_str());
 }
+// The same variable as the emulators read it, or null: for the self-test, which can't see this environment from Java either.
+JNI(jstring, envValue)(JNIEnv *env, jobject, jstring name) {
+    const char *value = getenv(text(env, name).c_str());
+    return value ? env->NewStringUTF(value) : nullptr;
+}
 JNI(void, option)(JNIEnv *env, jobject, jstring key, jstring value) {
     auto host = game();
     if (!host) return;

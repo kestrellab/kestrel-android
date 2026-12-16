@@ -37,6 +37,8 @@ object Native {
     /** Sets (or, with null, unsets) an environment variable where the emulators read it, which Os.setenv doesn't reach on a
      *  device that runs ARM code by translation. */
     external fun env(name: String, value: String?)
+    /** That variable as the emulators read it, or null. */
+    external fun envValue(name: String): String?
     external fun reset()
     external fun speed(value: Float)
     external fun volume(value: Float)

@@ -2040,7 +2040,8 @@ object SelfTest {
         val online = com.samgoldsteinm.kestrellab.emulation.CommunityOnline
         val rules = com.samgoldsteinm.kestrellab.emulation.CommunityRules
         val store = online.store
-        fun env(name: String): String? = android.system.Os.getenv(name)
+        // As the cores read them: the host's environment, which Os.getenv doesn't reach on this emulator (Native.env).
+        fun env(name: String): String? = Native.envValue(name)
         fun options() = Native.options().toList().chunked(2).filter { it.size == 2 }.associate { it[0] to it[1] }
         store.set(rules.NOTICE_KEY, null)
         com.samgoldsteinm.kestrellab.emulation.OnlineConsole.entries.forEach { store.set(rules.key(it, "all"), null) }
