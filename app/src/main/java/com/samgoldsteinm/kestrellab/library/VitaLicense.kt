@@ -1,6 +1,9 @@
 package com.samgoldsteinm.kestrellab.library
 
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.emulation.EngineFiles
 import java.io.File
@@ -16,7 +19,7 @@ import java.util.zip.ZipFile
  */
 object VitaLicense {
     /** A protected game Play stopped for, to explain (ui/N3dsDecryptionCard). */
-    var locked by androidx.compose.runtime.mutableStateOf<Game?>(null)
+    var locked by mutableStateOf<Game?>(null)
 
     class Problem(message: String) : Exception(message)
 
