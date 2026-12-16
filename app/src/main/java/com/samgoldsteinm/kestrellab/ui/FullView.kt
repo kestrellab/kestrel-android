@@ -91,8 +91,8 @@ object TouchControls {
     fun tint(system: GameSystem): Int = Prefs.consoleChoice("tint", system)?.toLongOrNull(16)?.let { (it or 0xFF000000L).toInt() } ?: defaultTint(system)
     fun setTint(system: GameSystem, colour: Int) = Prefs.setConsoleChoice("tint", system, "%06X".format(colour and 0xFFFFFF))
 
-    /** The overlay's opacity: the console's own, or the touch buttons' one in Settings. */
-    fun opacity(system: GameSystem): Float = Prefs.consoleChoice("opacity", system)?.toFloatOrNull()?.coerceIn(0.1f, 1f) ?: Prefs.padOpacity
+    /** The overlay's opacity, 60% until the player changes it, as on the iPhone. */
+    fun opacity(system: GameSystem): Float = Prefs.consoleChoice("opacity", system)?.toFloatOrNull()?.coerceIn(0.1f, 1f) ?: 0.6f
     fun setOpacity(system: GameSystem, value: Float) = Prefs.setConsoleChoice("opacity", system, value.coerceIn(0.1f, 1f).toString())
 
     /** Where Move overlay buttons put each part, sideways (`wide`) or upright. */
@@ -210,7 +210,9 @@ fun fullViewPlan(room: FullViewRoom, spots: Map<String, OverlaySpot>): FullViewP
     val ah = height - room.top - room.bottom
     val s = minOf(aw / lw, ah / lh, 1.12f * dp * room.size)
     val extra = aw - lw * s
-    val lift = ah - lh * s
+    // Upright, the lowest control sits just above the bottom edge, as on the iPhone, however low its deck has room for it.
+    val lowest = layout.controls.filter { it.group != null }.maxOfOrNull { it.frame.bottom }?.minus(deckTop) ?: lh
+    val lift = ah - lh * s + if (wide) 0f else max(0f, (lh - lowest) * s - 28 * room.density)
     val shift = lift / s
     val controls = layout.controls
     fun leftSide(r: Rect) = r.center.x < lw / 2
