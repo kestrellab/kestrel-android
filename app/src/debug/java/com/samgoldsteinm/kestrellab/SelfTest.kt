@@ -653,6 +653,7 @@ object SelfTest {
             if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)
             game?.let { together(it) }
         }
+        secondCores()
         options(Library.games.first { it.fileName == "selftest.nes" })
         rooms(Library.games.first { it.fileName == "selftest.nes" })
         covers(Library.games.first { it.fileName == "selftest.nes" })
@@ -1691,6 +1692,63 @@ object SelfTest {
         check("until it is turned off", wait(5) { Music.sounding == null }, Music.sounding)
     }
 
+    /**
+     * The second cores (CoreChoice, cores/build-alternates.sh): each starts our test program for its console as a game's
+     * own choice, runs it no faster than the console, and shows its picture, as `tryOut` does for the first cores. Then a
+     * room's core stays the console's own whatever is chosen, and the Emulator cores page and a game's Core row.
+     */
+    private suspend fun secondCores() {
+        val cores = com.samgoldsteinm.kestrellab.emulation.CoreChoice
+        val nes = Library.games.first { it.fileName == "selftest.nes" }
+        GameSettings.change(nes) { copy(core = "fceumm") }
+        cores.setDefault(GameSystem.Snes, "bsnes")
+        check("a game's own core is the one it starts on", cores.forGame(nes) == "fceumm", cores.forGame(nes))
+        check("online, the console's own core whatever is chosen", cores.forGame(nes, online = true) == GameSystem.Nes.core, cores.forGame(nes, online = true))
+        Library.games.firstOrNull { it.fileName == "selftest.sfc" }?.let { snes ->
+            check("a console's default core is the one its games start on", cores.forGame(snes) == "bsnes", cores.forGame(snes))
+            check("and online, the console's own", cores.forGame(snes, online = true) == GameSystem.Snes.core, cores.forGame(snes, online = true))
+        }
+        App.open(Page.EmulatorCores); shot("24-emulator-cores"); App.back()
+        App.open(Page.GameSettings(nes.id)); shot("24-game-core"); App.back()
+        GameSettings.change(nes) { copy(core = null) }
+        cores.setDefault(GameSystem.Snes, null)
+        val translated = android.os.Build.SUPPORTED_ABIS.firstOrNull()?.startsWith("x86") == true
+        for (system in cores.consoles) {
+            val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") }
+            if (game == null) { say("the second cores for ${system.label} were not tried: there is no program of ours for it"); continue }
+            for (option in cores.options(system).drop(1)) {
+                val name = "${option.name} (${system.label})"
+                // As for ARMSX2: the translation of ARM code on the CI's emulator can't run a PS2 emulator's code generator.
+                if (option.core == "play" && translated) { say("$name was not tried: this emulator translates ARM code, and the translation can't run it"); continue }
+                if (!cores.canRun(option.core, game)) { say("$name was not tried: it needs a file of the console's own that the test has no stand-in for"); continue }
+                GameSettings.change(game) { copy(core = option.core) }
+                Session.play(game, fresh = true)
+                wait(if (option.core == "play") 90 else 30) { Session.stage != Session.Stage.Loading }
+                check("$name starts", Session.stage == Session.Stage.Playing && Session.core == option.core,
+                    if (Session.stage == Session.Stage.Failed) Session.problem else "${Session.core}: ${Native.coreName()}")
+                if (Session.stage != Session.Stage.Playing) { leave(); continue }
+                // DeSmuME, Yabause and Play! interpret or translate a heavy machine: here only that they go on says anything.
+                val slow = option.core in setOf("desmume", "yabause", "play", "mednafen_psx_hw") && translated
+                if (slow) check("$name goes on", wait(90) { Native.frames() > 10 }, "${Native.frames()} frames")
+                delay(2500)
+                val from = Native.frames()
+                val began = System.nanoTime()
+                delay(5000)
+                val rate = (Native.frames() - from) / ((System.nanoTime() - began) / 1e9)
+                check("$name runs, no faster than it should", rate > (if (slow) 0 else 4) && rate < Native.rate() * 1.06,
+                    "%.1f of %.1f frames a second".format(rate, Native.rate()))
+                val colour = middle()
+                if (system in turnsBlue || system in thorough && system != GameSystem.GameBoy && system != GameSystem.GameBoyColor)
+                    check("$name shows its blue", blue(colour), "#%06X".format(colour))
+                else say("$name shows #%06X".format(colour))
+                say("SHOT 24-core-${option.core}-${system.id}")
+                delay(2500)
+                leave()
+            }
+            GameSettings.change(game) { copy(core = null) }
+        }
+    }
+
     private suspend fun leave() {
         Session.leave()
         delay(1800)
@@ -1846,10 +1904,10 @@ object SelfTest {
     private suspend fun features() {
         library()
         App.open(Page.Welcome); delay(1500)
-        check("the welcome tour opens on its first page", shown("Welcome to Kestrel Lab"), seen("Welcome"))
+        check("the welcome tour opens on its first page", wait(8) { shown("Welcome to Kestrel Lab") }, seen("Welcome"))
         shot("60-welcome"); App.back(); delay(700)
         App.open(Page.AddingGames); delay(1500)
-        check("Adding games explains the three ways", shown("Add the games you own in one of three ways"), seen("Add the games"))
+        check("Adding games explains the three ways", wait(8) { shown("Add the games you own in one of three ways") }, seen("Add the games"))
         App.back(); delay(700)
         val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("the NES test program is there", false)
         nesFeatures(nes)
@@ -1920,13 +1978,14 @@ object SelfTest {
             check("and playing from it goes back there", again in place..place + 90, "$place, then $again")
         }
 
-        // The shortcuts strip, each tapped where it shows.
-        delay(1500)
+        // The shortcuts, each tapped where it shows. Sideways, the console's housing leaves them no room: Full view shows them.
+        TouchControls.setFullView(game.system, true)
+        delay(2500)
         shot("63-shortcuts")
         val manual = SaveStates.list(game.id).count { !it.automatic }
         check("Save state on the strip saves", press(Shortcut.Save.label) && wait(10) { SaveStates.list(game.id).count { !it.automatic } == manual + 1 }, SaveStates.list(game.id).map { it.file.name })
-        val saved = SaveStates.list(game.id).first { !it.automatic }
-        check("the save state is written whole", saved.file.length() > 1000 && saved.core == Native.coreName(), "${saved.file.length()} bytes, ${saved.core}")
+        val saved = SaveStates.list(game.id).firstOrNull { !it.automatic }
+        check("the save state is written whole", saved != null && saved.file.length() > 1000 && saved.core == Native.coreName(), "${saved?.file?.length()} bytes, ${saved?.core}")
         val at = counter() ?: 0
         delay(1500)
         Pads.touch(Pad.A); delay(400); Pads.touch(0); delay(500)
@@ -1970,6 +2029,8 @@ object SelfTest {
         check("Game menu on the strip pauses", press(Shortcut.Menu.label) && wait(5) { Session.paused }, Session.paused)
         Session.resume(); delay(800)
         Prefs.shortcutSlots = ""
+        Prefs.setConsoleChoice("display", game.system, null)
+        delay(1500)
 
         pictureAndGlow(game)
         passPlayerOne()
