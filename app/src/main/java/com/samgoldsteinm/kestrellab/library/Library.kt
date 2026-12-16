@@ -265,6 +265,8 @@ object Library {
         val game = game(id)
         change(data.copy(games = data.games.filter { it.id != id }, removed = data.removed + id))
         game?.let(Share::removed)
+        // A 3DS game's decrypted copy is the app's own: it goes with the game.
+        if (game?.system == GameSystem.N3ds) KestrelApp.scope.launch(Dispatchers.IO) { com.samgoldsteinm.kestrellab.emulation.N3dsDecryption.forget(game) }
     }
 
     /** A game another device sent, kept in the app's own folder, on this device or the SD card chosen in Storage. */

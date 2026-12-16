@@ -21,6 +21,19 @@ object GameFiles {
     fun offer(next: Game?) {
         game = next
         list = null
+        swap = null
+    }
+
+    /** A file of the app's own the emulator opens in place of the game's: a 3DS game's decrypted copy (N3dsDecryption). */
+    @Volatile private var swap: Pair<String, File>? = null
+
+    /** Offers `file` in place of the game's own; the name to open it by. After [offer]. */
+    fun use(file: File): String {
+        val game = game ?: return file.name
+        // A name no file of the player's has, ending as the copy does (a .cia's copy is a .cxi).
+        val name = "kestrel-decrypted-${game.id}.${file.extension}"
+        swap = name to file
+        return name
     }
 
     /**
@@ -48,6 +61,9 @@ object GameFiles {
     @JvmStatic
     fun open(name: String): Int {
         val game = game ?: return -1
+        swap?.let { (own, file) ->
+            if (name.equals(own, ignoreCase = true)) return runCatching { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).detachFd() }.getOrDefault(-1)
+        }
         list?.let { (own, file) ->
             if (name.equals(own, ignoreCase = true)) return runCatching { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).detachFd() }.getOrDefault(-1)
         }

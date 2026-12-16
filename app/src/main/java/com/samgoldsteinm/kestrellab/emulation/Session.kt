@@ -192,6 +192,9 @@ object Session {
     /** An Xbox game started in this process: the emulator holds it until the app starts again. */
     private var xboxStarted = false
 
+    /** The 3DS game whose need for decrypting was just looked at, so the start that follows goes ahead. */
+    private var checked3ds: String? = null
+
     fun play(game: Game, from: SaveState? = null, fresh: Boolean = false, online: Online? = null) {
         if (App.playing != null) return
         if (game.system == GameSystem.Xbox && xboxStarted) {
@@ -202,6 +205,18 @@ object Session {
         // A game the app keeps itself on an SD card that was taken out says so, rather than that it can't be opened.
         com.samgoldsteinm.kestrellab.library.Storage.missing(game)?.let { words ->
             if (online != null) online.failed(words) else App.notice = words
+            return
+        }
+        // An encrypted 3DS game is decrypted first, once, with the player's own keys (N3dsDecryption).
+        if (game.system == GameSystem.N3ds && checked3ds != game.id) {
+            KestrelApp.scope.launch {
+                val needs = withContext(Dispatchers.IO) { runCatching { N3dsDecryption.needs(game) }.getOrDefault(false) }
+                when {
+                    !needs -> { checked3ds = game.id; play(game, from, fresh, online); checked3ds = null }
+                    online != null -> online.failed("This 3DS game is encrypted. Play it once by itself first, so Kestrel Lab decrypts it with your keys")
+                    else -> N3dsDecryption.begin(game, from, fresh)
+                }
+            }
             return
         }
         if (game.system == GameSystem.IphoneOs) {
@@ -297,7 +312,10 @@ object Session {
                     }
                     if (game.system == GameSystem.Ps2) Native.env("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path)
                     // This emulator opens the disc's own file, not the .cue that names it.
-                    val file = if (core == "armsx2" && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
+                    val file = if (core == "armsx2" && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName
+                        // A 3DS game decrypted with the player's keys starts from its decrypted copy.
+                        else if (game.system == GameSystem.N3ds) N3dsDecryption.ready(game)?.let(GameFiles::use) ?: game.fileName
+                        else game.fileName
                     // A game on several discs starts with all of them in the emulator's list; in a room, with the first only.
                     val discList = if (disc && online == null) GameFiles.discList(game) else null
                     // Only a large console's match sets these (restartForMatch).

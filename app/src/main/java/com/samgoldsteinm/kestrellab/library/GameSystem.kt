@@ -199,7 +199,7 @@ enum class GameSystem(
         }
 
         /** Games of consoles that are coming later: counted when a folder is added, so nothing goes missing silently. */
-        val comingLater = setOf("cia", "xci", "nsp", "32x", "d64", "adf", "tap", "tzx")
+        val comingLater = setOf("xci", "nsp", "32x", "d64", "adf", "tap", "tzx")
 
         private fun hsb(h: Float, s: Float, v: Float) = Color.hsv(((h % 1f) + 1f) % 1f * 360f, s, v)
     }

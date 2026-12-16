@@ -215,7 +215,8 @@ private fun Root() {
     val home = remember { HomeState().also { HomeState.open = it } }
     val grid = remember { GridState() }
     val view = LocalView.current
-    val awake = Share.awake || Cloud.status != null || Drive.status != null || PhonePads.names.isNotEmpty() || PadClient.active || App.reading != null || Manuals.Batch.running || Art.All.running
+    val awake = Share.awake || Cloud.status != null || Drive.status != null || PhonePads.names.isNotEmpty() || PadClient.active || App.reading != null || Manuals.Batch.running || Art.All.running ||
+        com.samgoldsteinm.kestrellab.emulation.N3dsDecryption.job?.running == true
     DisposableEffect(awake) {
         view.keepScreenOn = awake
         onDispose { view.keepScreenOn = false }
@@ -274,6 +275,8 @@ private fun Root() {
             AnimatedVisibility(App.quickMenu, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) { QuickMenu() }
             // Choosing a game's console, its details, a collection's name: over whichever screen asked.
             com.samgoldsteinm.kestrellab.ui.LibraryOverlays()
+            // An encrypted 3DS game being decrypted before it starts.
+            com.samgoldsteinm.kestrellab.ui.N3dsDecryptionCard()
             if (Reports.pending != null && App.playing == null)
                 Ask("Kestrel Lab closed unexpectedly", (Reports.pending?.lineSequence()?.first()?.removeSuffix(":") ?: "It closed during a game last time.") + "\n\nA report helps find the cause. It opens filled in with the error and this device's details; " +
                     "you add what you were doing, choose whether the app's log (with the file names of the games it opened) goes too, and send it " +

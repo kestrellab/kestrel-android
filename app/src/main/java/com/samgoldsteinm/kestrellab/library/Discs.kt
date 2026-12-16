@@ -9,7 +9,7 @@ import java.nio.channels.FileChannel
 
 /** Games on discs, and 3DS cards, which are as big: which console one belongs to, and the files beside it. A disc is always read where it is. */
 object Discs {
-    private val cards = setOf("3ds", "cci", "cxi", "3dsx", "zcci", "zcxi", "z3dsx")
+    private val cards = setOf("3ds", "cci", "cxi", "3dsx", "zcci", "zcxi", "z3dsx", "cia")
     val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol", "zso", "xiso") + cards
 
     /** The consoles whose games are read where they are, and that this version plays. */
@@ -51,6 +51,11 @@ object Discs {
         return when (name.substringAfterLast('.').lowercase()) {
             "gdi", "cdi" -> Plays(GameSystem.Dreamcast)
             "xiso" -> Plays(GameSystem.Xbox)
+            // A .cia is a game, or an update or DLC that is added from its game's page (Updates and DLC), not as a game.
+            "cia" -> when (channel(uri) { file -> N3ds.ciaTitleId { at, count -> file.part(at, count).takeIf { it.size == count } } }?.let { N3ds.kind(true, it) }) {
+                N3ds.Kind.Game, null -> Plays(GameSystem.N3ds)
+                else -> NotAGame
+            }
             in cards -> Plays(GameSystem.N3ds)
             "pbp" -> {
                 // Sony's own PlayStation downloads and PSP programs share this ending; the data part says which.
