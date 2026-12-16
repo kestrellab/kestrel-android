@@ -74,6 +74,7 @@ import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.Manuals
+import com.samgoldsteinm.kestrellab.sync.Cloud
 import com.samgoldsteinm.kestrellab.sync.Drive
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.sync.Updates
@@ -261,6 +262,9 @@ fun SettingsScreen() {
                 }
                 Card("Your iPhone", "Both devices have to be on the same Wi-Fi. Nothing goes through the internet.") {
                 LinkRow("Share with iPhone", if (Share.on) "On: games and saves go both ways" else "Send games and saves between this device and Kestrel Lab on an iPhone") { App.open(Page.Wifi) }
+                }
+                Card("Cloud Sync", "Saves, states and system files in step with your iPhone and PC, through Google Drive, a folder you choose, or your PC.") {
+                    LinkRow("Cloud Sync", Cloud.place?.let { place -> Cloud.problem ?: Cloud.status ?: place.title } ?: "Off") { App.open(Page.Cloud) }
                 }
                 Card("Google Drive", "Goes through the internet. Kestrel Lab sees only its own sync folder there, not your other files.") {
                     LinkRow("Get games from Google Drive", if (Drive.account == null) "What your iPhone has synced there" else Drive.status ?: "Connected") { App.open(Page.Drive) }

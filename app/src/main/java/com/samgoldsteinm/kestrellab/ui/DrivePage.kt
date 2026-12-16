@@ -38,7 +38,7 @@ fun DriveScreen() {
         Drive.question?.let { question -> try { ask.launch(question) } catch (_: RuntimeException) { Drive.answered(false) } }
     }
     SettingsPage("Google Drive") {
-        Card("Google Drive", "Kestrel Lab sees only the sync folder made by Kestrel Lab, not your other files. This device only gets things from Drive for now: it doesn't send or change anything there.") {
+        Card("Google Drive", "Kestrel Lab sees only the sync folder made by Kestrel Lab, not your other files. Getting games here only reads from Drive. To send saves, states and system files there too, turn on Cloud Sync with Google Drive.") {
             val account = Drive.account
             if (account == null) LinkRow("Connect Google Drive", "Choose the Google account your iPhone syncs to") {
                 try { choose.launch(Google.chooser()) } catch (_: ActivityNotFoundException) { App.notice = "This device has no Google accounts." }

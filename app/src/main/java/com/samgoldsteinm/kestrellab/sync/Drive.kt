@@ -288,6 +288,8 @@ object Drive : Source {
 
     /** A game without a save here gets the newest one there is. One that has a save keeps it. */
     private suspend fun saves(account: String) {
+        // Cloud Sync with Drive keeps saves in step both ways, version by version.
+        if (Cloud.place?.kind == CloudPlace.DRIVE) return
         for ((key, game) in here) {
             val target = Share.save(game)
             fun empty() = !target.isFile || target.length() == 0L

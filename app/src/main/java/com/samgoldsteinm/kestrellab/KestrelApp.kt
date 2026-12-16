@@ -111,7 +111,10 @@ sealed interface Page {
     data object Wifi : Page
     data object Drive : Page
     /** What to bring from the iPhone, or to send to it: the list of consoles, or one of them. */
-    data class WifiGet(val system: String? = null, /** From Google Drive, not over Wi-Fi. */ val drive: Boolean = false) : Page
+    data class WifiGet(val system: String? = null, /** From Google Drive, not over Wi-Fi. */ val drive: Boolean = false,
+                       /** From Cloud Sync's folder. */ val cloud: Boolean = false) : Page
+    /** Settings › Data › Cloud Sync. */
+    data object Cloud : Page
     data class WifiSend(val system: String? = null) : Page
     /** docs/whats-new.md, after an update and from Settings › About. */
     data object WhatsNew : Page
