@@ -69,6 +69,10 @@ import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.platform.LocalWindowInfo
 import com.samgoldsteinm.kestrellab.emulation.LynxRotation
 import com.samgoldsteinm.kestrellab.emulation.VitaTouch
 import androidx.compose.material3.Icon
@@ -132,6 +136,11 @@ fun Player(game: Game) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
+    // A dialog or the pull-down shade brings Android's bars back: hidden again whenever the game has the screen again.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused, Session.paused, Session.stage) {
+        if (focused) WindowCompat.getInsetsController(activity.window, activity.window.decorView).hide(WindowInsetsCompat.Type.systemBars())
+    }
     BackHandler { if (Session.stage == Session.Stage.Playing && !Session.paused) Session.pause() else if (Session.paused) Session.resume() else Session.leave() }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
@@ -149,16 +158,28 @@ fun Player(game: Game) {
         // The console's own housing around the picture, unless the player chose the glass buttons.
         val shape = GameSettings[game].shape.ratio
         val look = lookFor(game.system)
-        val skin = remember(game.system, size, left, right, top, touch, tv == null, look, shape, Session.wii) {
-            if (touch && tv == null) skinPlacement(game.system, look, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()),
+        // Full view: the picture as large as it fits, the console's buttons over it (FullView.kt).
+        val full = touch && tv == null && TouchControls.offered(game.system) && TouchControls.fullView(game.system)
+        // Where Android's own bars still are while they show (they are hidden while playing), so nothing goes under them.
+        val statusTop = WindowInsets.statusBars.getTop(density)
+        val skin = remember(game.system, size, left, right, top, touch, tv == null, look, shape, Session.wii, full) {
+            if (touch && tv == null && !full) skinPlacement(game.system, look, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()),
                 left.toFloat(), right.toFloat(), if (upright) top.toFloat() else 0f, shape.takeIf { it > 0f }, Session.wii) else null
         }
         val skinArt by produceState<SkinArt?>(null, skin) {
             value = null
             value = skin?.let { withContext(Dispatchers.Default) { runCatching { renderSkin(it) }.getOrNull() } }
         }
+        val strip = touch && tv == null && Prefs.shortcutsShown
+        val safe = WindowInsets.safeDrawing
+        val room = if (!full) null else FullViewRoom(game.system, Session.wii, size.width.toFloat(), size.height.toFloat(), safe.getLeft(density, direction).toFloat(),
+            safe.getTop(density).toFloat(), safe.getRight(density, direction).toFloat(), safe.getBottom(density).toFloat(), density.density, Prefs.padSize, strip)
+        val spots = room?.let { TouchControls.spots(game.system, it.wide) }
+        val plan = remember(room, spots) { room?.plan(spots.orEmpty()) }
+        val overlayArt = rememberOverlayArt(plan, game.system, Session.wii)
+        val editing = TouchControls.editing && Session.paused && room != null
         // Upright, the picture takes the top and the buttons the rest. Sideways it has the whole height.
-        val picture = if (skin != null) skin.picture else if (upright && touch) Rect(left, top, size.width - right, top +
+        val picture = if (skin != null) skin.picture else if (plan != null) plan.picture else if (upright && touch) Rect(left, top, size.width - right, top +
             // Two screens, one above the other, get more of the height.
             if (game.system.twoScreens) minOf((size.height - top) * 3 / 5, if (game.system == GameSystem.N3ds) size.width * 6 / 5 else size.width * 3 / 2) else minOf((size.height - top) * 11 / 20, size.width * 9 / 10))
         else Rect(left, if (upright) top else 0, size.width - right, size.height)
@@ -180,7 +201,6 @@ fun Player(game: Game) {
 
         // The shortcuts strip (ui/Shortcuts.kt): upright under the picture, where the glass buttons make room for it or a
         // housing has room under its screen; sideways with the glass buttons, beside the menu button at the top.
-        val strip = touch && tv == null && Prefs.shortcutsShown
         val stripRoom = with(density) { 52.dp.toPx() }
         val skinBand = skin?.takeIf { strip && upright && !it.layout.wide }?.let { placed ->
             val deckTop = placed.y(placed.layout.deck.top)
@@ -188,18 +208,33 @@ fun Player(game: Game) {
         }
         if (Session.stage == Session.Stage.Playing) {
             val bottom = size.height - with(density) { 12.dp.roundToPx() }
-            if (touch) {
-                val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize, tv, skin, strip) {
-                    skin?.touchLayout() ?: touchLayout(game.system, size, left.toFloat(), right.toFloat(),
+            if (touch && !editing) {
+                val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize, tv, skin, strip, plan) {
+                    plan?.touch ?: skin?.touchLayout() ?: touchLayout(game.system, size, left.toFloat(), right.toFloat(),
                         if (upright && tv == null) picture.bottom.toFloat() + if (strip) stripRoom else 0f else 0f, bottom.toFloat(),
                         density.density, Prefs.padSize, Session.wii)
                 }
-                TouchPad(layout, if (skin != null) skinArt else null)
+                TouchPad(layout, if (skin != null) skinArt else null, plan, overlayArt, if (plan != null) TouchControls.opacity(game.system) else Prefs.padOpacity)
             } else if (game.system.twoScreens) {
                 TouchPad(null)
             }
             val menu = skin?.menu
-            if (touch && skin != null && menu != null) {
+            if (touch && plan != null) {
+                val opacity = TouchControls.opacity(game.system)
+                // The overlay's MENU and the Wii U's swap key, where they are drawn.
+                with(density) {
+                    plan.menu?.let { m -> Box(Modifier.offset(x = m.left.toDp() - 6.dp, y = m.top.toDp() - 6.dp).size(m.width.toDp() + 12.dp, m.height.toDp() + 12.dp)
+                        .clickable(null, null) { Session.pause() }) }
+                    plan.swap?.let { m -> Box(Modifier.offset(x = m.left.toDp() - 4.dp, y = m.top.toDp() - 4.dp).size(m.width.toDp() + 8.dp, m.height.toDp() + 8.dp)
+                        .clickable(null, null) { Session.swapScreens() }) }
+                }
+                // The shortcuts float over the picture, beside L and R sideways and above the controls upright.
+                if (!Session.paused) {
+                    val slots = com.samgoldsteinm.kestrellab.emulation.Shortcut.read(Prefs.shortcutSlots)
+                    val tint = if (TouchControls.look(game.system) == OverlayLook.Tinted) Color(TouchControls.tint(game.system)) else null
+                    for (quick in plan.quick) OverlayShortcut(game, quick, slots[quick.slot], opacity, tint)
+                }
+            } else if (touch && skin != null && menu != null) {
                 // The skin's own MENU key.
                 with(density) {
                     Box(Modifier.offset(x = menu.left.toDp() - 6.dp, y = menu.top.toDp() - 6.dp).size(menu.width.toDp() + 12.dp, menu.height.toDp() + 12.dp)
@@ -215,7 +250,7 @@ fun Player(game: Game) {
             } else if (touch) {
                 // The menu, out of the thumbs' way: in the top corner sideways, under the picture upright.
                 val at = if (upright) with(density) { Modifier.align(Alignment.TopCenter).offset(y = picture.bottom.toDp() + 8.dp) }
-                else with(density) { Modifier.offset(x = left.toDp() + 14.dp, y = 12.dp) }
+                else with(density) { Modifier.offset(x = left.toDp() + 14.dp, y = 12.dp + statusTop.toDp()) }
                 val menuButton = @Composable { modifier: Modifier ->
                     Box(modifier.fading { alpha = Prefs.padOpacity }.size(40.dp).tap(20.dp, reachable = false) { Session.pause() }.glass(20.dp, 0.3f),
                         Alignment.Center) { Icon(Icons.Rounded.Menu, "Menu", Modifier.size(20.dp), Color.White) }
@@ -224,7 +259,7 @@ fun Player(game: Game) {
                     if (upright) ShortcutStrip(game, 40.dp, at) { menuButton(Modifier) }
                     else {
                         menuButton(at)
-                        ShortcutStrip(game, 40.dp, with(density) { Modifier.offset(x = left.toDp() + 66.dp, y = 12.dp) })
+                        ShortcutStrip(game, 40.dp, with(density) { Modifier.offset(x = left.toDp() + 66.dp, y = 12.dp + statusTop.toDp()) })
                     }
                 } else menuButton(at)
             }
@@ -257,13 +292,14 @@ fun Player(game: Game) {
         if (Session.stage == Session.Stage.Playing && !Session.paused) {
             // Beside the menu button where there is one, faint enough to forget.
             val at = with(density) {
-                if (upright) Modifier.offset(x = left.toDp() + 14.dp, y = top.toDp() + 8.dp)
-                else Modifier.offset(x = left.toDp() + if (strip && skin == null) 78.dp + shortcutStripWidth(40.dp) else if (touch) 66.dp else 16.dp, y = 14.dp)
+                if (upright) Modifier.offset(x = left.toDp() + 14.dp, y = maxOf(top, statusTop).toDp() + 8.dp)
+                else if (plan != null) Modifier.offset(x = left.toDp() + 16.dp, y = 6.dp + statusTop.toDp())
+                else Modifier.offset(x = left.toDp() + if (strip && skin == null) 78.dp + shortcutStripWidth(40.dp) else if (touch) 66.dp else 16.dp, y = 14.dp + statusTop.toDp())
             }
             Readout(at)
         }
         if (Session.online != null && Session.stage == Session.Stage.Playing && !Session.paused)
-            RoomBadge(Modifier.align(Alignment.TopCenter).offset(y = with(density) { top.toDp() } + 10.dp))
+            RoomBadge(Modifier.align(Alignment.TopCenter).offset(y = with(density) { maxOf(top, statusTop).toDp() } + 10.dp))
         // Achievement challenges under way, and the offer to drop a screen effect the game can't keep up with.
         if (Session.stage == Session.Stage.Playing && !Session.paused) InGameNotes(game, Modifier.align(Alignment.TopCenter).offset(y = with(density) { top.toDp() } + 10.dp))
         AnimatedVisibility(Session.stage == Session.Stage.Loading, enter = fadeIn(tween(0)), exit = fadeOut(tween(220))) { Loading(game) }
@@ -274,7 +310,9 @@ fun Player(game: Game) {
         AnimatedVisibility(Session.timeline && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) { RewindTimeline(game) }
         if (Session.liningUp != null && Session.stage == Session.Stage.Playing && !Session.paused) LiningUp()
         if (Session.paused && Session.stage == Session.Stage.Playing && com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing != null) PictureAdjustOverlay()
-        AnimatedVisibility(Session.paused && !Session.rewinding && !Session.timeline && Session.stage == Session.Stage.Playing &&
+        // Move overlay buttons, over the paused game.
+        if (editing && Session.stage == Session.Stage.Playing && room != null) OverlayEditor(game, room)
+        AnimatedVisibility(Session.paused && !Session.rewinding && !Session.timeline && Session.stage == Session.Stage.Playing && !editing &&
             com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing == null, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { Session.resume() }, Alignment.Center) {
                 PauseCard(game)
@@ -354,7 +392,7 @@ private fun Loading(game: Game) {
 /** Light on the card's edge, brightest at the top left. */
 private val cardRim = Brush.linearGradient(0f to Color.White.copy(alpha = 0.50f), 0.4f to Color.White.copy(alpha = 0.14f), 1f to Color.White.copy(alpha = 0.24f))
 
-private enum class Panel { Actions, Saves, Settings, Buttons, Achievements, Cheats }
+private enum class Panel { Actions, Saves, Settings, Buttons, Achievements, Cheats, Touch }
 
 /** What the pause menu asks before it does it. */
 private enum class Question { Restart, Exit }
@@ -369,6 +407,8 @@ private fun PauseCard(game: Game) {
     val p = colours
     val start = remember { FocusRequester() }
     var panel by remember { mutableStateOf(Panel.Actions) }
+    // Touch controls asked for from elsewhere (the self-test): its sheet, at once.
+    LaunchedEffect(TouchControls.sheet) { if (TouchControls.sheet) { panel = Panel.Touch; TouchControls.sheet = false } }
     val saves = rememberSaves(game)
     var asking by remember { mutableStateOf<Question?>(null) }
     BackHandler(panel != Panel.Actions) { panel = Panel.Actions }
@@ -480,6 +520,13 @@ private fun PauseCard(game: Game) {
                             }
                         }
                     }
+                    if (TouchControls.offered(game.system)) ActionRow {
+                        // The iPhone's toggle between the console's housing and the full-screen overlay, and its sheet.
+                        val full = TouchControls.fullView(game.system)
+                        Action(Icons.Rounded.Smartphone, "Console skin", Modifier.weight(1f), lit = !full) { TouchControls.setFullView(game.system, false) }
+                        Action(Icons.Rounded.OpenInFull, "Full view", Modifier.weight(1f), lit = full) { TouchControls.setFullView(game.system, true) }
+                        Action(Icons.Rounded.SportsEsports, "Touch controls", Modifier.weight(1f)) { panel = Panel.Touch }
+                    }
                     PictureActions(game, room)
                     if (game.system == GameSystem.Wii) ActionRow {
                         Action(Icons.Rounded.AdsClick, "Line up the pointer", Modifier.weight(1f)) { Session.lineUpPointer() }
@@ -498,6 +545,10 @@ private fun PauseCard(game: Game) {
                 Panel.Saves -> SavesPanel(saves) { panel = Panel.Actions }
                 Panel.Settings -> SettingsPanel(game) { panel = Panel.Actions }
                 Panel.Buttons -> ButtonsPanel(game) { panel = Panel.Actions }
+                Panel.Touch -> {
+                    PanelHeading("Touch controls") { panel = Panel.Actions }
+                    TouchControlsContent(game) { TouchControls.editing = true }
+                }
                 Panel.Cheats -> {
                     PanelHeading("Cheats") { panel = Panel.Actions }
                     CheatsContent(game, inGame = true)
@@ -603,7 +654,11 @@ private fun SettingsPanel(game: Game, back: () -> Unit) {
     val following = lookChoices(null).firstOrNull { it.id == Prefs.padLook.lowercase() }?.name ?: "The console's own"
     PickRow("Touch buttons' look", listOf(Option<String?>(null, "As in Settings", following)) + lookOptions(game.system),
         Prefs.consoleLook(game.system)?.lowercase(), "For every ${game.system.label} game",
-        preview = { LookPreview(game.system, it ?: settingsLook(game.system)) }) { Prefs.setConsoleLook(game.system, it) }
+        preview = { LookPreview(game.system, it ?: settingsLook(game.system)) }) {
+            Prefs.setConsoleLook(game.system, it)
+            // A skin's colours, chosen: the skin, as on the iPhone.
+            TouchControls.setFullView(game.system, false)
+        }
     SwitchRow("Vibration", "A small tap for each touch button.", Prefs.vibration) { Prefs.vibration = it }
     SliderRow("Touch buttons", "${(Prefs.padOpacity * 100).toInt()}%", Prefs.padOpacity, 0.2f..1f) { Prefs.padOpacity = it }
     SliderRow("Touch button size", "${(Prefs.padSize * 100).toInt()}%", Prefs.padSize, 0.8f..1.5f) { Prefs.padSize = it }
