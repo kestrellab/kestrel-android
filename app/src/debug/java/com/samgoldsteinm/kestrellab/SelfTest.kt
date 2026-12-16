@@ -153,7 +153,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -453,6 +453,80 @@ object SelfTest {
         if (again != null && third != null) {
             val differ = again.indices.firstOrNull { again[it] != third[it] }
             check("two match boots after whole games have the same memory (one thread)", differ == null, differ?.let { "first at frame ${(it + 1) * 120}" })
+        }
+        root.deleteRecursively()
+    }
+
+    /** A GameCube match lent the game's shader caches (MatchShaders), as a room's match boots in a folder of its own: Dolphin
+     *  reads them where it was given them, plays the recording with the same memory as the game's own boot, and what the
+     *  match wrote comes back. Our program draws through the picture's memory, not the graphics chip, so its caches hold no
+     *  pipelines: this shows the lending is harmless and in the right place, not how many shaders a real game is spared. */
+    private suspend fun matchShaders() {
+        val assets = KestrelApp.context.assets
+        val record = java.nio.ByteBuffer.wrap(assets.open("netplay/recording.kinp").use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        check("the recording is one", record.int == 0x504E494B && record.get() == 1.toByte())
+        val players = record.get().toInt()
+        val frames = record.int
+        val pads = IntArray(frames * players * 5) { if (it % 5 == 0) record.int else record.short.toInt() }
+        val root = File(KestrelApp.context.filesDir, "match-shaders").apply { deleteRecursively(); mkdirs() }
+        val system = File(root, "system").apply { mkdirs() }
+        val own = File(root, "game").apply { mkdirs() }
+        val match = File(root, "match").apply { mkdirs() }
+        val content = File(root, "content").apply { mkdirs() }
+        val program = assets.open("netplay/gamecube/stir.dol").use { it.readBytes() }
+        val file = File(root, "stir.dol").apply { writeBytes(program) }
+        val logging = mapOf("dolphin_log_level" to "4", "dolphin_log_video_enabled" to "enabled")
+        val room = OnlinePlay.roomOptions(GameSystem.GameCube) + logging + mapOf("kestrel_seed" to "1")
+        com.samgoldsteinm.kestrellab.emulation.AppLog.openCore()
+        suspend fun boot(saves: File, label: String): List<String>? {
+            com.samgoldsteinm.kestrellab.emulation.AppLog.write("game", "starting a GameCube match boot, $label (self-test)")
+            Native.env("KESTREL_NETPLAY_RTC", "1000000000")
+            Native.env("KESTREL_NETPLAY_GCI_A", File(KestrelApp.context.cacheDir, "stir-card").apply { deleteRecursively(); mkdirs() }.path)
+            val problem = withContext(Dispatchers.IO) {
+                Native.start("libdolphin_libretro.so", program, file.path, system.path, saves.path, "", content.path,
+                    room.flatMap { listOf(it.key, it.value) }.toTypedArray(), false)
+            }
+            check("GameCube starts ($label)", problem == null, problem)
+            if (problem != null) return null
+            val found = withContext(Dispatchers.Default) { Native.recorded(pads, players) }.orEmpty()
+            withContext(Dispatchers.IO) { Native.stop() }
+            Native.env("KESTREL_NETPLAY_RTC", null)
+            Native.env("KESTREL_NETPLAY_GCI_A", null)
+            val checks = frames / 120
+            check("GameCube plays the recording through ($label)", found.size == checks * 2 + 2, found.size)
+            if (found.size != checks * 2 + 2) return null
+            return (0 until checks).map { i -> found[i * 2 + 1].joinToString("") { "%02x".format(it) } }
+        }
+        fun caches(saves: File) = File(saves, "User/Cache").walkTopDown().filter { it.isFile && (it.name.endsWith(".cache") || it.name.endsWith(".uidcache")) }
+            .map { "${it.relativeTo(saves).path} ${it.length()}" }.sorted().toList()
+        val first = boot(own, "the game's own folder")
+        val made = caches(own)
+        say("SHADERS own ${made.joinToString()}")
+        check("the game's own boot leaves Dolphin's shader caches", made.isNotEmpty(), made)
+        val lent = withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.emulation.MatchShaders.lend(own, match) }
+        say("SHADERS $lent")
+        check("they are lent to the match's folder whole", caches(match) == made, caches(match))
+        val second = boot(match, "the match's folder, lent the caches")
+        val log = withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.emulation.AppLog.sinceGameStart() }
+        val read = log.lines().filter { "cached pipelines from" in it || "cached shaders from" in it || "pipeline UIDs" in it || "Discarding" in it }
+        read.forEach { say("SHADERS log ${it.trim()}") }
+        // The list of pipelines is read on every driver; the compiled ones only where the driver can give them back.
+        check("the match's Dolphin reads the lent caches where they were put", read.any { "pipeline UIDs from ${match.path}/User/Cache/" in it }, read)
+        check("and keeps it", read.none { "Discarding" in it })
+        if (first != null && second != null) {
+            val differ = first.indices.firstOrNull { first[it] != second[it] }
+            check("a match lent the game's shader caches has the same memory as the game's own boot", differ == null, differ?.let { "first at frame ${(it + 1) * 120}" })
+        }
+        // What the match compiled goes back; here there is nothing new, and nothing of the game's is lost.
+        val back = withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.emulation.MatchShaders.bringBack(match, own) }
+        say("SHADERS $back")
+        check("bringing the match's caches back keeps the game's", caches(own).size == made.size, caches(own))
+        // A cache that grew in the match comes back, whole.
+        val grown = File(match, "User/Cache").listFiles { f: File -> f.name.endsWith(".uidcache") }?.firstOrNull()
+        if (grown != null) {
+            grown.appendBytes(ByteArray(64))
+            withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.emulation.MatchShaders.bringBack(match, own) }
+            check("a cache that grew in the match comes back", File(own, "User/Cache/${grown.name}").length() == grown.length())
         }
         root.deleteRecursively()
     }

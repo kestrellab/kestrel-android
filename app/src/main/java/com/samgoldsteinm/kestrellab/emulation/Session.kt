@@ -48,6 +48,10 @@ object Session {
     private var matchSave: File? = null
     /** The player's own save folder of the game being played; null for a guest's. */
     private var ownFolder: File? = null
+    /** The game's save folder, a guest's too: where its Dolphin shader caches are kept between games (MatchShaders). */
+    private var shaderHome: File? = null
+    /** A GameCube or Wii match that was lent the game's shader caches: they go back to [shaderHome] when it ends. */
+    private var shadersLent = false
 
     /** The GameCube's memory card folders (slot A) in a game's save folder: Dolphin's User/GC/<region>/Card A. */
     private fun cardFolders(own: File) = File(own, "User/GC").listFiles()?.map { File(it, "Card A") }?.filter { it.isDirectory }.orEmpty()
@@ -78,8 +82,16 @@ object Session {
                 halt()
                 val wrong = withContext(Dispatchers.IO) {
                     Native.stop()
-                    val folder = File(KestrelApp.context.filesDir, "Match").apply { deleteRecursively(); mkdirs() }
+                    val home = shaderHome
+                    val dolphin = game.system == GameSystem.GameCube || game.system == GameSystem.Wii
+                    val before = File(KestrelApp.context.filesDir, "Match")
+                    // A match started again: what the last one compiled is kept before its folder goes.
+                    if (shadersLent && home != null) AppLog.write("online", MatchShaders.bringBack(File(before, "saves"), home))
+                    val folder = before.apply { deleteRecursively(); mkdirs() }
                     val saves = File(folder, "saves").apply { mkdirs() }
+                    // Dolphin's shader caches (graphics only), so the match doesn't compile every shader again while it plays.
+                    if (dolphin && home != null) AppLog.write("online", MatchShaders.lend(home, saves))
+                    withContext(Dispatchers.Main) { shadersLent = dolphin && home != null }
                     for ((name, bytes) in files) if (name != "battery") File(saves, name).writeBytes(bytes)
                     val battery = File(folder, "battery.sav")
                     files["battery"]?.let(battery::writeBytes)
@@ -282,7 +294,7 @@ object Session {
                     AppLog.write("game", "loading, with options " + options.toList().chunked(2).joinToString(", ") { it.joinToString("=") }.ifEmpty { "none" })
                     // The emulator can close the whole app while it loads: the next start says what was loading.
                     Reports.playing(game, loading = true)
-                    withContext(Dispatchers.Main) { startAgain = begin; ownSave = if (guest) null else File(saves, "${game.id}.sav"); ownFolder = if (guest) null else own }
+                    withContext(Dispatchers.Main) { startAgain = begin; ownSave = if (guest) null else File(saves, "${game.id}.sav"); ownFolder = if (guest) null else own; shaderHome = own; shadersLent = false }
                     begin(own.path, if (guest) "" else "${saves.path}/${game.id}.sav", emptyArray())?.let { return@withContext it }
                     val state = from ?: if (fresh || guest || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
                     if (state != null) {
@@ -540,7 +552,9 @@ object Session {
                 val match = matchSave
                 val own = ownSave
                 val folder = ownFolder
+                val shaders = if (shadersLent) shaderHome else null
                 matchSave = null
+                shadersLent = false
                 withContext(Dispatchers.IO) {
                     if (keep && match == null) SaveStates.write(game.id, automatic = true)
                     Native.stop()
@@ -552,6 +566,8 @@ object Session {
                         File(match.parentFile, "saves").listFiles { file -> file.isFile && file.name.endsWith(".gci", ignoreCase = true) }
                             ?.forEach { if (card != null) it.copyTo(File(card, it.name), overwrite = true) }
                     }
+                    // The shaders the match compiled stay with the game, a guest's too: they only say how to draw.
+                    if (shaders != null) AppLog.write("online", MatchShaders.bringBack(File(KestrelApp.context.filesDir, "Match/saves"), shaders))
                     File(KestrelApp.context.filesDir, "Match").deleteRecursively()
                 }
                 savesChanged++
