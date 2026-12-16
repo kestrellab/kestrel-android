@@ -96,6 +96,12 @@ those of the parts built into it):
   Yabause (Sega Saturn): https://github.com/libretro/yabause, GPL-2.0-or-later
   Play!, by Jean-Philip Desjardins (PlayStation 2): https://github.com/jpd002/Play-, BSD-2-Clause, with its libraries
     (Framework, CodeGen, Nuanceur, libchdr and its dependencies, each under its own licence)
+  PokeDaisy's companion core (Game Boy, Game Boy Color and Game Boy Advance Pokémon games only), from
+    https://gitlab.com/pokedaisy/pokedaisy at the revision in cores/build-pokedaisy.sh, GPL-3.0 with this attribution,
+    which its NOTICE (section 7(b) of the GPL) asks every copy to keep:
+      Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com
+    Copyright (C) 2026 Lidor Itzhari. It is mGBA 0.10.5 (MPL-2.0, with blip_buf under LGPL-2.1 and inih under BSD), with
+    our mGBA patch, under its companion. Its NOTICE and every licence are in the app with its licence text.
   JollyCV (above) is also the ColecoVision's second core.
 
 Inside ARMSX2, PCSX2 community patches: PlayStation 2 widescreen and no-interlacing patches. Licence: none stated.

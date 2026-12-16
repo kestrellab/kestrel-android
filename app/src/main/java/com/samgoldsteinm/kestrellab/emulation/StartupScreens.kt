@@ -59,7 +59,8 @@ object StartupScreens {
     fun options(system: GameSystem, core: String, ready: Boolean, on: Boolean, room: Boolean): Map<String, String> {
         if (room || !ready || system !in switchable) return emptyMap()
         return when (core) {
-            "mgba" -> if (on) mapOf("mgba_use_bios" to "ON", "mgba_skip_bios" to "OFF") else mapOf("mgba_skip_bios" to "ON")
+            // PokeDaisy's core is mGBA underneath, with its options.
+            "mgba", PokeDaisy.CORE -> if (on) mapOf("mgba_use_bios" to "ON", "mgba_skip_bios" to "OFF") else mapOf("mgba_skip_bios" to "ON")
             "gpsp" -> if (on) mapOf("gpsp_bios" to "official", "gpsp_boot_mode" to "bios") else emptyMap()
             "melonds" -> if (on) mapOf("melonds_boot_directly" to "disabled") else emptyMap()
             "desmume" -> if (on) mapOf("desmume_use_external_bios" to "enabled", "desmume_boot_into_bios" to "enabled") else emptyMap()

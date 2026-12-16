@@ -31,7 +31,7 @@ object CoreChoice {
 
     /** The second cores, which keep the files they write under a game's name in a save folder of the game's own. */
     val alternates = setOf("fceumm", "nestopia", "bsnes", "sameboy", "gpsp", "desmume", "swanstation", "mednafen_psx_hw", "geargrafx",
-        "mednafen_lynx", "yabause", "play")
+        "mednafen_lynx", "yabause", "play", PokeDaisy.CORE)
 
     fun supports(system: GameSystem) = options(system).size > 1
 
@@ -91,7 +91,12 @@ object CoreChoice {
         else -> "Save states from the other core won't load. Battery saves (the game's own saves) carry over."
     }
 
-    fun name(core: String, system: GameSystem) = options(system).firstOrNull { it.core == core }?.name ?: core
+    fun name(core: String, system: GameSystem) = options(system).firstOrNull { it.core == core }?.name
+        ?: PokeDaisy.option.takeIf { it.core == core }?.name ?: core
+
+    /** The cores this game can choose from: its console's, and PokeDaisy's companion core for a Pokémon game (never a
+     *  console's default). Reads the game's header the first time: off the main thread. */
+    fun options(game: Game): List<Option> = options(game.system) + listOfNotNull(PokeDaisy.option.takeIf { PokeDaisy.offered(game) })
 
     // ---- Settings' defaults ----
 
@@ -127,7 +132,7 @@ object CoreChoice {
     fun requested(game: Game): String? {
         if (!supports(game.system)) return null
         val own = GameSettings[game].core
-        if (own != null && options(game.system).any { it.core == own }) return own
+        if (own != null && options(game).any { it.core == own }) return own
         return systemDefault(game.system)
     }
 
@@ -154,6 +159,7 @@ object CoreChoice {
             "jollycv" -> SystemFiles.has("colecovision.rom") || SystemFiles.has("coleco.rom")
             "mednafen_saturn" -> SystemFiles.missing(GameSystem.Saturn) == null
             "armsx2" -> SystemFiles.missing(GameSystem.Ps2) == null
+            PokeDaisy.CORE -> PokeDaisy.offered(game)
             else -> true
         }
     }

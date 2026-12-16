@@ -34,8 +34,12 @@ fun EmulatorCoresScreen() {
 fun CoreRow(game: Game) {
     val system = game.system
     if (!CoreChoice.supports(system)) return
+    // PokeDaisy's core joins the list for a Pokémon game, told by its header (PokeDaisy.kt), read off the main thread.
+    val choices = androidx.compose.runtime.produceState(CoreChoice.options(system), game.id) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CoreChoice.options(game) }
+    }.value
     PickRow("Core", listOf(Option<String?>(null, "Use default (${CoreChoice.defaultTitle(system)})", "Settings > Emulator cores")) +
-            CoreChoice.options(system).map { Option<String?>(it.core, it.name, it.summary) },
+            choices.map { Option<String?>(it.core, it.name, it.summary) },
         GameSettings[game].core, "Used the next time this game starts. Online play uses ${CoreChoice.options(system).first().name}.",
         header = { Txt(CoreChoice.switchNote(system), 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f)) }) {
         GameSettings.change(game) { copy(core = it) }

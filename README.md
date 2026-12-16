@@ -22,3 +22,5 @@ revision (`cores/build-core.sh`, `cores/build-more.sh`), then the app, then a se
 ## Licence
 
 GPL-3.0 (see [LICENSE](LICENSE)). The credits are in [NOTICE](NOTICE).
+
+The Pokémon companion core for Game Boy, Game Boy Color and GBA Pokémon games: Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com

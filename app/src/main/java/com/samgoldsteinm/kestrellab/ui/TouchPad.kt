@@ -113,8 +113,15 @@ private val diamond = listOf(Pad.B to "B", Pad.A to "A", Pad.Y to "Y", Pad.X to 
 private val shoulderL = Pad.L to "L"
 private val shoulderR = Pad.R to "R"
 
+/** PokeDaisy's companion core (PokeDaisy.kt): its companion and quick menu keys, on the shoulders' row. */
+private fun companionFaces(system: GameSystem) = if (system == GameSystem.GameBoyAdvance)
+    Faces(twoKeys, left = shoulderL, right = shoulderR, extra = listOf(com.samgoldsteinm.kestrellab.emulation.PokeDaisy.menuKey, com.samgoldsteinm.kestrellab.emulation.PokeDaisy.companionKey))
+    else Faces(twoKeys, left = com.samgoldsteinm.kestrellab.emulation.PokeDaisy.menuKey, right = com.samgoldsteinm.kestrellab.emulation.PokeDaisy.companionKey)
+
 /** Each from its emulator's own input code, the same as the iPhone and Windows apps name them. */
-internal fun faces(system: GameSystem, wii: WiiController? = null): Faces = when (system) {
+internal fun faces(system: GameSystem, wii: WiiController? = null): Faces =
+    if (system in com.samgoldsteinm.kestrellab.emulation.PokeDaisy.systems && com.samgoldsteinm.kestrellab.App.playing != null &&
+        com.samgoldsteinm.kestrellab.emulation.Session.core == com.samgoldsteinm.kestrellab.emulation.PokeDaisy.CORE) companionFaces(system) else when (system) {
     GameSystem.N3ds -> Faces(diamond, left = shoulderL, right = shoulderR, stick = Stick.First)
     GameSystem.GameCube -> Faces(diamond, select = null, left = Pad.L2 to "L", right = Pad.R2 to "R", right2 = Pad.R to "Z", stick = Stick.First, second = true)
     GameSystem.Wii -> when (wii) {

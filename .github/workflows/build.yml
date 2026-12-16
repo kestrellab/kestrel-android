@@ -96,6 +96,36 @@ jobs:
           path: build/cores/${{ matrix.core }}/
           if-no-files-found: error
 
+  # PokeDaisy's companion core (cores/build-pokedaisy.sh), a second core for Game Boy, Color and GBA Pokémon games only.
+  # Apart from the other second cores, so its script's changes rebuild only this one.
+  pokedaisy:
+    name: core pokedaisy_gbc
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built core
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/pokedaisy_gbc
+          key: core-pokedaisy_gbc-${{ env.NDK_VERSION }}-${{ hashFiles('cores/build-pokedaisy.sh', 'cores/patches/mgba-*.patch') }}
+      - name: Build from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          for try in 1 2 3; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+            [ -x "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" ] && break
+            rm -rf "$ANDROID_HOME/ndk/$NDK_VERSION"
+          done
+          command -v ninja || sudo apt-get install -y ninja-build
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          bash cores/build-pokedaisy.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-pokedaisy_gbc
+          path: build/cores/pokedaisy_gbc/
+          if-no-files-found: error
+
   # Old iPhone games (touchHLE as iDared 32bit ships it). Not a libretro core: its own SDL2 activity, which the app
   # doesn't have yet, so this is built on its own and not put in the APK.
   touchhle:
@@ -132,7 +162,7 @@ jobs:
 
   app:
     name: app
-    needs: [cores, alternates, touchhle]
+    needs: [cores, alternates, pokedaisy, touchhle]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

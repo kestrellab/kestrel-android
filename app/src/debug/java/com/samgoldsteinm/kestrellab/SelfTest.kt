@@ -1860,6 +1860,47 @@ object SelfTest {
             }
             GameSettings.change(game) { copy(core = null) }
         }
+        pokeDaisy()
+    }
+
+    /**
+     * PokeDaisy's companion core (PokeDaisy.kt): not offered for our GBA test program, which is no Pokémon game; never a
+     * room's core; and, let through for this test alone, it starts the program, runs and shows its blue. The companion
+     * itself needs a real Pokémon game, which the test has none of.
+     */
+    private suspend fun pokeDaisy() {
+        val cores = com.samgoldsteinm.kestrellab.emulation.CoreChoice
+        val daisy = com.samgoldsteinm.kestrellab.emulation.PokeDaisy
+        val game = Library.games.firstOrNull { it.system == GameSystem.GameBoyAdvance && it.fileName.startsWith("selftest") }
+            ?: run { say("PokeDaisy was not tried: there is no GBA program of ours"); return }
+        check("PokeDaisy is not offered for a game that isn't a Pokémon game", withContext(Dispatchers.IO) { cores.options(game) }.none { it.core == daisy.CORE })
+        GameSettings.change(game) { copy(core = daisy.CORE) }
+        check("and a game that isn't one doesn't start on it", withContext(Dispatchers.IO) { cores.forGame(game) } == GameSystem.GameBoyAdvance.core)
+        daisy.testProgram = game.id
+        try {
+            check("PokeDaisy is offered for a game it is let through for", withContext(Dispatchers.IO) { cores.options(game) }.any { it.core == daisy.CORE })
+            check("online, mGBA whatever is chosen", withContext(Dispatchers.IO) { cores.forGame(game, online = true) } == GameSystem.GameBoyAdvance.core)
+            Session.play(game, fresh = true)
+            wait(30) { Session.stage != Session.Stage.Loading }
+            check("PokeDaisy starts our GBA program", Session.stage == Session.Stage.Playing && Session.core == daisy.CORE,
+                if (Session.stage == Session.Stage.Failed) Session.problem else "${Session.core}: ${Native.coreName()}")
+            if (Session.stage == Session.Stage.Playing) {
+                delay(2500)
+                val from = Native.frames()
+                val began = System.nanoTime()
+                delay(5000)
+                val rate = (Native.frames() - from) / ((System.nanoTime() - began) / 1e9)
+                check("PokeDaisy runs, no faster than it should", rate > 4 && rate < Native.rate() * 1.06, "%.1f of %.1f frames a second".format(rate, Native.rate()))
+                val colour = middle()
+                check("PokeDaisy shows its blue", blue(colour), "#%06X".format(colour))
+                say("SHOT 24-core-pokedaisy-gba")
+                delay(2500)
+            }
+            leave()
+        } finally {
+            daisy.testProgram = null
+            GameSettings.change(game) { copy(core = null) }
+        }
     }
 
     private suspend fun leave() {
