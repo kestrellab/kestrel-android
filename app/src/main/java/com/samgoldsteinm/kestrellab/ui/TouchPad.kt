@@ -39,6 +39,7 @@ import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.emulation.Pad
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.WiiController
+import com.samgoldsteinm.kestrellab.library.ArcadeSets
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -111,6 +112,7 @@ private val twoKeys = listOf(Pad.B to "B", Pad.A to "A")
 private fun keypad(star: String, hash: String) = (0 until 12).map { Pad.key(it) to listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", star, "0", hash)[it] }
 private val diamond = listOf(Pad.B to "B", Pad.A to "A", Pad.Y to "Y", Pad.X to "X")
 private val shoulderL = Pad.L to "L"
+private val arcadeButtons = listOf(Pad.B to "1", Pad.A to "2", Pad.Y to "3", Pad.X to "4", Pad.L to "5", Pad.R to "6")
 private val shoulderR = Pad.R to "R"
 
 /** PokeDaisy's companion core (PokeDaisy.kt): its companion and quick menu keys, on the shoulders' row. */
@@ -170,6 +172,11 @@ internal fun faces(system: GameSystem, wii: WiiController? = null): Faces =
     GameSystem.NeoGeoPocket -> Faces(listOf(Pad.B to "A", Pad.A to "B"), select = null, start = "OPTION")
     GameSystem.WonderSwan -> Faces(twoKeys, select = "TURN", extra = listOf(Pad.R2 to "Y1", Pad.R to "Y2", Pad.L2 to "Y3", Pad.L to "Y4"))
     GameSystem.NeoGeo -> Faces(listOf(Pad.B to "A", Pad.A to "B", Pad.Y to "C", Pad.X to "D"), select = "COIN")
+    // MAME's buttons 1 to 6 on B, A, Y, X, L, R (its libretro input), as many as the game being played has.
+    GameSystem.Arcade -> Faces(arcadeButtons.take(ArcadeSets.playingButtons), select = "COIN")
+    // Flycast's: 1 to 4 on B, A, Y, X, then 5 on R and 6 on L; the Atomiswave has five.
+    GameSystem.Naomi -> Faces(listOf(Pad.B to "1", Pad.A to "2", Pad.Y to "3", Pad.X to "4", Pad.R to "5", Pad.L to "6"), select = "COIN")
+    GameSystem.Atomiswave -> Faces(listOf(Pad.B to "1", Pad.A to "2", Pad.Y to "3", Pad.X to "4", Pad.R to "5"), select = "COIN")
     // The CD's own pad: A B C D in a row, with SELECT and START.
     GameSystem.NeoGeoCd -> Faces(listOf(Pad.B to "A", Pad.A to "B", Pad.Y to "C", Pad.X to "D"), row = true)
     GameSystem.ColecoVision -> Faces(listOf(Pad.B to "L", Pad.A to "R"), select = null, start = null, extra = keypad("*", "#"))

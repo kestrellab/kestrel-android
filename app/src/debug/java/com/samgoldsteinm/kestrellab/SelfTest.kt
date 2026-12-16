@@ -40,6 +40,7 @@ import com.samgoldsteinm.kestrellab.emulation.ScreenEffect
 import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.emulation.SoundLatency
 import com.samgoldsteinm.kestrellab.emulation.TouchPicture
+import com.samgoldsteinm.kestrellab.library.ArcadeSets
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
@@ -551,7 +552,8 @@ object SelfTest {
         check("a zipped game is found", Library.games.any { it.entry != null })
         // There is no program of our own for these yet, so nothing below says whether they work. The Neo Geo CD's disc is
         // read by the console's own startup program, which only the player has.
-        val untried = setOf(GameSystem.NeoGeo, GameSystem.NeoGeoCd, GameSystem.GameAndWatch)
+        // NAOMI and Atomiswave games need their board's BIOS, which only the player has.
+        val untried = setOf(GameSystem.NeoGeo, GameSystem.NeoGeoCd, GameSystem.GameAndWatch, GameSystem.Naomi, GameSystem.Atomiswave)
         check("every console is recognised", Library.systems.toSet() == GameSystem.entries.toSet() - untried, GameSystem.entries.toSet() - untried - Library.systems.toSet())
         check("a text file and a disc track are not taken for games", Library.games.none { it.title == "notes" || it.title == "track" })
         // The games on the device are looked up in the list of known games once, reading each file; after that none is read again.
@@ -653,7 +655,8 @@ object SelfTest {
             }
             if (system == GameSystem.IphoneOs) { say("iPhone OS was not tried: there is no game of our own for it, and touchHLE has its own window"); continue }
             if (system == GameSystem.Xbox) { say("Xbox was not tried: its emulator needs Vulkan, which this emulator lacks, and there is no program of our own for it"); continue }
-            val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") }
+            // An arcade game is found by MAME's name for its set: ours is a program for the Space Invaders board.
+            val game = Library.games.firstOrNull { it.system == system && (it.fileName.startsWith("selftest") || system == GameSystem.Arcade && it.fileName == "invaders.zip") }
             if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)
             game?.let { together(it) }
         }
@@ -665,6 +668,7 @@ object SelfTest {
         manuals(known)
         saves()
         consoleExtras()
+        arcade()
         music(Library.games.first { it.fileName == "selftest.nes" })
         val all = Art.All
         all.start()
@@ -1650,6 +1654,68 @@ object SelfTest {
     private fun zip(vararg files: Pair<String, ByteArray>): ByteArray = java.io.ByteArrayOutputStream().also { out ->
         ZipOutputStream(out).use { zip -> for ((name, data) in files) { zip.putNextEntry(ZipEntry(name)); zip.write(data); zip.closeEntry() } }
     }.toByteArray()
+
+    /**
+     * Arcade sets as the player's would be, made up here: lists of files with the checksums MAME's list gives (no ROM of
+     * anyone's is in them), and zips of nothing. What each is taken for, its title, what it still needs, and the message
+     * for a set MAME can't start. The running of a set is tried with ours (invaders.zip, above).
+     */
+    private suspend fun arcade() {
+        fun items(set: String) = ArcadeSets.sets[set]?.crcs.orEmpty().mapIndexed { i, crc -> Library.ZipItem("rom$i", 1, crc) }
+        fun kind(name: String, items: List<Library.ZipItem>) = ArcadeSets.kind(name, items)
+        val sf2 = kind("sf2.zip", items("sf2"))
+        check("an arcade set is known by its name", (sf2 as? ArcadeSets.Kind.Game)?.let { it.system == GameSystem.Arcade && it.set == "sf2" } == true, sf2)
+        check("and titled as MAME titles it", ArcadeSets.title("sf2.zip", "sf2", GameSystem.Arcade) == "Street Fighter II: The World Warrior",
+            ArcadeSets.title("sf2.zip", "sf2", GameSystem.Arcade))
+        val renamed = kind("Street Fighter 2.zip", items("sf2"))
+        check("a renamed set is known by its ROMs", (renamed as? ArcadeSets.Kind.Game)?.set == "sf2", renamed)
+        check("a console game zipped under a set's name isn't an arcade game", kind("pacman.zip", listOf(Library.ZipItem("Pac.nes", 40976, 1))) == null)
+        check("nor is a PC program", kind("invaders.zip", listOf(Library.ZipItem("INVADERS.EXE", 1, 1), Library.ZipItem("README.TXT", 1, 2))) == null)
+        check("a BIOS set is kept, not listed", kind("neogeo.zip", items("neogeo")) is ArcadeSets.Kind.Support)
+        check("a device set too", kind("qsound_hle.zip", items("qsound_hle")) is ArcadeSets.Kind.Support)
+        val ikaruga = kind("ikaruga.zip", listOf(Library.ZipItem("ikaruga.bin", 1, 1), Library.ZipItem("ikaruga.pic", 1, 2)))
+        check("a NAOMI set is a NAOMI game", (ikaruga as? ArcadeSets.Kind.Game)?.system == GameSystem.Naomi, ikaruga)
+        check("titled Ikaruga", ArcadeSets.title("ikaruga.zip", null, GameSystem.Naomi) == "Ikaruga", ArcadeSets.title("ikaruga.zip", null, GameSystem.Naomi))
+        val kofxi = kind("kofxi.zip", listOf(Library.ZipItem("ax3201p01.fmem1", 1, 1), Library.ZipItem("ax3201m01.mrom1", 1, 2)))
+        check("an Atomiswave set is an Atomiswave game", (kofxi as? ArcadeSets.Kind.Game)?.system == GameSystem.Atomiswave, kofxi)
+        check("the boards' BIOS sets go to System files", kind("awbios.zip", listOf(Library.ZipItem("bios0.ic23", 1, 1))) is ArcadeSets.Kind.BoardBios &&
+            SystemFiles.named("naomi.zip")?.name == "dc/naomi.zip")
+        val gauntleg = ArcadeSets.notIncluded("gauntleg.zip", listOf(Library.ZipItem("a", 1, 1), Library.ZipItem("b", 1, 2)))
+        check("a set MAME has that this MAME doesn't include says so", gauntleg?.startsWith("Gauntlet Legends") == true, gauntleg)
+        check("a disc is placed by MAME's name", ArcadeSets.discPlacement("cap-33s-2.chd", "")?.first == "cap-33s-2" && ArcadeSets.isNaomiDisc("gdl-0010.chd"))
+        // What a game still needs: Metal Slug its BIOS set, which isn't here.
+        val mslug = withContext(Dispatchers.IO) {
+            val zip = file("mslug.zip", zip(*ArcadeSets.sets["mslug"]!!.crcs.indices.map { "rom$it" to byteArrayOf(it.toByte()) }.toTypedArray()))
+            ArcadeSets.missing(Library.candidate(zip, "mslug.zip", File(zip.path!!).length(), GameSystem.Arcade))
+        }
+        check("a game says which BIOS set it still needs", mslug?.contains("neogeo.zip") == true, mslug)
+        // The same set filed under the Neo Geo is made into a .neo by lithogen: ours has none of its ROMs, so it says so.
+        val neo = withContext(Dispatchers.IO) {
+            val zip = file("Neo Geo/mslug.zip", zip("readme.txt" to "no ROMs here".toByteArray()))
+            runCatching { com.samgoldsteinm.kestrellab.library.NeoGeoSets.converted(Library.candidate(zip, "mslug.zip", File(zip.path!!).length(), GameSystem.NeoGeo)) }
+                .exceptionOrNull()?.message
+        }
+        check("a Neo Geo set without its ROMs can't be made into a .neo, and says so", neo?.contains("couldn't be turned into a Neo Geo cartridge") == true, neo)
+        check("a Neo Geo set may be filed under the Neo Geo or Arcade",
+            com.samgoldsteinm.kestrellab.library.AddFiles.consoles("mslug.zip") == listOf(GameSystem.NeoGeo, GameSystem.Arcade))
+        // Ours: one button, with COIN and START, on the screen and for a controller.
+        val ours = Library.games.firstOrNull { it.fileName == "invaders.zip" }
+        check("our arcade set is in the library, titled from MAME's list", ours?.system == GameSystem.Arcade && ours.title.startsWith("Space Invaders"), ours?.title)
+        if (ours != null) {
+            ArcadeSets.playing(ours)
+            val named = com.samgoldsteinm.kestrellab.ui.consoleButtons(GameSystem.Arcade).map { it.second }
+            check("its buttons are its own: one, with COIN and START", named == listOf("1", "COIN", "START"), named)
+            ArcadeSets.playing(null)
+        }
+        // Last of MAME here: a set it can't start says why, rather than showing nothing.
+        val broken = withContext(Dispatchers.IO) { file("sf2.zip", zip("readme.txt" to "not a ROM".toByteArray(), "notes.txt" to "nor this".toByteArray())) }
+        Session.play(Library.candidate(broken, "sf2.zip", File(broken.path!!).length(), GameSystem.Arcade), fresh = true)
+        wait(30) { Session.stage != Session.Stage.Loading }
+        check("a set MAME can't start says what is missing", Session.stage == Session.Stage.Failed && Session.problem?.contains("ROM files are missing") == true,
+            "${Session.stage}: ${Session.problem}")
+        shot("22-arcade-problem")
+        leave()
+    }
 
     /** Manuals made here: a PDF and a CBZ, found by name, read, and left at a page. */
     private suspend fun manuals(known: Game) {
@@ -2659,7 +2725,8 @@ open class TestFolder : DocumentsProvider() {
             val all = root.walk().filter { it.isFile && it.name.startsWith("selftest") }.toList()
             val programs = listOf("nes", "sfc", "gb", "gba", "md").map { ending -> "selftest.$ending" to File(root, "selftest.$ending").readBytes() }
             // A .m3u is one game, whatever its discs are called.
-            expected = all.size + root.walk().count { it.isFile && it.name.endsWith(".m3u") } + 1 + names.size + known.size + 1
+            expected = all.size + root.walk().count { it.isFile && it.name.endsWith(".m3u") } + 1 + names.size + known.size + 1 +
+                root.walk().count { it.isFile && it.parentFile?.name == "Arcade" }
             File(root, "selftest.gbc").writeBytes(programs.first { it.first.endsWith(".gb") }.second)
             names.forEachIndexed { i, title ->
                 val (name, data) = programs[i % programs.size]

@@ -124,7 +124,7 @@ private fun kindOf(system: GameSystem) = when (system) {
     GameSystem.Vita -> SkinKind.Vita
     GameSystem.Psp -> SkinKind.Psp
     GameSystem.Dreamcast -> SkinKind.Dreamcast
-    GameSystem.NeoGeo, GameSystem.NeoGeoCd -> SkinKind.NeoGeo
+    GameSystem.NeoGeo, GameSystem.NeoGeoCd, GameSystem.Arcade, GameSystem.Naomi, GameSystem.Atomiswave -> SkinKind.NeoGeo
     GameSystem.GameCube -> SkinKind.GameCube
     GameSystem.Wii -> SkinKind.Wii
     GameSystem.WiiU -> SkinKind.WiiU
@@ -404,7 +404,7 @@ internal fun originalStyle(system: GameSystem): SkinStyle = when (system) {
     GameSystem.WonderSwan -> make(0xEDEDEF, 0xCFD0D5, dpad = 0xA9ABB3, face = 0x7E8798, faceText = 0xFFFFFF, key = 0xA9ABB3, keyText = 0x2B2D33,
         label = 0x4B5568)
     GameSystem.PcEngine -> make(0xE6E6E3, 0xC9C9C5, dpad = 0x26262A, face = 0x1E1E21, faceText = 0xEDEDF0, key = 0x4A4B51, label = 0x2A2A2E)
-    GameSystem.NeoGeo -> make(0x232327, 0x0B0B0D, dpad = 0x1C1C20, face = 0xD8343A, key = 0xD9DADF, keyText = 0x1E1E22, label = 0xC9CACF)
+    GameSystem.NeoGeo, GameSystem.Arcade, GameSystem.Naomi, GameSystem.Atomiswave -> make(0x232327, 0x0B0B0D, dpad = 0x1C1C20, face = 0xD8343A, key = 0xD9DADF, keyText = 0x1E1E22, label = 0xC9CACF)
     // The CD pad: the same black, a little lighter, with grey keys.
     GameSystem.NeoGeoCd -> make(0x2A2A2F, 0x111114, dpad = 0x1C1C20, face = 0xD8343A, key = 0x8E8F96, keyText = 0x1E1E22, label = 0xC9CACF)
     GameSystem.Saturn -> make(0x2E2E33, 0x151517, dpad = 0x2B2B2F, face = 0x3A3A40, faceText = 0xD9DADF, key = 0x8E8F96, keyText = 0x1E1E22, label = 0xC9CACF)

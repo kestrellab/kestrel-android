@@ -266,8 +266,9 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
 
         // A fingerprint of the game every 300 frames, to find one that has drifted; for consoles checked by memory, a piece of
         // the memory every frame and a fingerprint of the pieces every 120 (docs/online-cores.md, section 4, "21 memory").
-        val memory = synchronized(lock) { this.game?.let { byMemory(it) || isLarge(it) } ?: false }
-        val check = synchronized(lock) { if (!closed && !syncing && mask != 1 && frame > checked && frame % CHECK_EVERY == 0 && !memory) frame else -1 }
+        val memory = synchronized(lock) { this.game?.let(::checkedByMemory) ?: false }
+        val every = synchronized(lock) { if (this.game?.let(::stateEvery600) == true) STATE_EVERY else CHECK_EVERY }
+        val check = synchronized(lock) { if (!closed && !syncing && mask != 1 && frame > checked && frame % every == 0 && !memory) frame else -1 }
         val print = if (check >= 0) game.state()?.let { MessageDigest.getInstance("SHA-1").digest(it).copyOf(8) } else null
         val piece = synchronized(lock) { if (memory && !closed && !syncing && mask != 1 && frame > pieced) frame else -1 }
         val window = if (piece >= 0) {
@@ -731,7 +732,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             CHECK, MEMORY -> if (!hosting && left >= 16 && body.getInt() == generation) {
                 val at = body.getInt()
                 // Each console has one kind: a stray of the other kind (an older app's) is left unread.
-                if ((message[0].toInt() == MEMORY) == (game?.let { byMemory(it) || isLarge(it) } ?: false)) {
+                if ((message[0].toInt() == MEMORY) == (game?.let(::checkedByMemory) ?: false)) {
                     hostChecks[at] = message.copyOfRange(9, 17)
                     compare(at)
                 }
@@ -1132,8 +1133,17 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
          * Consoles whose rooms start every device from cold with the host's saves rather than sending a state (docs/online-cores.md,
          * section 4, "large"): GameCube, whose states are too large to send.
          */
-        private val LARGE_SYSTEMS = setOf("gamecube")
+        private val LARGE_SYSTEMS = setOf("gamecube", "arcade")
         fun isLarge(game: GameDescription) = game.system in LARGE_SYSTEMS
+        /**
+         * Large consoles checked by their state instead (docs/online-cores.md, section 4): MAME, whose memory for libretro
+         * pairs one memory bank's start with another's size, so it isn't safe to read. The SHA-1 of the state every 600
+         * frames, sent as 16 check.
+         */
+        private val STATE_SYSTEMS = setOf("arcade")
+        fun stateEvery600(game: GameDescription) = game.system in STATE_SYSTEMS
+        fun checkedByMemory(game: GameDescription) = (byMemory(game) || isLarge(game)) && !stateEvery600(game)
+        private const val STATE_EVERY = 600
 
         private fun now() = System.nanoTime()
     }

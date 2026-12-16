@@ -351,6 +351,10 @@ object Library {
 
     private class Tally {
         var later = 0; var unreadable = 0; var unclear = 0; var zipped = 0
+        /** Arcade BIOS and device sets and discs, kept for the games that need them. */
+        var kept = 0
+        /** Why an arcade set isn't one the app plays. */
+        var arcade: String? = null
         /** In the cloud, and too big to download only to see what it is. */
         var big = 0
         /** In the cloud, where a disc's other files can't be found by name. */
@@ -360,7 +364,7 @@ object Library {
 
         fun add(other: Tally) {
             later += other.later; unreadable += other.unreadable; unclear += other.unclear; zipped += other.zipped
-            big += other.big; parts += other.parts; opened += other.opened
+            big += other.big; parts += other.parts; opened += other.opened; kept += other.kept; arcade = arcade ?: other.arcade
         }
     }
 
@@ -592,6 +596,9 @@ object Library {
         if (games.isNotEmpty()) return Look(games, null)
         val reason = when {
             SystemFiles.named(name) != null -> null
+            tally.arcade != null -> tally.arcade
+            tally.kept > 0 -> if (name.endsWith(".chd", true)) "It's an arcade game's disc: it is read from beside its game (or from System files) when the game starts."
+                else "It's a BIOS or device set for arcade games: it was put in System files, where MAME reads it."
             tally.zipped > 0 -> "The discs in this zip have to be taken out to be played."
             tally.later > 0 -> "This version of Kestrel Lab doesn't play this console's games yet."
             tally.unclear > 0 -> "This disc doesn't say which console it is for."
@@ -649,8 +656,28 @@ object Library {
             else found.uri.lastPathSegment.orEmpty().substringBeforeLast('/', "").substringAfterLast('/').substringAfterLast(':')
         if (extension == "zip") {
             if (found.cloud && found.size > CLOUD_ZIP) { tally.big++; return emptyList() }
-            val inside = zipEntries(found.uri)
+            val items = zipItems(found.uri)
+            val inside = items.map { it.name to it.size }
             if (found.cloud) tally.opened += markOf(found)
+            // An arcade ROM set is a game as a whole, played from the zip as it is; a BIOS or device set is kept for MAME.
+            when (val arcade = ArcadeSets.kind(found.name, items)) {
+                // A MAME Neo Geo set in a folder named for the Neo Geo is a Neo Geo game, made into a .neo for Geolith (NeoGeoSets).
+                is ArcadeSets.Kind.Game -> return listOf(make(found, null, found.name,
+                    if (arcade.system == GameSystem.Arcade && neoGeoFolder(folder) && NeoGeoSets.isNeoGeoSet(found.name)) GameSystem.NeoGeo
+                    else arcade.system, found.size).let { game ->
+                    // MAME's full title is the name its cover is filed under.
+                    ArcadeSets.title(found.name, arcade.set, arcade.system)?.let { game.copy(title = it, known = ArcadeSets.fullTitle(found.name, arcade.set, arcade.system),
+                        year = ArcadeSets.sets[arcade.set]?.year?.take(4)?.toIntOrNull(), players = ArcadeSets.sets[arcade.set]?.players) } ?: game
+                })
+                is ArcadeSets.Kind.Support, is ArcadeSets.Kind.BoardBios -> {
+                    val set = if (arcade is ArcadeSets.Kind.Support) arcade.set else (arcade as ArcadeSets.Kind.BoardBios).set
+                    if (!found.cloud && !File(if (arcade is ArcadeSets.Kind.Support) ArcadeSets.biosFolder else ArcadeSets.boardBiosFolder, "$set.zip").exists())
+                        runCatching { ArcadeSets.install(found.uri, found.name) }
+                    tally.kept++
+                    return emptyList()
+                }
+                null -> if (ArcadeSets.notIncluded(found.name, items) != null) { tally.arcade = ArcadeSets.notIncluded(found.name, items); return emptyList() }
+            }
             val games = inside.mapNotNull { (name, size) ->
                 val short = name.substringAfterLast('/')
                 val system = consoleOf(short, folder, size, found.cloud || found.disc) { open(found.uri, name) } ?: return@mapNotNull null
@@ -660,6 +687,8 @@ object Library {
             else if (games.isEmpty() && inside.any { it.first.substringAfterLast('.', "").lowercase() in GameSystem.comingLater }) tally.later++
             return games
         }
+        // An arcade game's disc image (cap-33s-2.chd, gdl-0010.chd): read beside its game when that starts, not a game itself.
+        if (extension == "chd" && ArcadeSets.isDisc(found.name, folder)) { tally.kept++; return emptyList() }
         // A Dreamcast disc's tracks can be .iso files; the .gdi beside them is the game.
         if (extension == "iso" && Regex("""track\s*\d+\.iso""", RegexOption.IGNORE_CASE).matches(found.name)) return emptyList()
         if (found.cloud && (extension == "cue" || extension == "gdi" || extension == "m3u")) { tally.parts++; return emptyList() }
@@ -688,6 +717,9 @@ object Library {
         }
         return listOf(make(found, null, found.name, system, found.size))
     }
+
+    /** A folder named for the Neo Geo itself ("Neo Geo", "neogeo"), not its handheld or CD. */
+    private fun neoGeoFolder(folder: String) = folder.lowercase().filter { it.isLetterOrDigit() }.let { it.contains("neogeo") && "pocket" !in it && "cd" !in it }
 
     private fun make(found: Found, entry: String?, name: String, system: GameSystem, size: Long) = Game(
         id = idOf(found.uri.toString() + "|" + (entry ?: "")), title = titleOf(name), system = system, uri = found.uri.toString(),
@@ -762,24 +794,30 @@ object Library {
     }
 
     /** The names in a zip. Read from the list at its end, so even a big one takes a moment; from the start if that fails. */
-    private fun zipEntries(uri: Uri): List<Pair<String, Long>> {
+    private fun zipEntries(uri: Uri): List<Pair<String, Long>> = zipItems(uri).map { it.name to it.size }
+
+    /** A file in a zip: its name, unpacked size and CRC-32 (what an arcade ROM set is checked by). */
+    class ZipItem(val name: String, val size: Long, val crc: Int)
+
+    /** The files in a zip, from the list at its end; from the start if that fails. Off the main thread. */
+    fun zipItems(uri: Uri): List<ZipItem> {
         val resolver = KestrelApp.context.contentResolver
         runCatching {
             resolver.openFileDescriptor(uri, "r")?.use { FileInputStream(it.fileDescriptor).channel.use(::directory) }
         }.getOrNull()?.let { return it }
         // Reading all of a big one takes minutes, and one without a list at its end is seldom whole.
         if ((resolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0) > 256L shl 20) throw IOException("The zip has no list of what is in it.")
-        val names = mutableListOf<Pair<String, Long>>()
+        val names = mutableListOf<ZipItem>()
         ZipInputStream((resolver.openInputStream(uri) ?: throw IOException("The file can't be opened.")).buffered()).use { zip ->
             while (true) {
                 val next = zip.nextEntry ?: break
-                if (!next.isDirectory) names += next.name to next.size.coerceAtLeast(0)
+                if (!next.isDirectory) names += ZipItem(next.name, next.size.coerceAtLeast(0), next.crc.toInt())
             }
         }
         return names
     }
 
-    private fun directory(channel: FileChannel): List<Pair<String, Long>>? {
+    private fun directory(channel: FileChannel): List<ZipItem>? {
         fun part(from: Long, size: Int): ByteBuffer {
             val buffer = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
             while (buffer.hasRemaining() && channel.read(buffer, from + buffer.position()) > 0) Unit
@@ -794,13 +832,13 @@ object Library {
         val start = tail.getInt(end + 16).toLong() and 0xFFFFFFFFL
         if (size <= 0 || size > 16 shl 20 || start + size > length) return null
         val list = part(start, size)
-        val names = mutableListOf<Pair<String, Long>>()
+        val names = mutableListOf<ZipItem>()
         var at = 0
         repeat(count) {
             if (at + 46 > list.limit() || list.getInt(at) != 0x02014b50) return null
             val nameSize = list.getShort(at + 28).toInt() and 0xFFFF
             val name = String(list.array(), at + 46, nameSize, Charsets.UTF_8)
-            if (!name.endsWith("/")) names += name to (list.getInt(at + 24).toLong() and 0xFFFFFFFFL)
+            if (!name.endsWith("/")) names += ZipItem(name, list.getInt(at + 24).toLong() and 0xFFFFFFFFL, list.getInt(at + 16))
             at += 46 + nameSize + (list.getShort(at + 30).toInt() and 0xFFFF) + (list.getShort(at + 32).toInt() and 0xFFFF)
         }
         return names

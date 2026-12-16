@@ -4,6 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import android.os.Build
 import android.net.Uri
+import com.samgoldsteinm.kestrellab.library.ArcadeSets
 import com.samgoldsteinm.kestrellab.library.Discs
 import java.io.File
 import java.security.MessageDigest
@@ -53,7 +54,9 @@ object OnlinePlay {
         // Each device starts the match from the host's saves (message 20), as its states are too large to send.
         GameSystem.GameCube,
         // The Neo Geo's emulator, as the CDZ, with the player's own neocdz.zip.
-        GameSystem.NeoGeoCd)
+        GameSystem.NeoGeoCd,
+        // MAME, the large way: every device starts cold with the host's NVRAM, and is checked by its state every 600 frames.
+        GameSystem.Arcade)
 
     val systems = setOf(GameSystem.Nes, GameSystem.Snes, GameSystem.Genesis, GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance,
         GameSystem.Sg1000, GameSystem.MasterSystem, GameSystem.GameGear, GameSystem.PcEngine, GameSystem.NeoGeoPocket, GameSystem.WonderSwan,
@@ -154,6 +157,8 @@ object OnlinePlay {
         // Game Boy, Color and Advance: mGBA uses a BIOS file whenever one is present, so every device of a room runs its
         // built-in replacement instead (agreed with the iPhone and the PC, 2026-12-16).
         GameSystem.GameBoy, GameSystem.GameBoyColor, GameSystem.GameBoyAdvance -> mapOf("mgba_use_bios" to "OFF", "mgba_skip_bios" to "ON")
+        // Arcade: no software lists, mouse or cheats, and MAME turning upright games itself (docs/online-cores.md, section 6).
+        GameSystem.Arcade -> ArcadeSets.mameOptions
         else -> emptyMap()
     }
 
@@ -225,6 +230,11 @@ object OnlinePlay {
 
     private fun describe(game: Game): GameDescription {
         val build = build(game.system)
+        // An arcade game: its set's name and the ROMs MAME reads for it, its parent's and BIOS's too (ArcadeSets.onlineKey).
+        if (game.system == GameSystem.Arcade) {
+            val key = ArcadeSets.onlineKey(game) ?: throw java.io.IOException("this arcade game's zip can't be read")
+            return GameDescription(game.title, game.system.id, null, key, game.size, "${game.system.core}_libretro", build = build, bios = emptyList())
+        }
         val bios = bios(game.system)
         if (game.entry == null && game.fileName.endsWith(".cue", ignoreCase = true)) {
             val (key, total) = discKey(game) ?: throw java.io.IOException("a track of this disc can't be read")
@@ -248,6 +258,11 @@ object OnlinePlay {
         // Rooms match games file by file, and a .m3u is only a list of names.
         if (game.extension == "m3u") {
             problem = "A game made of a disc list (.m3u) can't be played online yet. Add its first disc on its own, and play that online."
+            return
+        }
+        // A large console's games are checked by their states when the emulator shows no memory to check (MAME).
+        if (game.system == GameSystem.Arcade && ArcadeSets.sets[ArcadeSets.stem(game.fileName)]?.states == false) {
+            problem = "MAME can't keep this game's place, so it can't be played online."
             return
         }
         busy = "Getting the game ready…"

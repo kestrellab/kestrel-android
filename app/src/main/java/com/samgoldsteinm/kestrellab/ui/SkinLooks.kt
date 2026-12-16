@@ -75,7 +75,7 @@ fun originalLookName(system: GameSystem): String = when (system) {
     GameSystem.PcEngine -> "Classic White"
     GameSystem.Atari2600, GameSystem.ChannelF -> "Wood Grain"
     GameSystem.WonderSwan -> "Pearl White"
-    GameSystem.NeoGeo -> "Arcade Stick"
+    GameSystem.NeoGeo, GameSystem.Arcade, GameSystem.Naomi, GameSystem.Atomiswave -> "Arcade Stick"
     GameSystem.NeoGeoCd -> "CD Pad"
     GameSystem.Wii -> "Porcelain White"
     GameSystem.Nes -> "Classic Two-Tone"

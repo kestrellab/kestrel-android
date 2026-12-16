@@ -60,6 +60,9 @@ object SystemSearch {
         GameSystem.WiiU -> Facts("Nintendo", listOf("wiiu"))
         GameSystem.IphoneOs -> Facts("Apple", listOf("iphone", "ipod touch", "ipa", "ios"))
         GameSystem.Vita -> Facts("Sony", listOf("vita", "ps vita", "psvita", "psv"))
+        GameSystem.Naomi -> Facts("Sega", listOf("naomi 2", "naomi2", "sega naomi"))
+        GameSystem.Atomiswave -> Facts("Sammy", listOf("aw", "sammy atomiswave"))
+        GameSystem.Arcade -> Facts(null, listOf("mame", "coin-op", "cps", "cps1", "cps2", "cps3", "coin op"))
         GameSystem.Chip8 -> Facts(null, listOf("chip 8", "schip", "super-chip", "xo-chip"))
         GameSystem.Uzebox -> Facts(null)
         GameSystem.Pico8 -> Facts("Lexaloffle", listOf("pico", "pico 8", "p8"))
@@ -84,6 +87,8 @@ object SystemSearch {
             system.computer -> "Home computer"
             else -> null
         }
+        // Arcade boards of every maker and year, on MAME.
+        if (system == GameSystem.Arcade) return "MAME ${ArcadeSets.mameVersion}"
         return listOfNotNull(maker, system.year.toString()).joinToString(" · ")
     }
 

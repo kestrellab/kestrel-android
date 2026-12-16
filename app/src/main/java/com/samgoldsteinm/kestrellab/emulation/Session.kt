@@ -12,11 +12,13 @@ import androidx.compose.runtime.setValue
 import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.KestrelApp
 import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.library.ArcadeSets
 import com.samgoldsteinm.kestrellab.library.Discs
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.Library
+import com.samgoldsteinm.kestrellab.library.NeoGeoSets
 import com.samgoldsteinm.kestrellab.library.SystemFiles
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +66,10 @@ object Session {
         if (App.playing?.system == GameSystem.GameCube) ownFolder?.let(::cardFolders)?.forEach { card ->
             card.listFiles { file -> file.isFile && file.name.endsWith(".gci", ignoreCase = true) }?.forEach { files.putIfAbsent(it.name, it.readBytes()) }
         }
+        // An arcade game: MAME's NVRAM files for the set (its settings, scores and coin counts), as it last wrote them.
+        App.playing?.let(ArcadeSets::nvramName)?.let { set ->
+            ownFolder?.let { File(it, "mame/nvram/$set") }?.listFiles { file -> file.isFile }?.forEach { files.putIfAbsent(it.name, it.readBytes()) }
+        }
         return files
     }
 
@@ -92,11 +98,15 @@ object Session {
                     // Dolphin's shader caches (graphics only), so the match doesn't compile every shader again while it plays.
                     if (dolphin && home != null) AppLog.write("online", MatchShaders.lend(home, saves))
                     withContext(Dispatchers.Main) { shadersLent = dolphin && home != null }
-                    for ((name, bytes) in files) if (name != "battery") File(saves, name).writeBytes(bytes)
+                    // An arcade game's files are MAME's NVRAM, which it reads from its own folder for the set.
+                    val into = ArcadeSets.nvramName(game)?.let { File(saves, "mame/nvram/$it").apply { mkdirs() } } ?: saves
+                    for ((name, bytes) in files) if (name != "battery") File(into, name).writeBytes(bytes)
                     val battery = File(folder, "battery.sav")
                     files["battery"]?.let(battery::writeBytes)
                     withContext(Dispatchers.Main) { matchSave = battery }
                     // Dolphin's determinism patch (dolphin-0010) reads the room's clock and slot A's folder from these.
+                    // So does MAME's (mame-0003): the machine's clock, in universal time on every device.
+                    if (game.system == GameSystem.Arcade) Native.env("KESTREL_NETPLAY_RTC", clock.coerceAtLeast(1).toString())
                     if (game.system == GameSystem.GameCube) {
                         Native.env("KESTREL_NETPLAY_RTC", clock.coerceAtLeast(1).toString())
                         Native.env("KESTREL_NETPLAY_GCI_A", saves.path)
@@ -237,6 +247,7 @@ object Session {
         this.online = online
         guest = online != null && !online.host
         val guest = guest
+        ArcadeSets.playing(game)
         App.playing = game
         stage = Stage.Loading
         slowEffect = false
@@ -259,13 +270,24 @@ object Session {
                     val core = if (elsewhere) community.core else CoreChoice.forGame(game, online != null)
                     withContext(Dispatchers.Main) { this@Session.core = core }
                     if (core != game.system.core) AppLog.write("game", "on the emulator chosen for it: lib${core}_libretro.so")
+                    if (game.system == GameSystem.NeoGeo) NeoGeoSets.shareBios()
                     if (CoreChoice.needsSystemFiles(core)) SystemFiles.missing(game)?.let { return@withContext it }
                     val disc = game.system in Discs.systems
                     GameFiles.offer(if (disc) game else null)
                     if (disc && game.extension == "cue" && !DocumentsContract.isTreeUri(Uri.parse(game.uri)))
                         return@withContext "This disc is made of several files. Add the folder it is in, instead of the file, so all of them can be opened."
+                    // An arcade game is its ROM set and the sets beside it, laid out under MAME's names; never read into memory.
+                    val arcade = game.system in ArcadeSets.systems
+                    val staged = if (arcade) ArcadeSets.prepare(game)
+                        ?: return@withContext "This game's file can't be opened. It may have been moved, or its folder is no longer shared with Kestrel Lab." else null
+                    // A MAME Neo Geo set filed under Neo Geo: Geolith opens the .neo made from it.
+                    val neo = if (NeoGeoSets.needsConversion(game)) try {
+                        NeoGeoSets.converted(game)
+                    } catch (problem: NeoGeoSets.Problem) {
+                        return@withContext problem.message
+                    } else null
                     val data = try {
-                        if (disc) ByteArray(0) else Library.read(game)
+                        if (disc || arcade) ByteArray(0) else neo?.readBytes() ?: Library.read(game)
                     } catch (_: Exception) {
                         return@withContext "This game's file can't be opened. It may have been moved, or its folder is no longer shared with Kestrel Lab."
                     } catch (_: OutOfMemoryError) {
@@ -282,7 +304,7 @@ object Session {
                     // For the few emulators that only open files: a copy that lasts as long as the game is being played.
                     val content = File(context.cacheDir, "Playing").apply { deleteRecursively(); mkdirs() }
                     // The emulator tells a CreatiVision game from a ColecoVision one by this, whatever the player's file is called.
-                    val ending = if (game.system == GameSystem.CreatiVision) "crv" else game.extension
+                    val ending = if (game.system == GameSystem.CreatiVision) "crv" else if (NeoGeoSets.needsConversion(game)) "neo" else game.extension
                     val wii = if (game.system != GameSystem.Wii) null
                         else GameSettings[game].wii ?: WiiController.suggested(Discs.wiiCode(Uri.parse(game.uri)))
                     withContext(Dispatchers.Main) { this@Session.wii = wii }
@@ -337,7 +359,7 @@ object Session {
                     // The same start, with another save folder and save file and more options: a large console's match.
                     val begin = { folder: String, battery: String, more: Array<String> ->
                         Native.start("lib${core}_libretro.so", data,
-                            if (disc) GameFiles.FOLDER + (discList ?: file) else "${saves.path}/${game.id}.$ending",
+                            if (disc) GameFiles.FOLDER + (discList ?: file) else staged?.path ?: "${saves.path}/${game.id}.$ending",
                             // blueMSX reads its machines straight from the folder it is given; the others add their own name.
                             if (game.system == GameSystem.Msx) File(system, "bluemsx").path else system.path,
                             folder, battery, content.path, options + more, online != null)
@@ -349,7 +371,7 @@ object Session {
                     withContext(Dispatchers.Main) { startAgain = begin; ownSave = if (guest) null else File(saves, "${game.id}.sav"); ownFolder = if (guest) null else own; shaderHome = own; shadersLent = false }
                     // melonDS DS hands the DS's save over as battery memory: the file the usual DS core keeps it in, so either continues it.
                     val battery = if (elsewhere && game.system == GameSystem.Ds) File(own, "${game.id}.sav").path else "${saves.path}/${game.id}.sav"
-                    begin(own.path, if (guest) "" else battery, emptyArray())?.let { return@withContext it }
+                    begin(own.path, if (guest) "" else battery, emptyArray())?.let { return@withContext if (arcade) ArcadeSets.loadProblem(game) else it }
                     // A place kept by the usual emulator can't be opened by another.
                     // Nor is the place where a game was left on another core (Emulator cores, Game settings): it starts afresh.
                     val state = from ?: if (fresh || guest || !Prefs.resumeGames || elsewhere) null else SaveStates.automatic(game.id)
@@ -632,6 +654,7 @@ object Session {
                 withContext(Dispatchers.IO) {
                     if (keep && match == null) SaveStates.write(game.id, automatic = true)
                     Native.stop()
+                    ArcadeSets.release()
                     // A host's match ran on its own emulator, so what the match saved is its save now. A guest keeps nothing.
                     if (match != null && own != null && match.isFile) match.copyTo(own, overwrite = true)
                     // The GameCube's: what the match wrote to slot A goes back to the host's card.
@@ -640,6 +663,10 @@ object Session {
                         File(match.parentFile, "saves").listFiles { file -> file.isFile && file.name.endsWith(".gci", ignoreCase = true) }
                             ?.forEach { if (card != null) it.copyTo(File(card, it.name), overwrite = true) }
                     }
+                    // An arcade game's: MAME's NVRAM from the match is the host's now.
+                    val set = ArcadeSets.nvramName(game)
+                    if (match != null && folder != null && set != null) File(match.parentFile, "saves/mame/nvram/$set").listFiles { file -> file.isFile }
+                        ?.forEach { it.copyTo(File(folder, "mame/nvram/$set/${it.name}"), overwrite = true) }
                     // The shaders the match compiled stay with the game, a guest's too: they only say how to draw.
                     if (shaders != null) AppLog.write("online", MatchShaders.bringBack(File(KestrelApp.context.filesDir, "Match/saves"), shaders))
                     File(KestrelApp.context.filesDir, "Match").deleteRecursively()

@@ -163,8 +163,9 @@ is ever sent:
   - A joiner keeps its own and compares when both are there. A difference does what a difference of 16 does: in the small
     way, message 17 asks for the host's state again (with the same waits); in the large way, the match ends for everyone.
   - Not taken while the room is syncing, or while only one player is in it.
-- MAME may give no memory for a game. Then each device takes the SHA-1 of its state, every 600 frames, and only that is
-  sent. A game that can't make states is not offered.
+- MAME's memory can't be read safely: its libretro port gives the first memory bank's start with the size of another RAM
+  entry. So Arcade is always checked by state: each device takes the SHA-1 of its state every 600 frames (frame % 600 == 0),
+  sent as 16 check, never 21 (Android, 2026-12-16, `NetplaySession.STATE_SYSTEMS`). A game that can't make states is not offered.
 - FreeIntv gives a quarter of its memory: the first 64 KB of a table of 32-bit words, addresses $0000 to $3FFF, which holds
   all of the console's own RAM. It is checked by that memory, because its state holds pointers that differ on every run
   (measured 2026-12-13: memory equal on Android and Windows at all 30 checks, every state line different).
@@ -213,7 +214,8 @@ by its own session):
 | dolphin | determinism (iPhone's and Android's 0010) | yes | yes (dolphin-0011, which reads the live process environment) | yes |
 | dolphin | 0003 interpreter fast paths, 0005 threaded cached interpreter | yes | yes | yes (from 96935c9) |
 | dolphin | 0006 motion and disc changes | yes | yes | yes |
-| mame | alg-laserdisc, for American Laser Games machines only; nvram-flush counted too, to be safe | yes | yes | no core yet |
+| mame | alg-laserdisc, for American Laser Games machines only; nvram-flush counted too, to be safe | yes | yes | yes (0001, 0002) |
+| mame | 0003 netplay clock: KESTREL_NETPLAY_RTC as the machine's time, in universal time; nothing without it | not yet | not yet | yes |
 | gearcoleco, freeintv, a5200 | keypad for both players (Android's gearcoleco-0002, freeintv-0001, a5200-0001: joypad ids 16 to 27 on ports 0 and 1) | gearcoleco yes; the others with their programs | yes | yes |
 
 Windows' own dolphin-0010 is something else: networking, off by default. The numbers differ between the apps, so a patch set is
@@ -238,7 +240,7 @@ stella-0001 for the iOS 18 SDK, Android's for its compiler) don't count, and eac
 | `neoGeo` | geolith @ b165a0df, interp | small, to be measured | `geolith_system_type` as the host's | same BIOS |
 | `neoGeoCD` | the same | large | the same | the same, and the disc |
 | `msx` | blueMSX @ 75de53a3, interp | small | `bluemsx_msxtype` fixed by the host | Android has no core yet; its machine files must be the same everywhere |
-| `arcade` | mame @ cbcc8281, both patches, interp | large | software lists, mouse, cheats off; rotation internal | Android has no core yet; NVRAM goes in the save package; same parent and BIOS sets |
+| `arcade` | mame @ cbcc8281, 0001 to 0003, interp | large | software lists, mouse, cheats, button profiles, boot to OSD off; rotation internal | on in Android (2026-12-16): the package is the set's NVRAM files by name (MAME's mame/nvram/<set>/), checked by state every 600 frames, clock by KESTREL_NETPLAY_RTC; contentKey `mame:<set>:<sha256 of the set's and its parent, BIOS and device sets' CRC-32s present, sorted, hex, one a line>`. E:\Kestrel\notes\arcade-online-android.md. The iPhone and PC need 0003 |
 | `ps1` | pcsx_rearmed @ 7b0e8f8f, interp | large (small way while builds are the same) | `pcsx_rearmed_drc=disabled`; `pcsx_rearmed_bios=HLE` for now | on in Android and Windows, the small way, memory card with the state; the interpreter's speed on real phones to be seen |
 | `saturn` | Beetle Saturn @ 673f3e5b, interp | large | | same BIOS; Yabause is never matched with Beetle; speed on Android |
 | `n64` | mupen64plus-next @ 15bada85, interp | large | cached interpreter, RSP hle, GLideN64, `ThreadedRenderer` False, and those below | speed on Android; whether the picture ever feeds back into the game |

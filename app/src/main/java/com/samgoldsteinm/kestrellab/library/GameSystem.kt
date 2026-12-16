@@ -83,6 +83,9 @@ enum class GameSystem(
     NeoGeoPocket("ngp", "Neo Geo Pocket", "NGP", "mednafen_ngp", setOf("ngp", "ngc", "ngpc", "npc"), 0.78f, arc(4.333f), "SNK_-_Neo_Geo_Pocket_Color", 1998),
     Dreamcast("dreamcast", "Dreamcast", "DC", "flycast", emptySet(), 1f, arc(6.5f), "Sega_-_Dreamcast", 1998,
         mapOf("reicast_internal_resolution" to "640x480", "reicast_device_port1_slot1" to "VMU", "reicast_per_content_vmus" to "All VMUs")),
+    // Sega's arcade board, on the Dreamcast's emulator, with the player's own MAME sets and the board's BIOS (naomi.zip).
+    Naomi("naomi", "NAOMI", "NAOMI", "flycast", emptySet(), 0.71f, arc(18.4f), "Sega_-_Naomi", 1998,
+        mapOf("reicast_internal_resolution" to "640x480")),
     Vmu("vmu", "VMU", "VMU", "vemulator", setOf("vms", "dci"), 0.78f, arc(16.2f), "", 1998, states = false),
     WonderSwan("wonderSwan", "WonderSwan", "WS", "mednafen_wswan", setOf("ws", "wsc", "pc2"), 0.78f, arc(4.667f), "Bandai_-_WonderSwan_Color", 1999),
     Ps2("ps2", "PlayStation 2", "PS2", "armsx2", emptySet(), 0.71f, arc(8f), "Sony_-_PlayStation_2", 2000,
@@ -97,6 +100,9 @@ enum class GameSystem(
     Xbox("xbox", "Xbox", "XBOX", "hakux", setOf("xiso"), 0.71f, arc(16.2f), "Microsoft_-_Xbox", 2001,
         mapOf("hakux_scale" to "2x", "hakux_aspect" to "Auto", "hakux_players" to "4"), states = false),
     PokemonMini("pokemonMini", "Pokémon Mini", "PM", "pokemini", setOf("min"), 0.78f, arc(7.5f), "Nintendo_-_Pokemon_Mini", 2001),
+    // Sammy's, also on Flycast, with the board's BIOS (awbios.zip).
+    Atomiswave("atomiswave", "Atomiswave", "AW", "flycast", emptySet(), 0.71f, arc(18.55f), "Atomiswave", 2003,
+        mapOf("reicast_internal_resolution" to "640x480")),
     Ds("nds", "Nintendo DS", "DS", "melonds", setOf("nds", "dsi", "ids"), 1.1f, arc(10f), "Nintendo_-_Nintendo_DS", 2004,
         mapOf("melonds_console_mode" to "DS", "melonds_touch_mode" to "Touch", "melonds_screen_layout" to "Top/Bottom", "melonds_use_fw_settings" to "disabled")),
     Psp("psp", "PSP", "PSP", "ppsspp", emptySet(), 0.58f, arc(10.5f), "Sony_-_PlayStation_Portable", 2004,
@@ -116,6 +122,9 @@ enum class GameSystem(
     IphoneOs("iphoneOS", "iPhone OS", "IOS", "touchhle", setOf("ipa"), 1f, arc(10.5f), "", 2008, states = false),
     Vita("vita", "PlayStation Vita", "VITA", "vita3k", setOf("vpk"), 0.71f, arc(11.5f), "Sony_-_PlayStation_Vita", 2011,
         mapOf("vita3k_resolution" to "1x (960x544)", "vita3k_touch" to "Front screen", "vita3k_confirm" to "Cross"), states = false),
+    // Arcade boards, on MAME (cores/build-mame.sh) with the iPhone's list of drivers: the player's own MAME 0.289 ROM sets,
+    // known by their name and their ROMs' checksums (library/ArcadeSets.kt). Not a console, so after them, as on the iPhone.
+    Arcade("arcade", "Arcade", "ARCADE", "mame", emptySet(), 0.71f, arc(17.5f), "MAME", 1978),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),
@@ -137,6 +146,8 @@ enum class GameSystem(
         GameGear -> if (SystemFiles.has("bios.gg")) mapOf("gearsystem_bios_gg" to "Enabled") else emptyMap()
         // It draws with a newer OpenGL ES than some devices have; those get its slow renderer.
         N3ds -> mapOf("citra_graphics_api" to if (KestrelApp.context.getSystemService(ActivityManager::class.java).deviceConfigurationInfo.reqGlEsVersion >= 0x30002) "OpenGL" else "Software")
+        // MAME turns upright games itself; nothing from software lists, the mouse or cheats (as the iPhone and the PC).
+        Arcade -> ArcadeSets.mameOptions
         // Twice the console's own picture where there is a big screen to see it on and, going by its memory, the strength for it.
         Ps2 -> mapOf("armsx2_upscale" to if (strongTablet()) "2x" else "1x")
         else -> emptyMap()
@@ -152,7 +163,7 @@ enum class GameSystem(
     val ownFolder: Boolean get() = core !in setOf("mesen", "mesens", "mgba", "clownmdemu")
 
     /** States big enough that keeping one is felt: no rewinding, and the place is kept only on leaving. As on the iPhone. */
-    val bigStates: Boolean get() = this == N64 || this == Saturn || this == Dreamcast || this == Psp || this == Jaguar || this == GameCube || this == Wii || this == N3ds || this == Ps2
+    val bigStates: Boolean get() = this == Arcade || this == Naomi || this == Atomiswave || this == N64 || this == Saturn || this == Dreamcast || this == Psp || this == Jaguar || this == GameCube || this == Wii || this == N3ds || this == Ps2
 
     /** Two screens, the lower one for touching. */
     val twoScreens: Boolean get() = this == Ds || this == N3ds

@@ -230,6 +230,7 @@ fun GamePage(id: String) {
             }
             Txt(listOfNotNull(game.fileName, Library.origin(game), game.known?.let { "Recognised as $it" }).joinToString("\n"), 12f, weight = 500,
                 colour = Color.White.copy(alpha = 0.6f), lines = 4)
+            if (game.system == GameSystem.Arcade) ArcadeNotes(game)
         }
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -492,4 +493,15 @@ private fun ConsoleSavesTiles(game: com.samgoldsteinm.kestrellab.library.Game) {
             work { val n = ConsoleSaves.import(game, from); "Imported $n ${if (n == 1) "file" else "files"}." }
         }
     }
+}
+
+/** An arcade game's: what MAME says of its emulation, and what of its set is still missing (ArcadeSets). Read off the main thread. */
+@Composable
+private fun ArcadeNotes(game: Game) {
+    val notes by produceState(emptyList<String>(), game.id, com.samgoldsteinm.kestrellab.library.SystemFiles.changed) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            listOfNotNull(com.samgoldsteinm.kestrellab.library.ArcadeSets.missing(game)) + com.samgoldsteinm.kestrellab.library.ArcadeSets.notes(game)
+        }
+    }
+    notes.forEach { Txt(it, 12f, weight = 600, colour = Color.White.copy(alpha = 0.72f), lines = 6) }
 }

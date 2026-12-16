@@ -23,6 +23,8 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
   Beetle NeoPop, from Mednafen (Neo Geo Pocket): https://github.com/libretro/beetle-ngp-libretro, GPL-2.0-or-later
   Beetle WonderSwan, from Mednafen (WonderSwan): https://github.com/libretro/beetle-wswan-libretro, GPL-2.0-or-later
   Geolith (Neo Geo): https://github.com/libretro/geolith-libretro, BSD-3-Clause
+  lithogen (MAME Neo Geo sets made into .neo files for Geolith): https://github.com/carmiker/lithogen, BSD-3-Clause,
+    with miniz (MIT)
   blueMSX (MSX): https://github.com/libretro/blueMSX-libretro, its own zlib-style licence, with parts under the GPL;
     C-BIOS, a free MSX BIOS, with it (BSD-2-Clause).
   melonDS (Nintendo DS): https://github.com/libretro/melonDS, GPL-3.0
@@ -49,7 +51,10 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
   PCSX-ReARMed (PlayStation): https://github.com/libretro/pcsx_rearmed, GPL-2.0-or-later
   mupen64plus-next with GLideN64 (Nintendo 64): https://github.com/libretro/mupen64plus-libretro-nx, GPL-2.0-or-later
   Beetle Saturn, from Mednafen (Sega Saturn): https://github.com/libretro/beetle-saturn-libretro, GPL-2.0-or-later
-  Flycast (Dreamcast): https://github.com/flyinghead/flycast, GPL-2.0-or-later
+  Flycast (Dreamcast, NAOMI, Atomiswave): https://github.com/flyinghead/flycast, GPL-2.0-or-later
+  MAME, in libretro's port (Arcade): https://github.com/libretro/mame, GPL-2.0-or-later as a whole, many of its files
+    BSD-3-Clause; built with only the arcade drivers listed in cores/build-mame.sh. Its game list (arcade_games.json,
+    mame_all_sets.bin) is made from MAME's own.
   PPSSPP (PSP): https://github.com/hrydgard/ppsspp, GPL-2.0-or-later, with FFmpeg (https://ffmpeg.org), LGPL-2.1-or-later
   Dolphin (GameCube, Wii): https://github.com/libretro/dolphin, GPL-2.0-or-later
   Azahar, from Citra (Nintendo 3DS): https://github.com/azahar-emu/azahar, GPL-2.0-or-later

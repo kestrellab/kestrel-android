@@ -699,8 +699,27 @@ def dreamcast_disc() -> bytes:
     return disc("SEGA SEGAKATANA", {"1ST_READ.BIN": loop.ljust(2048, b"\0")}, bytes(head), base=45000)
 
 
+def arcade_invaders() -> bytes:
+    """Arcade: a ROM set of our own for MAME's Space Invaders board (mw8080bw.cpp), with MAME's names for its four 2 KB
+    program ROMs, so MAME runs it (their checksums are ours, not the game's: MAME only warns, and the libretro build shows
+    no warnings). An 8080 program that turns every pixel of the screen on, then keeps the watchdog fed."""
+    import io, zipfile
+    code = bytes([0xF3, 0x31, 0x00, 0x24,            # DI; LXI SP,2400h
+                  0x21, 0x00, 0x24,                  # LXI H,2400h (the screen)
+                  0x36, 0xFF, 0x23, 0x7C, 0xFE, 0x40, 0xC2, 0x07, 0x00,  # MVI M,FFh; INX H; MOV A,H; CPI 40h; JNZ
+                  0xD3, 0x06, 0xC3, 0x10, 0x00])     # OUT 6 (the watchdog); JMP back
+    program = code.ljust(0x2000, b"\0")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for i, name in enumerate(["9316b-0869_m739h.h1", "9316b-0856_m739g.g1", "9316b-0855_m739f.f1", "9316b-0854_m739e.e1"]):
+            z.writestr(name, program[i * 0x800:(i + 1) * 0x800])
+    return out.getvalue()
+
+
 # Programs by file name. Those in a folder have an ending several consoles share: the folder says which it is.
 MORE = {
+    # An arcade game is a zip named as MAME names the set: found by that name, as the player's would be.
+    "Arcade/invaders.zip": arcade_invaders,
     "selftest.sms": sms, "selftest.gg": gg, "selftest.sg": lambda: padded(z80_tms(), 8192), "selftest.pce": pce, "selftest.sgx": pce,
     "selftest.a26": a26, "selftest.lnx": lynx, "selftest.vb": vb, "selftest.ngp": ngp, "selftest.ws": ws, "selftest.j64": j64,
     "selftest.a78": a78, "selftest.a52": a52, "selftest.vec": vec, "selftest.min": pokemini, "selftest.sv": supervision,

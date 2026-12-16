@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.Page
 import com.samgoldsteinm.kestrellab.emulation.PackPlan
+import com.samgoldsteinm.kestrellab.library.ArcadeSets
 import com.samgoldsteinm.kestrellab.library.Discs
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Places
@@ -55,6 +56,8 @@ fun AddingGamesScreen() {
                     system == GameSystem.Vita -> "Needs the firmware of your own Vita"
                     system == GameSystem.NeoGeo -> "Needs aes.zip or neogeo.zip"
                     system == GameSystem.Saturn -> "Needs a Saturn BIOS"
+                    system == GameSystem.Arcade -> "MAME ${ArcadeSets.mameVersion} ROM sets, as zips"
+                    system == GameSystem.Naomi -> "Needs naomi.zip, from MAME"
                     needs.isNotEmpty() -> "Needs ${needs.joinToString(" and ") { it.name }}"
                     else -> "Plays without anything else"
                 }
@@ -62,6 +65,14 @@ fun AddingGamesScreen() {
                 if (open == system) Column(Modifier.padding(start = 16.dp, bottom = 10.dp)) {
                     val endings = system.extensions.sorted().joinToString(", ") { ".$it" }
                     Txt(when {
+                        system == GameSystem.Arcade -> "Each game is a zip with MAME's name for it, such as sf2.zip or mslug.zip, from MAME ${ArcadeSets.mameVersion}: " +
+                            "sets from another MAME version may not start, and the game then says which files are missing or wrong. A renamed zip is found by the ROMs inside. " +
+                            "A clone needs its parent's zip beside it, and many games need a BIOS or device set too, such as neogeo.zip or qsound_hle.zip: add those like " +
+                            "games, and they are kept in System files. A game on a disc (CPS3) needs its .chd, with MAME's name, in a folder named after the game beside it. " +
+                            "Zips only: 7z sets have to be repacked as zips."
+                        system == GameSystem.Naomi || system == GameSystem.Atomiswave -> "Each game is a zip with MAME's name for it, played on the Dreamcast's emulator " +
+                            "with the board's BIOS set from MAME (${if (system == GameSystem.Naomi) "naomi.zip, or naomi2.zip and naomigd.zip for those boards" else "awbios.zip"}) in System files. " +
+                            if (system == GameSystem.Naomi) "A GD-ROM game's disc (gdl-0010.chd and the like) goes in a folder named after the game beside its zip, or in System files." else ""
                         system in Discs.systems && endings.isNotEmpty() -> "Files: $endings, and disc images such as .cue, .chd and .iso."
                         system in Discs.systems -> "Disc images, such as .cue, .chd and .iso."
                         endings.isNotEmpty() -> "Files: $endings."

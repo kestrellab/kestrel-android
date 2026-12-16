@@ -48,6 +48,16 @@ object SystemFiles {
         SystemFile(StartupScreens.DC_BOOT, GameSystem.Dreamcast, false, "$START, and helps a few games", "dc_boot.bin", "dc_bios.bin").size("2 MB"),
         SystemFile("dc/dc_nvmem.bin", GameSystem.Dreamcast, false, "The console's settings memory, with dc_boot.bin. Optional: the emulator keeps its own here otherwise",
             "dc_flash.bin", "dc_nvmem.bin").size("128 KB"),
+        // The arcade boards' BIOS sets, by MAME's names, where Flycast looks for them (the dc folder).
+        SystemFile("dc/naomi.zip", GameSystem.Naomi, false, "The NAOMI board's BIOS. Most NAOMI games need it", "naomi.zip"),
+        // GD-ROM games' discs are kept too (ArcadeSets.systemFiles), as MAME names them.
+        SystemFile("dc/naomi2.zip", GameSystem.Naomi, false, "The NAOMI 2 board's BIOS, for its games", "naomi2.zip"),
+        SystemFile("dc/naomigd.zip", GameSystem.Naomi, false, "The GD-ROM board's BIOS, for games on a disc", "naomigd.zip"),
+        SystemFile("dc/hod2bios.zip", GameSystem.Naomi, false, "For The House of the Dead 2", "hod2bios.zip"),
+        SystemFile("dc/f355bios.zip", GameSystem.Naomi, false, "For Ferrari F355 Challenge", "f355bios.zip"),
+        SystemFile("dc/f355dlx.zip", GameSystem.Naomi, false, "For Ferrari F355 Challenge's deluxe cabinet", "f355dlx.zip"),
+        SystemFile("dc/airlbios.zip", GameSystem.Naomi, false, "For Airline Pilots", "airlbios.zip"),
+        SystemFile("dc/awbios.zip", GameSystem.Atomiswave, true, "The Atomiswave board's BIOS", "awbios.zip"),
         SystemFile("lynxboot.img", GameSystem.Lynx, false, "A few games need it").size("512 bytes"),
         SystemFile("bios.gg", GameSystem.GameGear, false, START).size("1 KB"),
         SystemFile("aes.zip", GameSystem.NeoGeo, false, "The home console. Either this or neogeo.zip is needed"),
@@ -88,7 +98,7 @@ object SystemFiles {
     /** Every file a console here can use, and each PlayStation 2 BIOS there is. Off the main thread where it matters. */
     fun listed(): List<SystemFile> {
         settle()
-        return all + ps2().map(::ps2File).ifEmpty { listOf(ps2File("PS2 BIOS")) }
+        return all + ps2().map(::ps2File).ifEmpty { listOf(ps2File("PS2 BIOS")) } + ArcadeSets.systemFiles()
     }
 
     /** The Dreamcast's files from before they went where its emulator looks (the dc folder). */
@@ -147,6 +157,10 @@ object SystemFiles {
         val names = if (system == GameSystem.NeoGeo) {
             if (has("aes.zip") || has("neogeo.zip")) return null
             "aes.zip or neogeo.zip"
+        } else if (system == GameSystem.Naomi) {
+            if (all.any { it.system == GameSystem.Naomi && has(it.name) }) return null
+            return "NAOMI games need the board's BIOS set from MAME, naomi.zip (or naomi2.zip, naomigd.zip for the games that use those boards). " +
+                "If you have yours, add it in Settings, under System files."
         } else if (system == GameSystem.Saturn) {
             if (has("sega_101.bin") || has("mpr-17933.bin")) return null
             "mpr-17933.bin (American and European games) or sega_101.bin (Japanese games)"
@@ -184,6 +198,8 @@ object SystemFiles {
             val name = runCatching {
                 resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
             }.getOrNull() ?: return@mapNotNull null
+            // An arcade BIOS or device set, or an arcade game's disc: kept where its emulator looks.
+            if (named(name) == null) runCatching { ArcadeSets.install(uri, name) }.getOrNull()?.let { return@mapNotNull name }
             // The PlayStation Vita's are installed, not kept.
             if (VitaSystem.isUpdate(name)) return@mapNotNull name.takeIf { VitaSystem.install(uri).also { if (it != null) problem = it } == null }
             // The 3DS keys are checked, and seeds are added to the ones already here.

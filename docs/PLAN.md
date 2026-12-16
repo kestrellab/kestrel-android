@@ -61,7 +61,7 @@ and how far the work is. It is kept up to date with each build.
 | Game translation | To do: needs an on-device text reader with a free licence |
 | Online play by room code | Written: `netplay/` (the iPhone session's), `emulation/OnlinePlay.kt`, `ui/Online.kt`; docs/netplay.md is the design. The owner has played Super Mario Bros. online with it; other games and consoles are not yet tried on real devices |
 | Covers from SteamGridDB, and a search by name | Written: after the box art collection. Needs the STEAMGRIDDB_KEY secret |
-| Room codes for every console the iPhone plays online, between Android, iPhone and PC | On, measured the same as the PC (and the iPhone where it has them): Atari 2600, ColecoVision, Intellivision, Atari 5200, Neo Geo, Sega CD, MSX and PlayStation (2026-12-13; PlayStation the small way, with the replacement BIOS, its memory card sent with the state, checked by memory). docs/online-cores.md is the shared design. Next: Saturn, Nintendo 64, GameCube, Neo Geo CD, then Arcade, which Android has no emulator for. None tried between real people yet |
+| Room codes for every console the iPhone plays online, between Android, iPhone and PC | On, measured the same as the PC (and the iPhone where it has them): Atari 2600, ColecoVision, Intellivision, Atari 5200, Neo Geo, Sega CD, MSX and PlayStation (2026-12-13; PlayStation the small way, with the replacement BIOS, its memory card sent with the state, checked by memory). docs/online-cores.md is the shared design. Next: Saturn, Nintendo 64, GameCube, Neo Geo CD. Arcade rooms written (2026-12-16): the large way with the set's NVRAM, checked by state every 600 frames, MAME's clock from the room (mame-0003); the iPhone and PC have no Arcade rooms yet (E:\Kestrel\notes\arcade-online-android.md). None tried between real people yet |
 | Phones as controllers: the rest of what the iPhone has | To do: a button to remove one connected phone, and this app as the controller for a Kestrel Lab on an iPhone, PC or Android (for a PC or Android, a phone's browser does that today, without motion; an iPhone takes only the app). Protocol: the Windows app's docs/phone-pad.md |
 | Game manuals, with a search online | Written: the player's own PDF, CBZ or pictures, and ScreenScraper, with the SCREENSCRAPER_DEV_ID and SCREENSCRAPER_DEV_PASSWORD secrets and, if they like, the player's own login |
 | DS and Wii online through community servers | Written, with Dreamcast DCNet, PSP ad hoc and the GameCube's adapter: `emulation/CommunityRules.kt` (tested), `emulation/CommunityOnline.kt`, `ui/OnlineSettings.kt`, `ui/OnlineGuide.kt`; the DS on melonDS DS (`cores/build-melondsds.sh`). The self-test checks the options and variables each core gets; no game has reached a community server yet |
@@ -78,7 +78,9 @@ and how far the work is. It is kept up to date with each build.
    Neo Geo Pocket, WonderSwan, ColecoVision, Intellivision, Pokémon Mini and the other small systems.
 3. Recompilers and the graphics chip: PlayStation, Nintendo 64, DS, PSP, Dreamcast, Saturn.
 4. Heavy: GameCube, Wii, 3DS, PlayStation 2.
-5. Arcade, Neo Geo, Neo Geo CD, home computers, fantasy consoles, game engines.
+5. Arcade, Neo Geo, Neo Geo CD, home computers, fantasy consoles, game engines. Arcade written (2026-12-16): MAME at the
+   iPhone's revision and drivers (cores/build-mame.sh), sets known by name and checksums (library/ArcadeSets.kt), NAOMI and
+   Atomiswave on Flycast. Still to do: Neo Geo MAME sets turned into .neo for Geolith (the iPhone's lithogen), light guns.
 
 Each needs: a pinned build, a test program of our own, its row in `GameSystem`, its touch buttons, a check that its
 states load, and the player's own system files where it needs any.

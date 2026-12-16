@@ -887,6 +887,7 @@ struct Core {
     bool (*psp_cheats)(const uint32_t *, size_t) = nullptr;       // ppsspp-0002
     void (*dreamcast_cheats)(const uint32_t *, unsigned) = nullptr; // flycast-0002
     uint64_t (*title_3ds)() = nullptr;                              // azahar-0006
+    bool (*nvram_flush)() = nullptr;                                // mame-0002: an arcade game's settings and scores, written now
 
     // A core stays loaded once opened, as on the iPhone: unloading a library whose threads or thread-locals are
     // still winding down can crash, and retro_deinit already frees what a game used.
@@ -918,6 +919,7 @@ struct Core {
         extra(psp_cheats, "retro_texel_set_psp_cheats");
         extra(dreamcast_cheats, "retro_texel_set_dreamcast_ram_cheats");
         extra(title_3ds, "retro_texel_get_3ds_title_id");
+        extra(nvram_flush, "retro_kestrel_nvram_flush");
         return ok;
     }
 };
@@ -1759,6 +1761,9 @@ private:
         retro_game_info game{};
         if (request.path.rfind("/kestrel-game/", 0) == 0) {
             // A disc: the emulator opens it, and the files beside it, through kestrel_open.
+        } else if (request.data.empty() && request.path.rfind('/', 0) == 0 && access(request.path.c_str(), R_OK) == 0) {
+            // A file the app laid out itself for an emulator that opens it with others beside it (an arcade game's ROM set
+            // with its parent and BIOS sets, library/ArcadeSets.kt): opened where it is.
         } else if (info.need_fullpath && !inMemory) {
             // This emulator opens the file itself: it gets a copy, gone again when the game is closed.
             request.path = request.content + "/" + name + "." + extension;
@@ -1879,6 +1884,9 @@ private:
                     if (!flushed) {
                         hold.unlock();
                         flush();
+                        // MAME keeps an arcade game's NVRAM to itself until the game closes: paused, it is written now,
+                        // so an app the system ends in the background keeps it.
+                        if (core.nvram_flush) core.nvram_flush();
                         flushed = true;
                         hold.lock();
                         continue;

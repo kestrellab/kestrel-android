@@ -33,7 +33,9 @@ jobs:
                virtualjaguar, prosystem, a5200, freeintv, pokemini, vecx, gw, o2em, freechaf,
                potator, sameduck, jollycv, vemulator, emuscv, geolith, bluemsx, uzem, fake08, lowresnx,
                jaxe, gametank, uw8, arduous, wasm4, tic80, melonds, melondsds,
-               pcsx_rearmed, mupen64plus_next, mednafen_saturn, flycast, ppsspp, dolphin, azahar, armsx2, vita3k, cemu, hakux]
+               pcsx_rearmed, mupen64plus_next, mednafen_saturn, flycast, ppsspp, dolphin, azahar, armsx2, vita3k, cemu, hakux,
+               # Each with a script of its own; mame.yml builds them into this cache as soon as they change.
+               mame, lithogen]
     steps:
       - uses: actions/checkout@v4
       # A core is rebuilt only when its pin, its patches or the build script change.
@@ -42,7 +44,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/cores/${{ matrix.core }}
-          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles(format('cores/{0}.sh', matrix.core == 'melondsds' && 'build-melondsds' || (contains(fromJSON('["mesen","mesens","mgba","clownmdemu"]'), matrix.core) && 'build-core' || 'build-more')), format('cores/{0}', contains(fromJSON('["pcsx_rearmed","mednafen_saturn","flycast","ppsspp","dolphin","azahar","armsx2","vita3k","clownmdemu","cemu","hakux","geolith"]'), matrix.core) && 'files.c' || 'none'), format('cores/patches/{0}-*.patch', matrix.core)) }}
+          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles(format('cores/{0}.sh', matrix.core == 'melondsds' && 'build-melondsds' || matrix.core == 'mame' && 'build-mame' || matrix.core == 'lithogen' && 'build-lithogen' || (contains(fromJSON('["mesen","mesens","mgba","clownmdemu"]'), matrix.core) && 'build-core' || 'build-more')), format('cores/{0}', matrix.core == 'lithogen' && 'lithogen/jni.c' || (contains(fromJSON('["pcsx_rearmed","mednafen_saturn","flycast","ppsspp","dolphin","azahar","armsx2","vita3k","clownmdemu","cemu","hakux","geolith"]'), matrix.core) && 'files.c' || 'none')), format('cores/patches/{0}-*.patch', matrix.core)) }}
       - name: Build from source
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -54,7 +56,7 @@ jobs:
           done
           command -v ninja || sudo apt-get install -y ninja-build
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
-          case ${{ matrix.core }} in mesen|mesens|mgba|clownmdemu) script=build-core ;; melondsds) script=build-melondsds ;; *) script=build-more ;; esac
+          case ${{ matrix.core }} in mesen|mesens|mgba|clownmdemu) script=build-core ;; melondsds) script=build-melondsds ;; mame) script=build-mame ;; lithogen) script=build-lithogen ;; *) script=build-more ;; esac
           bash cores/$script.sh ${{ matrix.core }}
       - uses: actions/upload-artifact@v4
         with:
@@ -215,6 +217,7 @@ jobs:
           done
           cp cores-built/vita3k_ffmpeg.LICENSE.txt app/src/main/assets/licenses/Vita3K_FFmpeg.txt
           cp cores-built/vita3k_openssl.LICENSE.txt app/src/main/assets/licenses/OpenSSL.txt
+          cp cores-built/lithogen.LICENSE.txt app/src/main/assets/licenses/lithogen.txt
           python3 tools/make_test_roms.py app/src/debug/assets/selftest
           python3 tools/make_test_roms.py --netplay app/src/debug/assets/netplay
           python3 tools/make_test_skin.py app/src/debug/assets/skins

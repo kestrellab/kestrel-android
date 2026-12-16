@@ -101,6 +101,8 @@ object AddFiles {
         val ending = name.substringAfterLast('.', "").lowercase()
         val by = GameSystem.entries.filter { ending in it.extensions }
         val discs = if (ending in Discs.extensions) Discs.systems.toList() else emptyList()
+        // A MAME Neo Geo set plays as an Arcade game or, made into a .neo, on the Neo Geo.
+        if (ending == "zip" && NeoGeoSets.isNeoGeoSet(name)) return listOf(GameSystem.NeoGeo, GameSystem.Arcade)
         return (by + discs).distinct().sortedBy { it.ordinal }
     }
 
@@ -192,7 +194,7 @@ object AddFiles {
                 return
             }
             val kind = FileSort.kind(name, size, if (zipEntries != null) ByteArray(0) else head(uri, 0x1000), zipEntries,
-                systemFile = SystemFiles.named(name) != null || VitaSystem.isUpdate(name), manual = Manuals.isManual(name))
+                systemFile = SystemFiles.named(name) != null || VitaSystem.isUpdate(name) || ArcadeSets.isDisc(name, ""), manual = Manuals.isManual(name))
             when (kind) {
                 FileSort.Kind.Game -> { games += shown to uri; staged?.let { gameStaged[uri] = it } }
                 FileSort.Kind.SystemFile -> system += name to uri
@@ -266,7 +268,7 @@ object AddFiles {
         withContext(Dispatchers.IO) {
             val (picked, unpackedSystem) = system.partition { it.second.scheme != "file" }
             if (picked.isNotEmpty()) done += SystemFiles.keep(picked.map { it.second })
-            val kept = unpackedSystem.filter { (name, uri) -> runCatching { if (VitaSystem.isUpdate(name)) VitaSystem.install(uri) == null else SystemFiles.keep(uri, name) }.getOrDefault(false) }
+            val kept = unpackedSystem.filter { (name, uri) -> runCatching { if (VitaSystem.isUpdate(name)) VitaSystem.install(uri) == null else if (ArcadeSets.isDisc(name, "")) ArcadeSets.install(uri, name) != null else SystemFiles.keep(uri, name) }.getOrDefault(false) }
             if (kept.isNotEmpty()) done += "Added ${kept.joinToString(", ") { it.first }} to System files."
             unpackedSystem.filter { it !in kept }.forEach { left += it.first to "It isn't a file any console here uses." }
         }
