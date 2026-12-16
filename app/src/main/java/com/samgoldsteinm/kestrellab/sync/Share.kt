@@ -427,6 +427,32 @@ abstract class Syncer(private val memoryName: String) : Source {
         sync()
     }
 
+    // ---- Stopping, and how far a big file has got ----------------------------------------------------------------
+
+    @Volatile private var stopping = false
+    /** Whether a sync is going on now, for a Stop button. */
+    val busy get() = one.isLocked
+
+    /** Stops the sync going on now, at the next piece of work. What was sent stays: the next sync carries on from there. */
+    fun stop() {
+        if (one.isLocked) {
+            stopping = true
+            say("Stopping")
+        }
+    }
+
+    private fun stopHere() { if (stopping) throw SyncStopped() }
+
+    private var shownAt = 0L
+    /** "Sending Game · 120 MB of 1.4 GB", at most a few times a second. */
+    private fun progress(what: String, done: Long, size: Long) {
+        val now = System.nanoTime()
+        if (now - shownAt < 400_000_000L && done < size) return
+        shownAt = now
+        val context = KestrelApp.context
+        say(Progress.words(what, android.text.format.Formatter.formatShortFileSize(context, done), android.text.format.Formatter.formatShortFileSize(context, size)))
+    }
+
     protected fun say(text: String?) {
         status = text
         text?.let(::log)
@@ -542,6 +568,7 @@ abstract class Syncer(private val memoryName: String) : Source {
             // Asked for while one is running: that one goes round again, once.
             if (choice == null && one.isLocked) { again = true; return@launch }
             one.withLock {
+                stopping = false
                 var picked = choice
                 adopt()
                 do {
@@ -558,7 +585,8 @@ abstract class Syncer(private val memoryName: String) : Source {
                         stopped(error)
                     }
                     picked = null
-                } while (again)
+                } while (again && !stopping)
+                stopping = false
                 say(null)
                 finished(problem)
                 // What was asked for and has been sent.
@@ -576,6 +604,8 @@ abstract class Syncer(private val memoryName: String) : Source {
         /** A folder on this device, where this device's own copies can stand in for files. Null for one kept elsewhere. */
         val local: File? = (store as? LocalStore)?.root
         val files = mutableSetOf<String>()
+        /** The title of what is being sent, for its progress. */
+        var what: String? = null
         private val byHash = HashMap<String, MutableSet<String>>()
         init { look() }
 
@@ -671,22 +701,39 @@ abstract class Syncer(private val memoryName: String) : Source {
             val names = pieces(path, blob)
             val sent = mutableListOf<String>()
             val staged = File(KestrelApp.context.cacheDir, "sync-upload-" + UUID.randomUUID())
+            val shown = what?.takeIf { blob.size > SHOWN }
+            var changed = false
             try {
                 val hash = MessageDigest.getInstance("SHA-256")
                 var total = 0L
                 open().use { input ->
                     names.forEachIndexed { index, name ->
+                        stopHere()
                         val length = minOf(Blob.PART, blob.size - index * Blob.PART)
+                        val from = index * Blob.PART
+                        // A piece that went before a sync was stopped or cut off is there already: only read past, for the hash.
+                        if (index < names.lastIndex && name in files) {
+                            Slice(input, length) { bytes, at, count -> hash.update(bytes, at, count); total += count }.copyTo(Nowhere, 1 shl 18)
+                            return@forEachIndexed
+                        }
                         staged.outputStream().use { out -> Slice(input, length) { bytes, at, count -> hash.update(bytes, at, count); total += count }.copyTo(out, 1 shl 18) }
-                        if (index == names.lastIndex && (total != blob.size || hash.digest().hex() != blob.hash))
+                        if (index == names.lastIndex && (total != blob.size || hash.digest().hex() != blob.hash)) {
+                            changed = true
                             throw SyncProblem("A file changed while it was being shared. Sync again.")
-                        store.upload(name, staged)
+                        }
+                        store.upload(name, staged) { done ->
+                            stopHere()
+                            shown?.let { progress(it, from + done, blob.size) }
+                        }
                         sent += name
+                        files += name
                     }
                 }
                 names.forEach { files += it; note(it) }
             } catch (error: Exception) {
-                sent.forEach { runCatching { store.delete(it) } }
+                // Pieces of what is still the same file stay, named by its hash, so the next sync goes on from them, as the
+                // iPhone's uploads do. Those of a file that changed would never be whole.
+                if (changed) names.dropLast(1).forEach { if (it in files) { runCatching { store.delete(it) }; files -= it } }
                 throw error
             } finally {
                 staged.delete()
@@ -846,28 +893,45 @@ abstract class Syncer(private val memoryName: String) : Source {
         }
 
         /** Puts a game's file in the folder, unless it has come from another device in the meantime. */
+        // What is left in a folder kept elsewhere, where that can be told (Google Drive). Games that don't fit wait, smallest first.
+        var space: Long? = if (folder.local == null && sendsGames && (games.any { it.id in memory.sending } || askedGames.isNotEmpty())) store.room() else null
+        val tooFull = mutableListOf<Game>()
         fun lay(game: Game, entry: SharedGame, blob: Blob): Boolean {
-            if (folder.find(blob) == null) folder.look()
+            stopHere()
+            // Elsewhere, looking again means listing the whole folder: what this sync sent is known already.
+            if (folder.find(blob) == null && folder.local != null) folder.look()
             if (folder.find(blob) != null) return true
             val path = Layout.game(entry, entry.files.keys.first(), blob.hash)
-            // Sent from where it is. A big game inside a zip is the exception: each piece would unpack everything before it.
-            if (game.isCopy) File(android.net.Uri.parse(game.uri).path.orEmpty()).let { if (it.isFile) { folder.name(path, blob, link(it, blob)); return true } }
-            else if (game.size == blob.size && (game.entry == null || blob.parts == 1)) { folder.name(path, blob, Link(blob.size, blob.hash, game = game.id)); return true }
-            say("Getting ${game.title} ready to send")
+            if (folder.local == null) {
+                val pieces = folder.pieces(path, blob)
+                val need = Room.need(blob) { pieces[it] in folder.files }
+                if (!Room.fits(need, space)) { tooFull += game; return false }
+                space = space?.minus(need)
+            }
+            folder.what = game.title
             try {
+                // Sent from where it is. A big game inside a zip is the exception: each piece would unpack everything before it.
+                if (game.isCopy) File(android.net.Uri.parse(game.uri).path.orEmpty()).let { if (it.isFile) { folder.name(path, blob, link(it, blob)); return true } }
+                else if (game.size == blob.size && (game.entry == null || blob.parts == 1)) { folder.name(path, blob, Link(blob.size, blob.hash, game = game.id)); return true }
+                say("Getting ${game.title} ready to send")
                 folder.put(path, blob) { Library.stream(game) }
                 return true
+            } catch (error: SyncStopped) {
+                throw error
             } catch (error: SyncProblem) {
                 // The file may have changed since it was checked: it is looked at afresh next time.
                 remember { it.copy(prints = it.prints - game.id) }
                 note = error.message
                 return false
+            } finally {
+                folder.what = null
             }
         }
 
         // The games chosen to be sent.
         val sent = mutableSetOf<String>()
-        for (game in games.filter { sendsGames && it.id in memory.sending && !it.inParts }) {
+        // Smallest first, as on the iPhone: on a slow connection most of them are there before a big disc holds the rest up.
+        for (game in games.filter { sendsGames && it.id in memory.sending && !it.inParts }.sortedBy { it.size }) {
             val blob = runCatching { print(game) }.getOrElse { note = "${game.title} couldn't be opened to be sent."; null } ?: continue
             val key = keyOf(game.system.id, blob.hash)
             val file = game.fileName.map { if (it in "/\\" || it.isISOControl()) ' ' else it }.joinToString("").trimStart('.', ' ').takeIf { it.isNotEmpty() && it.toByteArray().size <= 255 } ?: "game.${game.extension}"
@@ -1089,6 +1153,7 @@ abstract class Syncer(private val memoryName: String) : Source {
             if (lay(game, library.getValue(key), library.getValue(key).files.values.first())) settle(key)
         }
         held.keys.forEach { key -> library[key]?.let { offered.games.putIfAbsent(key, it) } }
+        if (tooFull.isNotEmpty()) note = Room.tooFull(tooFull.map { it.title }, android.text.format.Formatter.formatShortFileSize(KestrelApp.context, tooFull.sumOf { it.size }))
 
         // What the other devices have, to choose from.
         val kept = memory.kept.map { it.key }.toSet()
@@ -1443,6 +1508,8 @@ abstract class Syncer(private val memoryName: String) : Source {
         private const val TAG = "kestrel-wifi"
         private const val BATTERY = "battery"
         private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        /** Files bigger than this show how far they have got. */
+        private const val SHOWN = 4L shl 20
     }
 }
 

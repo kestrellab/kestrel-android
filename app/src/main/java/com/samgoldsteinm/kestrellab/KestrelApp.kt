@@ -115,7 +115,7 @@ sealed interface Page {
                        /** From Cloud Sync's folder. */ val cloud: Boolean = false) : Page
     /** Settings › Data › Cloud Sync. */
     data object Cloud : Page
-    data class WifiSend(val system: String? = null) : Page
+    data class WifiSend(val system: String? = null, val cloud: Boolean = false) : Page
     /** docs/whats-new.md, after an update and from Settings › About. */
     data object WhatsNew : Page
     /** Kestrel Labs: experiments, off until the player turns them on. */

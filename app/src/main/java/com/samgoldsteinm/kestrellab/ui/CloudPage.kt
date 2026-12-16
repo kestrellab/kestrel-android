@@ -71,7 +71,7 @@ fun CloudScreen() {
     val place = Cloud.place
     SettingsPage("Cloud Sync") {
         Card("Where", "In-game saves, save states, play time and your BIOS and system files stay the same on your iPhone, PC and this device. " +
-            "Games aren't sent from here: send them over Wi-Fi with Share with iPhone. Games your other devices put there can be added here.") {
+            "Games you choose go there too, for your other devices to add, and games they put there can be added here.") {
             if (place == null) {
                 LinkRow("Google Drive", "The \"Kestrel Lab Sync\" folder your iPhone or PC syncs to") {
                     try { account.launch(Google.chooser()) } catch (_: ActivityNotFoundException) { App.notice = "This device has no Google accounts." }
@@ -85,7 +85,8 @@ fun CloudScreen() {
                 Cloud.status?.let {
                     Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(16.dp), color = colours.v, strokeWidth = 2.dp)
-                        Txt(it, 13f, weight = 600)
+                        Txt(it, 13f, weight = 600, modifier = Modifier.weight(1f))
+                        TextButton({ Cloud.stop() }) { Txt("Stop", 14f, weight = 700, colour = colours.v) }
                     }
                 }
                 Cloud.problem?.let { Txt(it, 13f, weight = 600, colour = colours.rose, modifier = Modifier.padding(vertical = 8.dp)) }
@@ -98,6 +99,10 @@ fun CloudScreen() {
         if (place != null) {
             if (Cloud.conflicts.isNotEmpty()) Card("Choose a save", "These were played on two devices without syncing in between. The one you don't choose is replaced everywhere.") {
                 Cloud.conflicts.forEach { Versions(it) { version -> Cloud.choose(it, version) } }
+            }
+            Card("To your other devices", "Only what you choose, and what another device asks for. What was sent stays when a sync is stopped or cut off: the next one carries on.") {
+                val chosen = Cloud.sending.size
+                LinkRow("Choose games to send", if (chosen == 0) "None yet" else if (chosen == 1) "1 game" else "$chosen games") { App.open(Page.WifiSend(cloud = true)) }
             }
             Card("From your other devices", "Games they have put there, to add to the library here. Their saves and states come with them.") {
                 if (place.kind == CloudPlace.DRIVE) LinkRow("Get games from Google Drive", "Downloads go on where they stopped") { App.open(Page.Drive) }

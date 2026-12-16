@@ -124,9 +124,9 @@ class PcStore(private var host: String, private val pc: String, private val phon
         request("PUT", "/file?name=" + PcSync.encode(name), sha(bytes), { it.write(bytes) }, bytes.size.toLong())
     }
 
-    override fun upload(name: String, file: File) {
+    override fun upload(name: String, file: File, at: (Long) -> Unit) {
         val hash = fingerprint(file.inputStream()).hash
-        request("PUT", "/file?name=" + PcSync.encode(name), hash, { out -> file.inputStream().use { it.copyTo(out, 1 shl 18) } }, file.length())
+        request("PUT", "/file?name=" + PcSync.encode(name), hash, { out -> file.inputStream().use { it.copyCounting(out, at) } }, file.length())
     }
 
     override fun delete(name: String) {

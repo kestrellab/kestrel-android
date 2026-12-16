@@ -255,7 +255,7 @@ object Google {
     }
 
     /** A new file in a folder, from a copy on this device: small ones in one request, bigger ones as an upload Google can take its time over. */
-    fun create(account: String, name: String, parent: String, file: java.io.File): String {
+    fun create(account: String, name: String, parent: String, file: java.io.File, at: (Long) -> Unit = {}): String {
         val meta = kotlinx.serialization.json.buildJsonObject {
             put("name", kotlinx.serialization.json.JsonPrimitive(name))
             put("parents", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(parent))))
@@ -265,16 +265,88 @@ object Google {
             val head = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$boundary\r\nContent-Type: application/octet-stream\r\n\r\n".toByteArray()
             val tail = "\r\n--$boundary--\r\n".toByteArray()
             val answer = send(account, "POST", "/upload/drive/v3/files?uploadType=multipart&fields=id", "multipart/related; boundary=$boundary",
-                head.size + file.length() + tail.size) { out -> out.write(head); file.inputStream().use { it.copyTo(out, 1 shl 16) }; out.write(tail) }
+                head.size + file.length() + tail.size) { out -> out.write(head); file.inputStream().use { it.copyCounting(out, at) }; out.write(tail) }
             return Json.parseToJsonElement(answer.text).jsonObject.text("id") ?: throw SyncProblem("Google Drive didn't keep the file.")
         }
         val started = send(account, "POST", "/upload/drive/v3/files?uploadType=resumable&fields=id", "application/json; charset=UTF-8",
             meta.toByteArray().size.toLong(), body = jsonBody(meta))
         val target = started.location?.takeIf { it.startsWith("https://www.googleapis.com/") || it.startsWith(host + "/") }
             ?: throw SyncProblem("Google Drive could not start the upload.")
-        val answer = send(account, "PUT", target, "application/octet-stream", file.length()) { out -> file.inputStream().use { it.copyTo(out, 1 shl 16) } }
-        return Json.parseToJsonElement(answer.text).jsonObject.text("id") ?: throw SyncProblem("Google Drive didn't keep the file.")
+        // A dropped connection carries on from where Google says it got to, as the iPhone's uploads do.
+        var from = 0L
+        var tries = 0
+        while (true) {
+            try {
+                val done = rest(account, target, file, from, false, at)
+                done.id?.let { return it }
+                from = done.next
+            } catch (error: IOException) {
+                if (++tries > TRIES) throw error
+                Thread.sleep(maxOf(1000L shl minOf(tries, 5), minOf((error as? Busy)?.wait ?: 0, 60_000)))
+                val now = try { rest(account, target, file, 0, true, at) } catch (_: Gone) { throw error }
+                now.id?.let { return it }
+                from = now.next
+            }
+        }
     }
+
+    /** Where a resumable upload stands: done, with the file's id, or with the next byte Google wants. */
+    private class Upload(val id: String?, val next: Long)
+    /** The upload address has expired: it starts again from the beginning. */
+    private class Gone : IOException("upload expired")
+
+    /** Sends a resumable upload from `from` to its end, or with `ask` only asks how far it got. */
+    private fun rest(account: String, target: String, file: java.io.File, from: Long, ask: Boolean, at: (Long) -> Unit): Upload {
+        val size = file.length()
+        val pass = pass(account, null)
+        val connection = URL(target).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 120_000
+            connection.instanceFollowRedirects = false
+            connection.requestMethod = "PUT"
+            connection.setRequestProperty("Authorization", "Bearer $pass")
+            connection.doOutput = true
+            if (ask) {
+                connection.setRequestProperty("Content-Range", "bytes */$size")
+                connection.setFixedLengthStreamingMode(0L)
+                connection.outputStream.close()
+            } else {
+                connection.setRequestProperty("Content-Type", "application/octet-stream")
+                if (from > 0) connection.setRequestProperty("Content-Range", "bytes $from-${size - 1}/$size")
+                connection.setFixedLengthStreamingMode(size - from)
+                connection.outputStream.use { out ->
+                    file.inputStream().use { input ->
+                        var skip = from
+                        while (skip > 0) { val gone = input.skip(skip); if (gone <= 0) throw IOException("the copy is shorter than it was"); skip -= gone }
+                        input.copyCounting(out) { at(from + it) }
+                    }
+                }
+            }
+            val status = connection.responseCode
+            if (status == 200 || status == 201) return Upload(connection.inputStream.use { Json.parseToJsonElement(String(it.readBytes())).jsonObject.text("id") }
+                ?: throw SyncProblem("Google Drive didn't keep the file."), size)
+            if (status == 308) return Upload(null, Range.next(connection.getHeaderField("Range")))
+            Log.w(TAG, "HTTP $status (upload)")
+            if (status == 404 || status == 410) throw Gone()
+            if (status == 401) { pass(account, pass); throw IOException("HTTP 401") }
+            if (status == 429 || status >= 500) throw Busy(connection.getHeaderField("Retry-After")?.toLongOrNull()?.times(1000), "HTTP $status")
+            val reason = runCatching {
+                Json.parseToJsonElement(connection.errorStream?.use { String(it.readBytes()) }.orEmpty()).jsonObject["error"]!!.jsonObject["errors"]!!.jsonArray.first().jsonObject["reason"]!!.jsonPrimitive.content
+            }.getOrDefault("")
+            if (reason == "storageQuotaExceeded") throw SyncProblem("Your Google Drive is full. Free up space or add storage, then sync again.")
+            if (status == 403 && reason in setOf("rateLimitExceeded", "userRateLimitExceeded")) throw Busy(null, "HTTP $status")
+            throw SyncProblem("Google Drive refused (HTTP $status${if (reason.isEmpty()) "" else ", $reason"}). Disconnect and connect again.")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** What is left of the account's storage. Null where it has no limit, or it can't be told: then nothing is held back. */
+    suspend fun free(account: String): Long? = runCatching {
+        val quota = Json.parseToJsonElement(text(account, "/drive/v3/about?fields=" + encode("storageQuota(limit,usage)"))).jsonObject["storageQuota"]!!.jsonObject
+        Range.free(quota.text("limit"), quota.text("usage"))
+    }.getOrNull()
 
     /** New contents for a file that is there: a list, which keeps its place and its id. */
     fun replace(account: String, id: String, bytes: ByteArray) {
@@ -284,6 +356,17 @@ object Google {
     fun delete(account: String, id: String) { send(account, "DELETE", "/drive/v3/files/${encode(id)}", null, 0, missingIsFine = true, body = null) }
 
     private const val SMALL = 4L shl 20
+
+    /** Google's answers about an upload and the space left, read the way the iPhone reads them. */
+    object Range {
+        /** The next byte after "bytes=0-N"; with no header, Google has none yet. */
+        fun next(header: String?): Long = header?.substringAfter("bytes=", "")?.substringAfter('-', "")?.trim()?.toLongOrNull()?.plus(1) ?: 0L
+        fun free(limit: String?, usage: String?): Long? {
+            val most = limit?.toLongOrNull() ?: return null
+            val used = usage?.toLongOrNull() ?: return null
+            return maxOf(0L, most - used)
+        }
+    }
 
     fun content(id: String) = "/drive/v3/files/${encode(id)}?alt=media"
 }

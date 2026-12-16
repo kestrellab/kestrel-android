@@ -71,10 +71,10 @@ class DriveStore(private val account: String) : Store {
         }
     }
 
-    override fun upload(name: String, file: File) {
+    override fun upload(name: String, file: File, at: (Long) -> Unit) {
         val parent = folder(name.substringBeforeLast('/', ""))
         var made: String? = null
-        patiently { made = Google.create(account, name.substringAfterLast('/'), parent, file) }
+        patiently { made = Google.create(account, name.substringAfterLast('/'), parent, file, at) }
         made?.let { ids[name] = it }
     }
 
@@ -83,7 +83,8 @@ class DriveStore(private val account: String) : Store {
         patiently { Google.delete(account, id) }
     }
 
-    override fun room(): Long? = null
+    /** What is left of the account's storage; null where it has no limit, or it can't be told. */
+    override fun room(): Long? = runBlocking { Google.free(account) }
 }
 
 /**
@@ -179,7 +180,7 @@ class FolderStore(private val tree: Uri) : Store {
     }
 
     override fun write(name: String, text: String) = put(name) { it.write(text.toByteArray()) }
-    override fun upload(name: String, file: File) = put(name) { out -> file.inputStream().use { it.copyTo(out, 1 shl 18) } }
+    override fun upload(name: String, file: File, at: (Long) -> Unit) = put(name) { out -> file.inputStream().use { it.copyCounting(out, at) } }
 
     override fun delete(name: String) {
         val id = docs.remove(name) ?: return

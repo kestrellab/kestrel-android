@@ -75,6 +75,7 @@ private val getScroll = LazyListState()
 private val driveScroll = LazyListState()
 private val cloudScroll = LazyListState()
 private val sendScroll = LazyListState()
+private val cloudSendScroll = LazyListState()
 
 /** What the iPhone has, to be brought here. Marks are kept in Share, so they last from one console to the next. */
 @Composable
@@ -152,31 +153,41 @@ private fun OfferRow(from: Source, holder: Syncer, offer: Offer, delete: () -> U
     }
 }
 
-/** What is here, to be sent to the iPhone. A switch counts at once. */
+/**
+ * What is here, to be sent to the iPhone, or with `cloud` to the Cloud Sync folder for the other devices. A switch counts at
+ * once. Cloud Sync sends all the BIOS and system files by itself (its own switch), so only games are chosen for it.
+ */
 @Composable
-fun WifiSendScreen(system: String?) {
+fun WifiSendScreen(system: String?, cloud: Boolean = false) {
     val context = LocalContext.current
+    val to: Syncer = if (cloud) Cloud else Share
     val games = remember(Library.data) { Library.games.filter { !it.inParts }.sortedBy { it.title.lowercase() } }
-    val held by produceState(emptyList<Held>(), SystemFiles.changed, Share.offers) { value = withContext(Dispatchers.IO) { Share.held() } }
-    PickPage(if (system == null) "Android to iPhone" else Consoles.label(system), if (system == null) sendScroll else remember(system) { LazyListState() }) {
-        if (games.isEmpty() && held.isEmpty()) item { Quiet("There are no games or system files on this device to send yet.") }
+    val held by produceState(emptyList<Held>(), SystemFiles.changed, Share.offers) { value = if (cloud) emptyList() else withContext(Dispatchers.IO) { Share.held() } }
+    PickPage(if (system == null) (if (cloud) "Send to your other devices" else "Android to iPhone") else Consoles.label(system),
+        if (system == null) (if (cloud) cloudSendScroll else sendScroll) else remember(system) { LazyListState() }) {
+        if (games.isEmpty() && held.isEmpty()) item { Quiet(if (cloud) "There are no games on this device to send yet." else "There are no games or system files on this device to send yet.") }
         if (system == null) {
+            if (cloud && games.isNotEmpty()) item(key = "about") {
+                Txt("Chosen games go to the sync folder with the next sync, smallest first, and your other devices can add them. " +
+                    "Games you don't choose are only listed there: one goes when another device asks for it.", 13f, weight = 500,
+                    colour = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 8.dp))
+            }
             val all: List<Any> = games + held
             consoles(all.groupBy { if (it is Game) it.system.id else (it as Held).system },
-                { of -> of.count { if (it is Game) it.id in Share.sending else (it as Held).id in Share.sendingFiles } }, "shared",
-                { of -> of.count { it is Held }.let { files -> sized(context, amount(of.size - files, files), of.sumOf { if (it is Game) it.size else (it as Held).size }) } }) { App.open(Page.WifiSend(it)) }
+                { of -> of.count { if (it is Game) it.id in to.sending else (it as Held).id in to.sendingFiles } }, if (cloud) "chosen" else "shared",
+                { of -> of.count { it is Held }.let { files -> sized(context, amount(of.size - files, files), of.sumOf { if (it is Game) it.size else (it as Held).size }) } }) { App.open(Page.WifiSend(it, cloud)) }
         } else {
             val files = held.filter { it.system == system }
             val mine = games.filter { it.system.id == system }
             if (files.size + mine.size > 0) item(key = "total") { Total(sized(context, amount(mine.size, files.size), mine.sumOf { it.size } + files.sumOf { it.size })) }
             section("BIOS and firmware", files.size)
             items(files, key = { "file:" + it.id }) { file ->
-                SwitchRow(file.title, Formatter.formatShortFileSize(context, file.size), file.id in Share.sendingFiles) { Share.sendFiles(listOf(file.id), it) }
+                SwitchRow(file.title, Formatter.formatShortFileSize(context, file.size), file.id in to.sendingFiles) { to.sendFiles(listOf(file.id), it) }
             }
             section("Games", mine.size)
             items(mine, key = { it.id }) { game ->
-                val sent = game.id in Share.sending
-                Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f) { Share.send(listOf(game), !sent) }.padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                val sent = game.id in to.sending
+                Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f) { to.send(listOf(game), !sent) }.padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     GameArt(game, Modifier.size(38.dp, 50.dp).clip(RoundedCornerShape(7.dp)), star = false)
                     Column(Modifier.weight(1f)) {
                         Txt(game.title, 15f, weight = 600, lines = 1)

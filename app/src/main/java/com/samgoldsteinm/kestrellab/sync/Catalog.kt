@@ -27,7 +27,10 @@ import kotlinx.serialization.json.putJsonObject
 // The iPhone app's sync folder, format 2 (Texel/Sync; docs/sync-format.md of the Windows app). Written here exactly as the
 // iPhone writes it: identifiers in capitals, dates as seconds since 2001, and a clock as one list of devices and counts.
 
-class SyncProblem(message: String) : Exception(message)
+open class SyncProblem(message: String) : Exception(message)
+
+/** The player stopped a sync. What was sent stays, and the next sync carries on from there. */
+class SyncStopped : SyncProblem("Stopped. What was sent is kept: sync again to carry on.")
 
 data class Blob(val hash: String, val size: Long) {
     val parts: Int get() = if (size == 0L) 1 else ((size - 1) / PART + 1).toInt()

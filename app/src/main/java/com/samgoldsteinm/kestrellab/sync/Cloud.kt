@@ -52,7 +52,8 @@ data class CloudPlace(
  * Cloud Sync: the same sync as with the iPhone over Wi-Fi, through a folder kept elsewhere, as the iPhone and the PC do it:
  * Google Drive, a folder the player chose (any place Android's folder picker offers), or Kestrel Lab on their PC over Wi-Fi.
  * In-game saves, save states, play time and the player's system files go both ways by themselves; games from the other
- * devices are chosen to be added. This device's games are offered to the others by name, and never sent from here.
+ * devices are chosen to be added. This device's games go there as on the iPhone: the ones the player chose to send, and the
+ * ones another device asks for; the rest are offered by name. Nothing is sent while Cloud Sync is off.
  */
 object Cloud : Syncer("cloud.json") {
     private val json = Json { ignoreUnknownKeys = true }
@@ -75,7 +76,7 @@ object Cloud : Syncer("cloud.json") {
     }
 
     override val on get() = place != null
-    override val sendsGames get() = false
+    override val sendsGames get() = place != null
     override fun systemToSend(): Set<String> = if (place?.bios == true) held().map { it.id }.toSet() else emptySet()
     override val systemComes get() = place?.bios == true
     override val nothing get() = if (status != null) "Looking in the sync folder." else "Nothing yet. What your other devices sync there shows up here once their sync is done."

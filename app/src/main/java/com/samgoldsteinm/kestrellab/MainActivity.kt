@@ -59,6 +59,7 @@ import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.Manuals
 import com.samgoldsteinm.kestrellab.music.Music
+import com.samgoldsteinm.kestrellab.sync.Cloud
 import com.samgoldsteinm.kestrellab.sync.Drive
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.ui.ConsoleGrid
@@ -214,7 +215,7 @@ private fun Root() {
     val home = remember { HomeState().also { HomeState.open = it } }
     val grid = remember { GridState() }
     val view = LocalView.current
-    val awake = Share.awake || Drive.status != null || PhonePads.names.isNotEmpty() || PadClient.active || App.reading != null || Manuals.Batch.running || Art.All.running
+    val awake = Share.awake || Cloud.status != null || Drive.status != null || PhonePads.names.isNotEmpty() || PadClient.active || App.reading != null || Manuals.Batch.running || Art.All.running
     DisposableEffect(awake) {
         view.keepScreenOn = awake
         onDispose { view.keepScreenOn = false }
@@ -256,7 +257,7 @@ private fun Root() {
                         is Page.WifiGet -> WifiGetScreen(page.system, page.drive, page.cloud)
                         Page.Cloud -> com.samgoldsteinm.kestrellab.ui.CloudScreen()
                         Page.Drive -> DriveScreen()
-                        is Page.WifiSend -> WifiSendScreen(page.system)
+                        is Page.WifiSend -> WifiSendScreen(page.system, page.cloud)
                         Page.WhatsNew -> com.samgoldsteinm.kestrellab.ui.WhatsNewScreen()
                         Page.Labs -> com.samgoldsteinm.kestrellab.ui.LabsScreen()
                         Page.EmulatorCores -> com.samgoldsteinm.kestrellab.ui.EmulatorCoresScreen()
