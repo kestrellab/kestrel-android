@@ -16,6 +16,8 @@ device shell cmd uimode night yes # the setting is read when the configuration c
 device shell pm disable-user --user 0 com.google.android.apps.nexuslauncher
 device shell am force-stop com.google.android.apps.nexuslauncher
 device shell settings put secure immersive_mode_confirmations confirmed
+# A tablet turned upright for a game shows Android's letterbox tip over it the first time; the pictures need the game.
+device shell wm set-letterbox-style --isEducationEnabled false || true
 
 run() { # <what> <seconds>
     device logcat -c
