@@ -1810,7 +1810,7 @@ object SelfTest {
             check("a console's default core is the one its games start on", cores.forGame(snes) == "bsnes", cores.forGame(snes))
             check("and online, the console's own", cores.forGame(snes, online = true) == GameSystem.Snes.core, cores.forGame(snes, online = true))
         }
-        App.open(Page.EmulatorCores); shot("24-emulator-cores"); App.back()
+        App.open(Page.EmulatorCores); delay(2000); shot("24-emulator-cores"); App.back()
         App.open(Page.GameSettings(nes.id)); shot("24-game-core"); App.back()
         GameSettings.change(nes) { copy(core = null) }
         cores.setDefault(GameSystem.Snes, null)

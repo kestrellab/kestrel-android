@@ -174,11 +174,15 @@ object CoreChoice {
     /** Whether the core needs the console's system files checked before it starts: the two that run without a BIOS don't. */
     fun needsSystemFiles(core: String) = core != "yabause" && core != "play"
 
+    private val translated = android.os.Build.SUPPORTED_ABIS.firstOrNull()?.startsWith("x86") == true
+
     /** Options set for a second core unless the player chose otherwise; the console's own core keeps GameSystem's. */
     fun options(core: String): Map<String, String> = when (core) {
         // Its ARM64 recompiler, with fastmem through a table; the software renderer, which needs no graphics context and is
-        // the most accurate; the console's own resolution keeps it light.
-        "swanstation" -> mapOf("swanstation_CPU_ExecutionMode" to "Recompiler", "swanstation_CPU_FastmemMode" to "LUT",
+        // the most accurate; the console's own resolution keeps it light. Where ARM code is translated (an x86 device or
+        // emulator) the recompiler's code and its fault handler go wrong, so it interprets instead.
+        "swanstation" -> mapOf("swanstation_CPU_ExecutionMode" to if (translated) "CachedInterpreter" else "Recompiler",
+            "swanstation_CPU_FastmemMode" to if (translated) "Disabled" else "LUT",
             "swanstation_GPU_Renderer" to "Software", "swanstation_GPU_ResolutionScale" to "1")
         // Drawn with OpenGL ES 3, with Lightrec, its recompiler, at the console's own resolution.
         "mednafen_psx_hw" -> mapOf("beetle_psx_hw_renderer" to "hardware_gl", "beetle_psx_hw_cpu_dynarec" to "execute",
