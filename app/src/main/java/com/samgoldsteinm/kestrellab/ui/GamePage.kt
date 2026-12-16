@@ -41,6 +41,14 @@ import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import com.samgoldsteinm.kestrellab.library.Collections
 import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -152,8 +160,11 @@ fun GamePage(id: String) {
         @Composable
         fun details(modifier: Modifier) = Column(modifier, Arrangement.spacedBy(if (short) 10.dp else 14.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.raised(13.dp, 6.dp).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                // Its console, pressed to choose another.
+                Row(Modifier.tap(13.dp) { LibraryDialogs.picking = game.id }.raised(13.dp, 6.dp).padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
                     Txt(game.system.label.uppercase(), 11f, weight = 800, spacing = 1.2f, lines = 1)
+                    Icon(Icons.Rounded.KeyboardArrowDown, "Change system", Modifier.size(16.dp), Color.White)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Txt(game.title, if (wide && !short) 30f else 26f, Modifier.weight(1f, fill = false), weight = 800, lines = 3, shadow = true)
@@ -166,7 +177,14 @@ fun GamePage(id: String) {
                 Fact(Icons.Outlined.Save, when (saves.size) { 0 -> "No saves"; 1 -> "1 save"; else -> "${saves.size} saves" })
                 Fact(Icons.Outlined.Storage, Formatter.formatShortFileSize(context, game.size))
                 if (game.addedAt > 0) Fact(Icons.Outlined.CalendarToday, "Added " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(game.addedAt))
+                game.year?.let { Fact(Icons.Outlined.Event, "Released $it") }
+                game.genre?.let { Fact(Icons.Outlined.Category, it) }
+                game.players?.let { Fact(Icons.Outlined.Person, playersLine(it)) }
+                game.region?.let { Fact(Icons.Outlined.Public, it) }
+                val none = game.year == null && game.genre == null && game.players == null
+                FactButton(if (none) Icons.Outlined.Add else Icons.Outlined.Edit, if (none) "Add details" else "Edit details") { LibraryDialogs.details = game.id }
             }
+            LooksLikeCard(game)
             FreezeHint(game)
             val left = saves.firstOrNull { it.automatic }
             Row(Modifier.fillMaxWidth().focusRequester(start).tap(18.dp, lift = 1.02f) { Session.play(game) }.raised(18.dp, 16.dp).height(if (short) 48.dp else 56.dp),
@@ -195,6 +213,7 @@ fun GamePage(id: String) {
                     GlassTile(Icons.Outlined.ImageSearch, if (manual == null) "Manual" else "Change manual", Modifier.weight(1f),
                         if (looking) "Looking for it…" else if (manual == null) "Find it online or choose a file" else "") { App.open(Page.Manual(game.id)) }
                 }
+                CollectionsTile(game)
                 GlassTile(Icons.Outlined.Tune, "Game settings", Modifier.fillMaxWidth(), "Picture, sound, language and buttons, for this game") { App.open(Page.GameSettings(game.id)) }
                 if (cheatsOffered(game.system)) GlassTile(CheatsIcon, "Cheats", Modifier.fillMaxWidth(),
                     remember(game.id, com.samgoldsteinm.kestrellab.emulation.Cheats.changed) { cheatsSummary(game.id) }) { App.open(Page.Cheats(game.id)) }
@@ -205,7 +224,8 @@ fun GamePage(id: String) {
                         if (sent) "Shared: it arrives the next time the iPhone syncs" else "Off", if (sent) p.v else Color.White) { Share.send(listOf(game), !sent) }
                 }
             }
-            Txt(game.fileName + "\n" + Library.origin(game), 12f, weight = 500, colour = Color.White.copy(alpha = 0.6f), lines = 3)
+            Txt(listOfNotNull(game.fileName, Library.origin(game), game.known?.let { "Recognised as $it" }).joinToString("\n"), 12f, weight = 500,
+                colour = Color.White.copy(alpha = 0.6f), lines = 4)
         }
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -228,6 +248,17 @@ fun GamePage(id: String) {
     PadKeys { key -> (key == PadKey.Favorite).also { if (it) Library.toggleFavorite(game.id) } }
     if (renaming) RenameDialog(game) { renaming = false }
     if (removing) RemoveDialog(game) { removing = false }
+}
+
+/** The collections the game is in, ticked in a menu. */
+@Composable
+private fun CollectionsTile(game: Game) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        GlassTile(Icons.Outlined.CollectionsBookmark, "Collections", Modifier.fillMaxWidth(), collectionsLine(game),
+            if (Collections.of(game.id).isNotEmpty()) colours.v else Color.White) { open = true }
+        DropdownMenu(open, { open = false }) { CollectionEntries(listOf(game.id)) { open = false } }
+    }
 }
 
 /** Everything about the game's pictures, in one menu. */

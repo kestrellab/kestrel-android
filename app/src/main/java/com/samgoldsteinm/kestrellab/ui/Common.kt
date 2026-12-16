@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -80,22 +82,29 @@ fun rememberCoverPicker(game: Game, kind: ArtKind): () -> Unit {
     return { open { launcher.launch("image/*") } }
 }
 
+/** A game's menu, from holding it. `select` starts choosing several games, where the screen can. */
 @Composable
-fun GameMenu(game: Game, close: () -> Unit) {
+fun GameMenu(game: Game, select: (() -> Unit)? = null, close: () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    var collections by remember { mutableStateOf(false) }
 
     @Composable
     fun entry(text: String, action: () -> Unit) = DropdownMenuItem({ Txt(text, 15f, weight = 600) }, action)
 
-    DropdownMenu(!renaming && !removing, close) {
+    DropdownMenu(!renaming && !removing && !collections, close) {
         entry("Play") { close(); Session.play(game) }
         entry("Game page") { close(); App.open(Page.GameDetails(game.id)) }
         entry(if (game.favorite) "Remove favorite" else "Favorite") { close(); Library.toggleFavorite(game.id) }
+        entry("Collections…") { collections = true }
+        if (select != null) entry("Select") { close(); select() }
         entry("Artwork") { close(); App.open(Page.Covers(game.id)) }
         entry("Rename") { renaming = true }
+        entry(if (game.year == null && game.genre == null && game.players == null) "Add details" else "Edit details") { close(); LibraryDialogs.details = game.id }
+        entry("Change system") { close(); LibraryDialogs.picking = game.id }
         entry("Remove from library") { removing = true }
     }
+    DropdownMenu(collections, close) { CollectionEntries(listOf(game.id), close) }
     if (renaming) RenameDialog(game) { renaming = false; close() }
     if (removing) RemoveDialog(game) { removing = false; close() }
 }
@@ -103,10 +112,22 @@ fun GameMenu(game: Game, close: () -> Unit) {
 @Composable
 fun RenameDialog(game: Game, close: () -> Unit) {
     var name by remember { mutableStateOf(game.title) }
-    AlertDialog(close, { TextButton({ Library.rename(game.id, name); close() }) { Txt("Rename", 15f, colour = colours.v) } },
+    AlertDialog(close, {
+        Row {
+            // The name it came with, or was recognised by, back again.
+            game.originalTitle?.let { TextButton({ Library.useOriginalName(game.id); close() }) { Txt("Use the original name", 15f) } }
+            TextButton({ Library.rename(game.id, name); close() }) { Txt("Rename", 15f, colour = colours.v) }
+        }
+    },
         dismissButton = { TextButton(close) { Txt("Cancel", 15f) } },
-        title = { Txt("Rename", 20f, weight = 800) },
-        text = { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = TextStyle(fontFamily = Rounded, fontSize = 16.sp)) })
+        title = { Txt("Rename game", 20f, weight = 800) },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = TextStyle(fontFamily = Rounded, fontSize = 16.sp))
+                Txt("Your name shows in the library, in search and in menus. Its saves, cover and manual stay as they are.",
+                    12f, weight = 500, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(top = 8.dp))
+            }
+        })
 }
 
 @Composable

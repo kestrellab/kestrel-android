@@ -64,6 +64,8 @@ import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.LibrarySort
+import com.samgoldsteinm.kestrellab.library.Collections
+import com.samgoldsteinm.kestrellab.library.LibraryFilter
 
 /** What the grid remembers while other screens are over it. */
 class GridState {
@@ -80,12 +82,15 @@ fun ConsoleGrid(state: GridState) {
         add("all" to "All")
         if (recent.isNotEmpty()) add("recent" to "Recent")
         systems.forEach { add(it.id to it.tag) }
+        // The player's collections after the consoles, as on the home screen.
+        Collections.all.forEach { add("collection:${it.id}" to it.name) }
     }
     // It opens on what was played last.
     val tab = state.tab?.takeIf { key -> tabs.any { it.first == key } } ?: if (recent.isNotEmpty()) "recent" else "all"
     val system = GameSystem.of(tab)
-    val games = remember(Library.data, tab) {
-        if (tab == "recent") recent else Library.games(system, "", LibrarySort.Title, false)
+    val collection = Collections.find(tab.removePrefix("collection:").takeIf { tab.startsWith("collection:") })
+    val games = remember(Library.data, tab, collection) {
+        if (tab == "recent") recent else Library.games(system, "", LibrarySort.Title, false, LibraryFilter(collection))
     }
     val focused = games.firstOrNull { it.id == state.focused } ?: games.firstOrNull()
     val aspect = system?.boxAspect ?: PORTRAIT

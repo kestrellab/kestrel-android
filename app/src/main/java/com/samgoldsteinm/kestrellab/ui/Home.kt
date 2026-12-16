@@ -147,6 +147,8 @@ import com.samgoldsteinm.kestrellab.library.Game
 import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.LibrarySort
+import com.samgoldsteinm.kestrellab.library.Collections
+import com.samgoldsteinm.kestrellab.library.LibraryFilter
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -160,6 +162,15 @@ class HomeState {
     var searching by mutableStateOf(false)
     var system by mutableStateOf<GameSystem?>(null)
     var favourites by mutableStateOf(false)
+    /** The collection shown, by its id; null is every game. */
+    var collection by mutableStateOf<String?>(null)
+    var genre by mutableStateOf<String?>(null)
+    /** Games for at least this many players. */
+    var players by mutableStateOf<Int?>(null)
+    var decade by mutableStateOf<Int?>(null)
+    /** Choosing several games, to put them in a collection together. */
+    var selecting by mutableStateOf(false)
+    var selected by mutableStateOf(emptySet<String>())
     /** A game picked on the shelf: it stays at the front of the row until another is picked. */
     var picked by mutableStateOf<String?>(null)
     /** The game in front. */
@@ -179,6 +190,25 @@ class HomeState {
         picked = null
         front = null
     }
+
+    /** What the shelf is narrowed to, besides the console and the search. */
+    val filter: LibraryFilter get() = LibraryFilter(Collections.find(collection), genre, players, decade)
+
+    fun clearFilters() {
+        genre = null
+        players = null
+        decade = null
+        favourites = false
+    }
+
+    fun toggle(game: String) {
+        selected = if (game in selected) selected - game else selected + game
+    }
+
+    fun stopSelecting() {
+        selecting = false
+        selected = emptySet()
+    }
 }
 
 /** "385 games across 12 consoles" */
@@ -189,11 +219,12 @@ fun countLine(games: Int, consoles: Int) =
 fun ago(time: Long): String = if (System.currentTimeMillis() - time < DateUtils.MINUTE_IN_MILLIS) "Just now"
     else DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 
-/** When it was last played, then its console's year and the play time, in one quiet line. */
+/** When it was last played, then its year and genre when they are known, and the play time, in one quiet line. */
 fun facts(game: Game): String {
     val parts = mutableListOf(game.lastPlayedAt?.let {
         ago(it).replaceFirstChar(Char::uppercase)
     } ?: "Not played yet")
+    parts += yearAndGenre(game)
     val hours = game.totalSeconds / 3600
     if (hours >= 1) parts += "$hours h"
     return parts.joinToString("  ·  ")
@@ -206,8 +237,9 @@ fun facts(game: Game): String {
 @Composable
 fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
     val recent = remember(Library.data, state.system) { Library.quickPlay(state.system) }
-    val games = remember(Library.data, state.system, state.query, Prefs.sort, state.favourites) {
-        Library.games(state.system, state.query, Prefs.sort, state.favourites)
+    val filter = state.filter
+    val games = remember(Library.data, state.system, state.query, Prefs.sort, state.favourites, filter) {
+        Library.games(state.system, state.query, Prefs.sort, state.favourites, filter)
     }
     val picks = remember(recent, state.picked, Library.data) {
         val picked = state.picked?.let(Library::game)
@@ -310,6 +342,8 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
                 .then(if (live) Modifier.windowInsetsPadding(barInsets().union(WindowInsets.ime).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)) else Modifier)
                 .padding(horizontal = 24.dp, vertical = 8.dp).widthIn(max = 520.dp).fillMaxWidth(), behind = behind)
         }
+        if (live && state.selecting) SelectionBar(state, games, Modifier.align(Alignment.BottomCenter)
+            .windowInsetsPadding(barInsets().only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(12.dp))
     }
     if (live) {
         PadKeys { key ->
@@ -322,7 +356,9 @@ fun Home(state: HomeState, live: Boolean = true, sideways: Boolean? = null) {
                 else -> false
             }
         }
-        BackHandler(state.query.isNotEmpty() || state.searching || state.system != null) {
+        // Out of choosing games first, then out of a collection.
+        BackHandler(state.selecting || state.collection != null) { if (state.selecting) state.stopSelecting() else state.collection = null }
+        if (!state.selecting && state.collection == null) BackHandler(state.query.isNotEmpty() || state.searching || state.system != null) {
             if (state.query.isNotEmpty() || state.searching) { state.query = ""; state.searching = false } else state.choose(null)
         }
     }
@@ -816,7 +852,8 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
             Box(Modifier.padding(bottom = if (style == TileStyle.Shelf) 10.dp else 0.dp)) { ShelfHeading(state, games) }
         }
         if (games.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
-            Txt(if (state.query.isNotEmpty()) "No games match “${state.query}”." else if (state.favourites) "No favorites here yet." else "No games yet.",
+            Txt(if (state.query.isNotEmpty()) "No games match “${state.query}”." else if (state.filter.narrowing) "No games match these filters."
+                else if (state.collection != null) "No games in this collection yet. Hold a game to add it." else if (state.favourites) "No favorites here yet." else "No games yet.",
                 15f, weight = 600, colour = Color.White.copy(alpha = 0.6f))
         }
         items(games, key = { it.id }, contentType = { "game" }) { game ->
@@ -837,12 +874,14 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
                 scaleX = 1 - 0.08f * max(above, below)
                 scaleY = scaleX
             }) {
-                GameTile(game, style, aspect, mixed = system == null, showsName = !Prefs.hideNames, lit = lit && !App.controller,
-                    modifier = Modifier.tap(14.dp, onLong = { menu = true }) {
+                GameTile(game, style, aspect, mixed = system == null, showsName = !Prefs.hideNames, lit = lit && !App.controller && !state.selecting,
+                    modifier = Modifier.tap(14.dp, onLong = { if (state.selecting) state.toggle(game.id) else menu = true }) {
                         // A touch shows the game in the spotlight first; a second one, or a controller, opens its page.
-                        if (lit || App.controller) App.open(Page.GameDetails(game.id)) else select(game)
+                        if (state.selecting) state.toggle(game.id)
+                        else if (lit || App.controller) App.open(Page.GameDetails(game.id)) else select(game)
                     })
-                if (menu) GameMenu(game) { menu = false }
+                if (state.selecting) SelectedMark(game.id in state.selected, Modifier.align(Alignment.TopEnd).padding(6.dp))
+                if (menu) GameMenu(game, select = { state.selecting = true; state.selected = setOf(game.id) }) { menu = false }
             }
         }
     }
@@ -851,18 +890,22 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
 @Composable
 private fun ShelfHeading(state: HomeState, games: List<Game>) {
     Column(Modifier.padding(top = 4.dp)) {
+        CollectionChips(state.collection, Modifier.padding(bottom = 10.dp)) { state.collection = it; state.picked = null }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Txt(state.system?.label ?: "All games", 19f, weight = 800, lines = 1)
+            val collection = Collections.find(state.collection)?.name
+            Txt(listOfNotNull(collection, state.system?.label).joinToString(" · ").ifEmpty { "All games" }, 19f, Modifier.weight(1f, fill = false), weight = 800, lines = 1)
             Box(Modifier.height(20.dp).background(Color.White.copy(alpha = 0.1f), CircleShape).padding(horizontal = 7.dp), Alignment.Center) {
                 Txt("${games.size}", 12f, colour = Color.White.copy(alpha = 0.8f), lines = 1)
             }
             Spacer(Modifier.weight(1f))
             Txt(Prefs.sort.label, 12f, weight = 600, colour = Color.White.copy(alpha = 0.5f), lines = 1)
             var menu by remember { mutableStateOf(false) }
+            var list by remember { mutableStateOf<String?>(null) }
             Box {
                 Box(Modifier.size(38.dp).tap(19.dp) { menu = true }, Alignment.Center) {
-                    Icon(Symbols.Filter, "Sort and filter", Modifier.size(24.dp), if (state.favourites) colours.v else Color.White)
+                    Icon(Symbols.Filter, "Sort and filter", Modifier.size(24.dp), if (state.favourites || state.filter.narrowing) colours.v else Color.White)
                 }
+                FilterLists(state, list) { list = null }
                 DropdownMenu(menu, { menu = false }) {
                     LibrarySort.entries.forEach { sort ->
                         DropdownMenuItem({ Txt(sort.label, 15f, weight = 600) }, { Prefs.sort = sort; menu = false },
@@ -871,12 +914,80 @@ private fun ShelfHeading(state: HomeState, games: List<Game>) {
                     HorizontalDivider()
                     DropdownMenuItem({ Txt("Favorites only", 15f, weight = 600) }, { state.favourites = !state.favourites; menu = false },
                         trailingIcon = { if (state.favourites) Icon(Icons.Rounded.Check, null) })
+                    // Each opens its own list, with what the library's games have.
+                    listOf("Genre" to state.genre, "Players" to state.players?.let { "$it+" }, "Decade" to state.decade?.let { "${it}s" }).forEach { (name, now) ->
+                        DropdownMenuItem({ Txt(name, 15f, weight = 600) }, { menu = false; list = name },
+                            trailingIcon = { Txt(now ?: "Any", 13f, weight = 600, colour = if (now != null) colours.v else Color.White.copy(alpha = 0.5f), lines = 1) })
+                    }
+                    if (state.favourites || state.filter.narrowing) {
+                        HorizontalDivider()
+                        DropdownMenuItem({ Txt("Clear filters", 15f, weight = 600) }, { state.clearFilters(); menu = false })
+                    }
                 }
             }
         }
         if (state.system == null && games.isNotEmpty()) {
             Txt(countLine(games.size, games.mapTo(mutableSetOf()) { it.system }.size), 14f, weight = 600, colour = Color.White.copy(alpha = 0.55f))
         }
+    }
+}
+
+/** The genres, player counts or decades the library has, to narrow the shelf to one. */
+@Composable
+private fun FilterLists(state: HomeState, list: String?, close: () -> Unit) {
+    val games = Library.games
+    @Composable
+    fun <T> entries(values: List<T>, now: T?, label: (T) -> String, set: (T?) -> Unit) {
+        DropdownMenuItem({ Txt("Any", 15f, weight = 600) }, { set(null); close() }, trailingIcon = { if (now == null) Icon(Icons.Rounded.Check, null) })
+        values.forEach { value ->
+            DropdownMenuItem({ Txt(label(value), 15f, weight = 600, lines = 1) }, { set(value); close() },
+                trailingIcon = { if (value == now) Icon(Icons.Rounded.Check, null) })
+        }
+        if (values.isEmpty()) DropdownMenuItem({ Txt("Recognised games fill this in", 13f, weight = 500, colour = Color.White.copy(alpha = 0.6f)) }, close, enabled = false)
+    }
+    DropdownMenu(list != null, close) {
+        when (list) {
+            "Genre" -> entries(remember(Library.data) { LibraryFilter.genres(games) }, state.genre, { it }) { state.genre = it }
+            "Players" -> entries(remember(Library.data) { LibraryFilter.playerCounts(games) }, state.players, { "$it or more players" }) { state.players = it }
+            "Decade" -> entries(remember(Library.data) { LibraryFilter.decades(games) }, state.decade, { "${it}s" }) { state.decade = it }
+        }
+    }
+}
+
+/** A tick on a game being chosen, an empty ring on one that isn't. */
+@Composable
+private fun SelectedMark(on: Boolean, modifier: Modifier) {
+    Box(modifier.size(26.dp).then(if (on) Modifier.raised(13.dp, 6.dp) else Modifier.background(Color.Black.copy(alpha = 0.45f), CircleShape)
+        .border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape)), Alignment.Center) {
+        if (on) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(18.dp), Color.White)
+    }
+}
+
+/** While games are being chosen: how many, and what can be done with them together. */
+@Composable
+private fun SelectionBar(state: HomeState, games: List<Game>, modifier: Modifier) {
+    val chosen = state.selected.toList()
+    var collections by remember { mutableStateOf(false) }
+    Row(modifier.widthIn(max = 640.dp).fillMaxWidth().glass(24.dp, 0.45f).padding(horizontal = 14.dp, vertical = 10.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Txt(if (chosen.isEmpty()) "Choose games" else "${chosen.size} selected", 15f, Modifier.weight(1f), weight = 800, lines = 1)
+        Pill(if (chosen.size == games.size && games.isNotEmpty()) "None" else "All") {
+            state.selected = if (chosen.size == games.size) emptySet() else games.mapTo(HashSet()) { it.id }
+        }
+        if (chosen.isNotEmpty()) {
+            Box {
+                Pill("Collections") { collections = true }
+                DropdownMenu(collections, { collections = false }) { CollectionEntries(chosen) { collections = false } }
+            }
+            state.collection?.let { id ->
+                Pill("Take out") {
+                    Collections.remove(chosen, id)
+                    App.notice = if (chosen.size == 1) "Taken out of the collection." else "${chosen.size} games taken out of the collection."
+                    state.stopSelecting()
+                }
+            }
+        }
+        Pill("Done") { state.stopSelecting() }
     }
 }
 
