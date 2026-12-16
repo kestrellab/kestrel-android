@@ -268,8 +268,6 @@ private fun Root() {
             }
             BackHandler(App.pages.isNotEmpty()) { App.back() }
             AnimatedVisibility(App.quickMenu, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) { QuickMenu() }
-            // Choosing a game's console, its details, a collection's name: over whichever screen asked.
-            com.samgoldsteinm.kestrellab.ui.LibraryOverlays()
             if (Reports.pending != null && App.playing == null)
                 Ask("Kestrel Lab closed unexpectedly", (Reports.pending?.lineSequence()?.first()?.removeSuffix(":") ?: "It closed during a game last time.") + "\n\nA report helps find the cause. It opens filled in with the error and this device's details; " +
                     "you add what you were doing, choose whether the app's log (with the file names of the games it opened) goes too, and send it " +

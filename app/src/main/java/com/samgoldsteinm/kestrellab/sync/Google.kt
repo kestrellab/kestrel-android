@@ -192,7 +192,7 @@ object Google {
      * One request with a body. `url` is a whole address or a path on Google's host. Refused passes are asked for again once,
      * as for reading; nothing here is logged but the status.
      */
-    fun send(account: String, method: String, url: String, type: String?, length: Long, body: ((java.io.OutputStream) -> Unit)?, missingIsFine: Boolean = false): Answer {
+    fun send(account: String, method: String, url: String, type: String?, length: Long, missingIsFine: Boolean = false, body: ((java.io.OutputStream) -> Unit)?): Answer {
         var refused: String? = null
         while (true) {
             val pass = pass(account, refused)
@@ -250,7 +250,7 @@ object Google {
             if (parent != null) put("parents", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(parent))))
             else put("appProperties", kotlinx.serialization.json.buildJsonObject { put("kestrel", kotlinx.serialization.json.JsonPrimitive("sync")) })
         }.toString()
-        val answer = send(account, "POST", "/drive/v3/files?fields=id", "application/json; charset=UTF-8", meta.toByteArray().size.toLong(), jsonBody(meta))
+        val answer = send(account, "POST", "/drive/v3/files?fields=id", "application/json; charset=UTF-8", meta.toByteArray().size.toLong(), body = jsonBody(meta))
         return Json.parseToJsonElement(answer.text).jsonObject.text("id") ?: throw SyncProblem("Google Drive didn't make the folder.")
     }
 
@@ -269,7 +269,7 @@ object Google {
             return Json.parseToJsonElement(answer.text).jsonObject.text("id") ?: throw SyncProblem("Google Drive didn't keep the file.")
         }
         val started = send(account, "POST", "/upload/drive/v3/files?uploadType=resumable&fields=id", "application/json; charset=UTF-8",
-            meta.toByteArray().size.toLong(), jsonBody(meta))
+            meta.toByteArray().size.toLong(), body = jsonBody(meta))
         val target = started.location?.takeIf { it.startsWith("https://www.googleapis.com/") || it.startsWith(host + "/") }
             ?: throw SyncProblem("Google Drive could not start the upload.")
         val answer = send(account, "PUT", target, "application/octet-stream", file.length()) { out -> file.inputStream().use { it.copyTo(out, 1 shl 16) } }
@@ -281,7 +281,7 @@ object Google {
         send(account, "PATCH", "/upload/drive/v3/files/${encode(id)}?uploadType=media&fields=id", "application/octet-stream", bytes.size.toLong()) { it.write(bytes) }
     }
 
-    fun delete(account: String, id: String) { send(account, "DELETE", "/drive/v3/files/${encode(id)}", null, 0, null, missingIsFine = true) }
+    fun delete(account: String, id: String) { send(account, "DELETE", "/drive/v3/files/${encode(id)}", null, 0, missingIsFine = true, body = null) }
 
     private const val SMALL = 4L shl 20
 
