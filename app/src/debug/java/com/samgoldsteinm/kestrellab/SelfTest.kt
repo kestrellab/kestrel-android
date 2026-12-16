@@ -35,6 +35,7 @@ import com.samgoldsteinm.kestrellab.emulation.RunAhead
 import com.samgoldsteinm.kestrellab.emulation.SaveStates
 import com.samgoldsteinm.kestrellab.emulation.Shortcut
 import com.samgoldsteinm.kestrellab.emulation.PictureAdjust
+import androidx.compose.ui.semantics.getOrNull
 import com.samgoldsteinm.kestrellab.emulation.ScreenEffect
 import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.emulation.SoundLatency
@@ -1642,6 +1643,11 @@ object SelfTest {
                 leave(); Prefs.setConsoleChoice("display", system, null); continue
             }
             delay(2500)
+            // As large as it fits: nearly the whole width or height of the screen (the status bar may keep a strip).
+            val view = screen?.window?.decorView
+            val at = placed()
+            check("${system.label} Full view ($side): the picture is as large as it fits", view != null && at != null &&
+                (at[2] >= view.width * 0.94f || at[3] >= view.height * 0.94f), "${at?.toList()} on ${view?.width}x${view?.height}")
             shot("50-full-$side-${system.id}")
             if (system == GameSystem.Snes) {
                 Session.pause(); TouchControls.sheet = true; delay(600); shot("51-touch-controls-$side")
