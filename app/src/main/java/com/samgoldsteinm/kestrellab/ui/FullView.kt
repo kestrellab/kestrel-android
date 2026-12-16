@@ -183,7 +183,9 @@ class FullViewPlan(val layout: SkinLayout, val wide: Boolean, val pieces: List<O
 
 /** What a Full view plan is made from, so Move overlay buttons can make it again with other spots. */
 data class FullViewRoom(val system: GameSystem, val wii: WiiController?, val width: Float, val height: Float, val left: Float, val top: Float,
-                        val right: Float, val bottom: Float, val density: Float, val size: Float, val shortcuts: Boolean) {
+                        val right: Float, val bottom: Float, val density: Float, val size: Float,
+                        /** The shortcuts this game can use, by their place (0 to 3); empty with the shortcuts off. */
+                        val shortcuts: List<Int>) {
     val wide get() = width > height
     fun plan(spots: Map<String, OverlaySpot>) = fullViewPlan(this, spots)
 }
@@ -228,7 +230,10 @@ fun fullViewPlan(room: FullViewRoom, spots: Map<String, OverlaySpot>): FullViewP
         return c.frame.center.y > top && c.frame.center.y < bottom
     }
     val menuAtTop = !wide || system == GameSystem.N64
-    val quickCount = if (room.shortcuts) 4 else 0
+    // Only the shortcuts this game can use, closed up: rewind and save stay on the left, fast forward and load on the right.
+    val quickSlots = room.shortcuts
+    val quickCount = quickSlots.size
+    val leftCount = quickSlots.count { it < 2 }
 
     // How far the d-pad, sticks and buttons on one side move down sideways so the shortcuts fit under the shoulder button.
     fun push(left: Boolean): Float {
@@ -292,10 +297,9 @@ fun fullViewPlan(room: FullViewRoom, spots: Map<String, OverlaySpot>): FullViewP
         val k = s * spot.scale.coerceIn(0.5f, 2f)
         x += spot.dx * dp
         y += spot.dy * dp
-        // Never off the screen, however it was moved.
-        val halfW = min(width / 2, bounds.width * k / 2)
-        val halfH = min(height / 2, bounds.height * k / 2)
-        OverlayPiece(id, title, members, bounds, x.coerceIn(halfW, width - halfW), y.coerceIn(halfH, height - halfH), k)
+        // Wholly inside the safe area (clear of cutouts and bars), however it was placed or moved.
+        OverlayPiece(id, title, members, bounds, inside(x, bounds.width * k / 2, room.left, width - room.right),
+            inside(y, bounds.height * k / 2, room.top, height - room.bottom), k)
     }
 
     // The shortcuts, in layout units: sideways beside L and R, upright in a row above the controls.
@@ -303,7 +307,7 @@ fun fullViewPlan(room: FullViewRoom, spots: Map<String, OverlaySpot>): FullViewP
         quickCount == 0 -> emptyList()
         wide && system == GameSystem.N64 -> {
             val y = lh + shift - 24
-            (0 until (quickCount + 1) / 2).map { Offset(61f + it * 54f, y) } + (0 until quickCount / 2).map { Offset(733f + it * 54f, y) }
+            (0 until leftCount).map { Offset(61f + it * 54f, y) } + (0 until quickCount - leftCount).map { Offset(733f + it * 54f, y) }
         }
         wide -> {
             fun side(left: Boolean, n: Int): List<Offset> {
@@ -318,7 +322,7 @@ fun fullViewPlan(room: FullViewRoom, spots: Map<String, OverlaySpot>): FullViewP
                     else if (left) max(30f, anchorLeft + 19) else min(lw - 30f, anchorRight - 19)
                 return (0 until n).map { Offset(outer + (if (left) 1 else -1) * it * 54f, y) }
             }
-            side(true, (quickCount + 1) / 2) + side(false, quickCount / 2)
+            side(true, leftCount) + side(false, quickCount - leftCount)
         }
         else -> {
             val top = (controls.filter { it.group != null }.minOfOrNull { it.frame.top } ?: (deckTop + lh / 2)) - deckTop
@@ -329,11 +333,12 @@ fun fullViewPlan(room: FullViewRoom, spots: Map<String, OverlaySpot>): FullViewP
     val quick = quickSpots.mapIndexed { i, at ->
         var x = room.left + at.x * s + if (wide) (if (at.x < lw / 2) 0f else extra) else extra / 2
         var y = room.top + at.y * s + if (wide) 0f else lift
-        val spot = spots["quick.$i"] ?: OverlaySpot()
+        val slot = quickSlots[i]
+        val spot = spots["quick.$slot"] ?: OverlaySpot()
         x += spot.dx * dp
         y += spot.dy * dp
         val size = quickSize * spot.scale.coerceIn(0.5f, 2f)
-        OverlayQuick(i, x.coerceIn(size / 2, width - size / 2), y.coerceIn(size / 2, height - size / 2), size)
+        OverlayQuick(slot, inside(x, size / 2, room.left, width - room.right), inside(y, size / 2, room.top, height - room.bottom), size)
     }
 
     // The picture: the whole height sideways; upright, under MENU and above the shortcuts, or above the controls.
@@ -345,6 +350,9 @@ fun fullViewPlan(room: FullViewRoom, spots: Map<String, OverlaySpot>): FullViewP
     }
     return FullViewPlan(layout, wide, pieces, quick, picture)
 }
+
+/** A centre held so that `half` either side of it stays between `from` and `to` (centred if it can't fit). */
+private fun inside(at: Float, half: Float, from: Float, to: Float) = if (to - from <= half * 2) (from + to) / 2 else at.coerceIn(from + half, to - half)
 
 /** The overlay's pictures for a plan, drawn off the main thread; null until they are ready. */
 @Composable

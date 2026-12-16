@@ -1710,7 +1710,7 @@ object SelfTest {
      * controls sheet, and Move overlay buttons. The buttons must be there and tappable: tapping the overlay's MENU pauses.
      */
     private suspend fun fullView(side: String) {
-        for (system in listOf(GameSystem.Nes, GameSystem.Snes, GameSystem.GameCube, GameSystem.Ps1, GameSystem.GameBoyAdvance)) {
+        for (system in listOf(GameSystem.Nes, GameSystem.Snes, GameSystem.Genesis, GameSystem.N64, GameSystem.GameCube, GameSystem.Ps1, GameSystem.GameBoyAdvance)) {
             val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") } ?: continue
             TouchControls.setFullView(system, true)
             TouchControls.setLook(system, OverlayLook.Console)

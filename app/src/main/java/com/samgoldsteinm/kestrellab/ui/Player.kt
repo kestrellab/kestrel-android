@@ -173,7 +173,8 @@ fun Player(game: Game) {
         val strip = touch && tv == null && Prefs.shortcutsShown
         val safe = WindowInsets.safeDrawing
         val room = if (!full) null else FullViewRoom(game.system, Session.wii, size.width.toFloat(), size.height.toFloat(), safe.getLeft(density, direction).toFloat(),
-            safe.getTop(density).toFloat(), safe.getRight(density, direction).toFloat(), safe.getBottom(density).toFloat(), density.density, Prefs.padSize, strip)
+            safe.getTop(density).toFloat(), safe.getRight(density, direction).toFloat(), safe.getBottom(density).toFloat(), density.density, Prefs.padSize,
+            if (strip) usableShortcuts(game) else emptyList())
         val spots = room?.let { TouchControls.spots(game.system, it.wide) }
         val plan = remember(room, spots) { room?.plan(spots.orEmpty()) }
         val overlayArt = rememberOverlayArt(plan, game.system, Session.wii)

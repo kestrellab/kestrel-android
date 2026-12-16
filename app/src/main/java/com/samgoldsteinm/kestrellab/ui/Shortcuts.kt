@@ -59,6 +59,9 @@ val Shortcut.icon: ImageVector? get() = when (this) {
 }
 
 /** Whether this game can use a shortcut now: rewinding, saves and speed need a game that keeps states, and no room. */
+/** The places (0 to 3) of the shortcuts chosen that this game can use. */
+fun usableShortcuts(game: Game): List<Int> = Shortcut.read(Prefs.shortcutSlots).withIndex().filter { (_, s) -> s.icon != null && s.works(game) }.map { it.index }
+
 private fun Shortcut.works(game: Game) = when (this) {
     Shortcut.None -> false
     Shortcut.QuickRewind -> Session.canRewind
