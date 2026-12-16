@@ -1,0 +1,22 @@
+Kestrel Lab: armsx2_fast_boot is followed.
+
+retro_load_game set params.fast_boot to true whatever the option said, so the BIOS's start-up screen (the PS2 logo and
+towers) never played. It now takes EnableFastBoot, which ApplyCoreOptions has just set from armsx2_fast_boot; enabled,
+the app's default, starts the game directly as before. The app turns it off only for the player who has asked to see the
+start-up screen (StartupScreens.kt).
+
+diff --git a/pcsx2-libretro/Main.cpp b/pcsx2-libretro/Main.cpp
+index 0f727e1..155a5c3 100644
+--- a/pcsx2-libretro/Main.cpp
++++ b/pcsx2-libretro/Main.cpp
+@@ -1854,7 +1854,9 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
+ 	{
+ 		params.source_type = CDVD_SourceType::NoDisc;
+ 	}
+-	params.fast_boot = true;
++	// Kestrel Lab: armsx2_fast_boot decides (ApplyCoreOptions has put it in EnableFastBoot): off, the BIOS's start-up
++	// screen plays first. Fast boot stays the default.
++	params.fast_boot = !s_base_settings || s_base_settings->GetBoolValue("EmuCore", "EnableFastBoot", true);
+ 
+ 	s_shutdown_requested.store(false, std::memory_order_release);
+ 	s_reported_fps = 59.94f;
