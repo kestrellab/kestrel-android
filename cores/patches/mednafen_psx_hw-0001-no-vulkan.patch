@@ -1,0 +1,15 @@
+--- a/jni/Android.mk
++++ b/jni/Android.mk
+@@ -35,8 +35,10 @@
+   endif
+ 
+   ifneq ($(TARGET_ARCH_ABI),armeabi)
+-    HAVE_VULKAN := 1
+-    FLAGS       += -DHAVE_VULKAN
++    ifneq ($(HAVE_VULKAN),0)
++      HAVE_VULKAN := 1
++      FLAGS       += -DHAVE_VULKAN
++    endif
+   endif
+   FLAGS += -DHAVE_HW
+ endif

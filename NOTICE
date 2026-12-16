@@ -77,6 +77,27 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
     (public domain), stb (MIT or public domain), VulkanMemoryAllocator-Hpp (CC0-1.0) and psvpfstools
     (https://github.com/Vita3K/psvpfstools, part of Vita3K; no licence file upstream).
 
+The second cores, chosen in Settings > Emulator cores or a game's own Game settings, each built from its source at the
+revision in cores/build-alternates.sh, with the patches in cores/patches (each core's licence file in the app also holds
+those of the parts built into it):
+  FCEUmm (NES): https://github.com/libretro/libretro-fceumm, GPL-2.0-or-later
+  Nestopia UE (NES): https://github.com/libretro/nestopia, GPL-2.0-or-later
+  bsnes, by Near and its contributors (Super NES): https://github.com/libretro/bsnes-libretro, GPL-3.0
+  SameBoy, by Lior Halphon (Game Boy, Game Boy Color), with its own free boot ROMs: https://github.com/libretro/SameBoy, MIT
+  gpSP (Game Boy Advance), with its own free BIOS: https://github.com/libretro/gpsp, GPL-2.0-or-later
+  DeSmuME (Nintendo DS): https://github.com/libretro/desmume, GPL-2.0-or-later
+  SwanStation, from DuckStation (PlayStation): https://github.com/libretro/swanstation, GPL-3.0, with OpenBIOS from
+    PCSX-Redux (MIT) and its other parts (vixl, libchdr, xxHash and the like, each under its own licence)
+  Beetle PSX HW, from Mednafen (PlayStation): https://github.com/libretro/beetle-psx-libretro, GPL-2.0-or-later, with
+    Lightrec (LGPL-2.1-or-later) and GNU Lightning (LGPL-3.0-or-later)
+  Geargrafx (PC Engine): https://github.com/drhelius/Geargrafx, GPL-3.0
+  Beetle Lynx, from Mednafen (Atari Lynx): https://github.com/libretro/beetle-lynx-libretro, GPL-2.0-or-later, its parts
+    from Handy under Zlib
+  Yabause (Sega Saturn): https://github.com/libretro/yabause, GPL-2.0-or-later
+  Play!, by Jean-Philip Desjardins (PlayStation 2): https://github.com/jpd002/Play-, BSD-2-Clause, with its libraries
+    (Framework, CodeGen, Nuanceur, libchdr and its dependencies, each under its own licence)
+  JollyCV (above) is also the ColecoVision's second core.
+
 Inside ARMSX2, PCSX2 community patches: PlayStation 2 widescreen and no-interlacing patches. Licence: none stated.
 https://github.com/PCSX2/pcsx2_patches
 Made by the PCSX2 community and collected by the PCSX2 project. Authors include Arapapa, PeterDelta, ElHecht, Gabominated,

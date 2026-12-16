@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       core:
-        description: One core by name, or nothing for all of them
+        description: One core by name, "alternates" for those of build-alternates.sh, or nothing for all of build-more.sh
         default: ""
 
 permissions:
@@ -24,7 +24,10 @@ jobs:
       - id: list
         env:
           ONE: ${{ inputs.core }}
-        run: echo "cores=$([ -n "$ONE" ] && echo "[\"$ONE\"]" || bash cores/build-more.sh list)" >> "$GITHUB_OUTPUT"
+        run: |
+          # "alternates": every core of cores/build-alternates.sh.
+          if [ "$ONE" = alternates ]; then echo "cores=$(bash cores/build-alternates.sh list)"
+          else echo "cores=$([ -n "$ONE" ] && echo "[\"$ONE\"]" || bash cores/build-more.sh list)"; fi >> "$GITHUB_OUTPUT"
   core:
     name: ${{ matrix.core }}
     needs: list
@@ -41,7 +44,9 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
           command -v ninja || sudo apt-get install -y ninja-build
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
-          bash cores/build-more.sh ${{ matrix.core }}
+          script=build-more
+          bash cores/build-alternates.sh list | grep -q "\"${{ matrix.core }}\"" && script=build-alternates
+          bash cores/$script.sh ${{ matrix.core }}
       - uses: actions/upload-artifact@v4
         with:
           name: core-${{ matrix.core }}

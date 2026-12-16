@@ -62,6 +62,40 @@ jobs:
           path: build/cores/${{ matrix.core }}/
           if-no-files-found: error
 
+  # The second cores for consoles that already have one (cores/build-alternates.sh), chosen in Settings > Emulator cores
+  # or a game's own Game settings. Apart from the first cores' job, so its script's changes rebuild only these.
+  alternates:
+    name: core ${{ matrix.core }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [fceumm, nestopia, bsnes, sameboy, gpsp, desmume, swanstation, mednafen_psx_hw, geargrafx, mednafen_lynx, yabause, play]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built core
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/${{ matrix.core }}
+          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles('cores/build-alternates.sh', format('cores/{0}', contains(fromJSON('["swanstation","mednafen_psx_hw","yabause","play"]'), matrix.core) && 'files.c' || 'none'), format('cores/patches/{0}-*.patch', matrix.core)) }}
+      - name: Build from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          for try in 1 2 3; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+            [ -x "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" ] && break
+            rm -rf "$ANDROID_HOME/ndk/$NDK_VERSION"
+          done
+          command -v ninja || sudo apt-get install -y ninja-build
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          bash cores/build-alternates.sh ${{ matrix.core }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-${{ matrix.core }}
+          path: build/cores/${{ matrix.core }}/
+          if-no-files-found: error
+
   # Old iPhone games (touchHLE as iDared 32bit ships it). Not a libretro core: its own SDL2 activity, which the app
   # doesn't have yet, so this is built on its own and not put in the APK.
   touchhle:
@@ -98,7 +132,7 @@ jobs:
 
   app:
     name: app
-    needs: [cores, touchhle]
+    needs: [cores, alternates, touchhle]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
