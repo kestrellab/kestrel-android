@@ -2042,12 +2042,37 @@ object SelfTest {
         store.set(rules.NOTICE_KEY, null)
         com.samgoldsteinm.kestrellab.emulation.OnlineConsole.entries.forEach { store.set(rules.key(it, "all"), null) }
 
+        // The note is a dialog, a window of its own that nodes() doesn't walk: Compose names every root it makes, the dialog's too.
+        val roots = mutableListOf<androidx.compose.ui.platform.ViewRootForTest>()
+        val before = androidx.compose.ui.platform.ViewRootForTest.onViewCreatedCallback
+        androidx.compose.ui.platform.ViewRootForTest.onViewCreatedCallback = { before?.invoke(it); roots += it }
+        fun inDialog(): List<Pair<androidx.compose.ui.platform.ViewRootForTest, androidx.compose.ui.semantics.SemanticsNode>> = roots.filter { it.view.isAttachedToWindow }
+            .flatMap { root -> mutableListOf<androidx.compose.ui.semantics.SemanticsNode>().also { all ->
+                fun add(node: androidx.compose.ui.semantics.SemanticsNode) { all += node; node.children.forEach(::add) }
+                add(root.semanticsOwner.unmergedRootSemanticsNode) }.map { root to it } }
+        fun dialogShows(text: String) = inDialog().any { (_, node) -> wordsOf(node).any { text in it } }
+        suspend fun dialogPress(label: String): Boolean {
+            val (root, node) = inDialog().lastOrNull { (_, node) -> wordsOf(node).any { it == label } } ?: return false
+            val box = node.boundsInWindow
+            val began = android.os.SystemClock.uptimeMillis()
+            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                val event = android.view.MotionEvent.obtain(began, android.os.SystemClock.uptimeMillis(), action, box.center.x, box.center.y, 0)
+                event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                root.view.rootView.dispatchTouchEvent(event)
+                event.recycle()
+                delay(60)
+            }
+            delay(700)
+            return true
+        }
+
         App.open(Page.OnlineSettings); delay(1500)
         check("Settings › Online lists the community servers", shown("Nintendo Wi-Fi") && shown("Wiimmfi") && shown("WiiLink WFC"), seen("Wi-Fi"))
         shot("70-online-settings")
-        check("turning a console on first shows the note about community servers", press(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Dreamcast.featureName) && wait(5) { shown(rules.NOTICE_TITLE) }, seen("online"))
+        check("turning a console on first shows the note about community servers", press(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Dreamcast.featureName) && wait(5) { dialogShows(rules.NOTICE_TITLE) }, roots.size)
         shot("71-online-notice")
-        check("and Turn on turns it on", press("Turn on") && wait(5) { rules.noticeAccepted(store) && rules.enabledForAll(store, com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Dreamcast) })
+        check("and Turn on turns it on", dialogPress("Turn on") && wait(5) { rules.noticeAccepted(store) && rules.enabledForAll(store, com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Dreamcast) })
+        androidx.compose.ui.platform.ViewRootForTest.onViewCreatedCallback = before
         App.back(); delay(700)
 
         App.open(Page.OnlineGuide("friend")); delay(2500)
@@ -2069,6 +2094,8 @@ object SelfTest {
         }
 
         // What a game starts with, on: the PSP's WLAN, server and nickname, the GameCube's adapter and DNS server.
+        // Whatever the page did above: these check what a game starts with once online is on.
+        store.set(rules.NOTICE_KEY, "true")
         store.set(rules.key(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Psp, "nickname"), "Kestrel")
         store.set(rules.key(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.GameCube, "all"), "true")
         store.set(rules.key(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Psp, "all"), "true")

@@ -45,8 +45,15 @@ object CommunityOnline {
     fun setGameChoice(game: Game, on: Boolean?) = store.set(CommunityRules.gameKey(game.id), on?.toString())
     fun isOn(game: Game) = CommunityRules.isOn(store, game.system, game.id) && available(OnlineConsole.of(game.system))
 
-    /** melonDS DS, the DS core with Wi-Fi, is in this build. */
-    val dsCoreHere: Boolean by lazy { File(KestrelApp.context.applicationInfo.nativeLibraryDir, "lib${CommunityRules.DS_CORE}_libretro.so").isFile }
+    /** melonDS DS, the DS core with Wi-Fi, is in this build. The cores stay inside the APK, not unpacked beside it, so it is
+     *  looked for there (and in the unpacked folder, where a device unpacks them anyway). */
+    val dsCoreHere: Boolean by lazy {
+        val name = "lib${CommunityRules.DS_CORE}_libretro.so"
+        val info = KestrelApp.context.applicationInfo
+        File(info.nativeLibraryDir, name).isFile || (listOf(info.sourceDir) + info.splitSourceDirs.orEmpty()).any { apk ->
+            runCatching { java.util.zip.ZipFile(apk).use { zip -> zip.entries().asSequence().any { it.name.startsWith("lib/") && it.name.endsWith("/$name") } } }.getOrDefault(false)
+        }
+    }
 
     /** Whether this build can play the console online at all. */
     fun available(console: OnlineConsole?) = console != null && (console != OnlineConsole.Ds || dsCoreHere)
