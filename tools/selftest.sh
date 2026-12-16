@@ -54,7 +54,11 @@ run() { # <what> <seconds>
 # One part only, or several with commas, each in a fresh start of the app, for a quick look (the workflow's "only" input).
 take_dumps() { timeout 60 adb pull /sdcard/Android/data/$package/files/netdump "$out/netdump" > /dev/null 2>&1 || true; }
 if [ -n "${ONLY:-}" ]; then
-    for part in ${ONLY//,/ }; do run "$part" 1200; done
+    for part in ${ONLY//,/ }; do
+        # The phone part on a phone's screen, and the main part with its whole time, as in a whole run.
+        [ "$part" = phone ] && { device shell wm size 1080x2340; device shell wm density 420; sleep 4; }
+        run "$part" $([ "$part" = all ] && echo 2500 || echo 1200)
+    done
     take_dumps
     # A GameCube match boot after an early close (quick-close) beside a cold one (netplay-large): the same memory at every check.
     if [ -s "$out/quick-close.txt" ] && [ -s "$out/netplay-large.txt" ]; then

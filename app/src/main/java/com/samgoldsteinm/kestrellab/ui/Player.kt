@@ -169,7 +169,7 @@ fun Player(game: Game) {
         val full = touch && tv == null && TouchControls.offered(game.system) && TouchControls.fullView(game.system) && delta == null
         // Where Android's own bars still are while they show (they are hidden while playing), so nothing goes under them.
         val statusTop = WindowInsets.statusBars.getTop(density)
-        val skin = remember(game.system, size, left, right, top, touch, tv == null, look, shape, Session.wii, full, delta, ArcadeSets.playingButtons) {
+        val skin = remember(game.system, size, left, right, top, touch, tv == null, look, shape, Session.wii, full, Session.core, delta, ArcadeSets.playingButtons) {
             if (touch && tv == null && !full && delta == null) skinPlacement(game.system, look, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()),
                 left.toFloat(), right.toFloat(), if (upright) top.toFloat() else 0f, shape.takeIf { it > 0f }, Session.wii) else null
         }
@@ -183,7 +183,7 @@ fun Player(game: Game) {
             safe.getTop(density).toFloat(), safe.getRight(density, direction).toFloat(), safe.getBottom(density).toFloat(), density.density, Prefs.padSize,
             if (strip) usableShortcuts(game) else emptyList())
         val spots = room?.let { TouchControls.spots(game.system, it.wide) }
-        val plan = remember(room, spots) { room?.plan(spots.orEmpty()) }
+        val plan = remember(room, spots, Session.core) { room?.plan(spots.orEmpty()) }
         val overlayArt = rememberOverlayArt(plan, game.system, Session.wii)
         val editing = TouchControls.editing && Session.paused && room != null
         // Upright, the picture takes the top and the buttons the rest. Sideways it has the whole height.
@@ -221,7 +221,7 @@ fun Player(game: Game) {
             val bottom = size.height - with(density) { 12.dp.roundToPx() }
             if (touch && delta != null) DeltaSkinPad(delta, game)
             else if (touch && !editing) {
-                val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize, tv, skin, strip, plan, ArcadeSets.playingButtons) {
+                val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize, tv, skin, strip, plan, Session.core, ArcadeSets.playingButtons) {
                     plan?.touch ?: skin?.touchLayout() ?: touchLayout(game.system, size, left.toFloat(), right.toFloat(),
                         if (upright && tv == null) picture.bottom.toFloat() + if (strip) stripRoom else 0f else 0f, bottom.toFloat(),
                         density.density, Prefs.padSize, Session.wii)
