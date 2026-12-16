@@ -1928,7 +1928,94 @@ object SelfTest {
         discs()
         layouts()
         profiles()
+        communityOnline()
         stall(nes)
+    }
+
+    /**
+     * Online through community servers (emulation/CommunityOnline.kt): Settings › Online, its first-time note, the guide,
+     * a game's own switch and the pause menu's online entries; then what a game starts with when it is on: the options the
+     * emulator runs with and the variables the patched cores read. No server is reached: the CI's emulator has no players.
+     */
+    private suspend fun communityOnline() {
+        val online = com.samgoldsteinm.kestrellab.emulation.CommunityOnline
+        val rules = com.samgoldsteinm.kestrellab.emulation.CommunityRules
+        val store = online.store
+        fun env(name: String): String? = android.system.Os.getenv(name)
+        fun options() = Native.options().toList().chunked(2).filter { it.size == 2 }.associate { it[0] to it[1] }
+        store.set(rules.NOTICE_KEY, null)
+        com.samgoldsteinm.kestrellab.emulation.OnlineConsole.entries.forEach { store.set(rules.key(it, "all"), null) }
+
+        App.open(Page.OnlineSettings); delay(1500)
+        check("Settings › Online lists the community servers", shown("Nintendo Wi-Fi") && shown("Wiimmfi") && shown("WiiLink WFC"), seen("Wi-Fi"))
+        shot("70-online-settings")
+        check("turning a console on first shows the note about community servers", press(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Dreamcast.featureName) && wait(5) { shown(rules.NOTICE_TITLE) }, seen("online"))
+        shot("71-online-notice")
+        check("and Turn on turns it on", press("Turn on") && wait(5) { rules.noticeAccepted(store) && rules.enabledForAll(store, com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Dreamcast) })
+        App.back(); delay(700)
+
+        App.open(Page.OnlineGuide("friend")); delay(2500)
+        check("How to play online starts with playing with a friend", shown("Play online") && shown("Step 1 of"), seen("Step"))
+        shot("72-online-guide")
+        check("its other guides are a tap away", press("Wii") && wait(5) { shown("Nintendo Wi-Fi") }, seen("Step"))
+        shot("73-online-guide-wii")
+        App.back(); delay(700)
+
+        val gamecube = Library.games.firstOrNull { it.system == GameSystem.GameCube && it.fileName == "selftest.dol" }
+        val psp = Library.games.firstOrNull { it.system == GameSystem.Psp && it.fileName.startsWith("selftest") }
+        val ds = Library.games.firstOrNull { it.system == GameSystem.Ds && it.fileName.startsWith("selftest") }
+        val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" }
+        psp?.let {
+            App.open(Page.GameSettings(it.id)); delay(1500)
+            check("a PSP game's settings have its own online switch", shown(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Psp.featureName), seen("Online"))
+            shot("74-online-game-switch")
+            App.back(); delay(700)
+        }
+
+        // What a game starts with, on: the PSP's WLAN, server and nickname, the GameCube's adapter and DNS server.
+        store.set(rules.key(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Psp, "nickname"), "Kestrel")
+        store.set(rules.key(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.GameCube, "all"), "true")
+        store.set(rules.key(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Psp, "all"), "true")
+        suspend fun started(game: Game?, what: String, test: suspend () -> Unit) {
+            if (game == null) { say("no test game for $what"); return }
+            Session.play(game, fresh = true)
+            if (!wait(60) { Session.stage != Session.Stage.Loading } || Session.stage != Session.Stage.Playing) { check("$what starts", false, Session.problem); return leave() }
+            delay(1500)
+            test()
+            leave()
+        }
+        started(psp, "the PSP online") {
+            check("online, the PSP's WLAN is on with its server and nickname", options()["ppsspp_enable_wlan"] == "enabled" &&
+                env("KESTREL_PPSSPP_ADHOC_SERVER") == rules.pspServers[0].host && env("KESTREL_USERNAME") == "Kestrel",
+                "${options()["ppsspp_enable_wlan"]} ${env("KESTREL_PPSSPP_ADHOC_SERVER")} ${env("KESTREL_USERNAME")}")
+            check("rewind and the timeline are off online", Session.community && !Session.canRewind && !Session.canOpenTimeline)
+        }
+        started(gamecube, "the GameCube online") {
+            check("online, the GameCube's built-in adapter is plugged in, with Schtserv's DNS server", options()["dolphin_gc_sp1"] == "12" &&
+                env("KESTREL_BBA_DNS") == rules.DEFAULT_GAMECUBE_DNS, "${options()["dolphin_gc_sp1"]} ${env("KESTREL_BBA_DNS")}")
+        }
+        if (online.dsCoreHere) {
+            store.set(rules.key(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Ds, "all"), "true")
+            started(ds, "the DS online") {
+                val server = online.chosen()
+                check("online, a DS game runs on melonDS DS", Native.coreName().contains("melonDS DS"), Native.coreName())
+                check("with its Wi-Fi through the chosen community server", options()["melonds_network_mode"] == "indirect" &&
+                    options()["melonds_firmware_wfc_dns"] == server?.dns && rules.isPublicIPv4(server?.dns.orEmpty()), "${options()["melonds_firmware_wfc_dns"]} ${server?.id}")
+            }
+        } else say("this build has no melonDS DS: the DS's online start isn't tried")
+
+        // Off again: every variable cleared for a game that isn't online.
+        com.samgoldsteinm.kestrellab.emulation.OnlineConsole.entries.forEach { store.set(rules.key(it, "all"), null) }
+        started(nes, "the NES test program") {
+            check("a game not online leaves every online variable cleared", rules.ENVIRONMENT.all { env(it) == null } && !Session.community,
+                rules.ENVIRONMENT.filter { env(it) != null })
+            Session.pause(); delay(1500)
+            check("the pause menu offers to play online with a friend", shown("Play online with a friend"), seen("online"))
+            shot("75-pause-play-online")
+            Session.resume()
+        }
+        store.set(rules.key(com.samgoldsteinm.kestrellab.emulation.OnlineConsole.Psp, "nickname"), null)
+        store.set(rules.NOTICE_KEY, null)
     }
 
     private suspend fun nesFeatures(game: Game) {
