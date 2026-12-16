@@ -5,7 +5,10 @@ import sys
 
 
 def nes() -> bytes:
-    """A blue screen and a steady tone. Pressing A turns it red for good, so a save state can be told from now."""
+    """A blue screen and a steady tone. Pressing A turns it red for good, so a save state can be told from now. For the
+    self-test's features part, it also counts its frames at $0010-$0011; reads $0300 every frame, which it set to 0 and
+    never writes again, copies it to $0302 and turns the screen green when it is $5A (a cheat's doing); and keeps "KSTL"
+    and a count of its starts at $6000, in its battery-kept memory: an in-game save of its own."""
     # iNES header: 1 x 16 KB PRG, 1 x 8 KB CHR, mapper 0, battery-backed PRG RAM.
     header = b"NES\x1a" + bytes([1, 1, 0x02, 0x00]) + bytes(8)
     prg = bytearray(16384)
@@ -14,20 +17,34 @@ def nes() -> bytes:
     def store(value, address):
         return bytes([0xA9, value, 0x8D, address & 255, address >> 8])  # LDA #value, STA address
 
+    def sta(address):
+        return bytes([0x8D, address & 255, address >> 8])
+
     def backdrop(colour):
         return store(0x3F, 0x2006) + store(0, 0x2006) + store(colour, 0x2007) + store(0, 0x2006) + store(0, 0x2006)
 
-    code = bytes([0x78, 0xD8]) + store(0, 0x2000) + store(0, 0x2001) + vblank + vblank + backdrop(0x11) + store(0x08, 0x2001)
+    code = bytes([0x78, 0xD8]) + store(0, 0x2000) + store(0, 0x2001) + vblank + vblank
+    code += bytes([0xA9, 0x00]) + sta(0x10) + sta(0x11) + sta(0x300) + sta(0x301) + sta(0x302)
+    for i, c in enumerate(b"KSTL"):
+        code += store(c, 0x6000 + i)
+    code += bytes([0xEE, 0x04, 0x60])  # INC $6004: one more start
+    code += backdrop(0x11) + store(0x08, 0x2001)
     # The first pulse channel: half duty, full volume, about 440 Hz.
     code += store(1, 0x4015) + store(0xBF, 0x4000) + store(0, 0x4001) + store(0xFD, 0x4002) + store(0, 0x4003)
     loop = 0xC000 + len(code)
+    code += vblank
+    code += bytes([0xE6, 0x10, 0xD0, 0x02, 0xE6, 0x11])  # INC $10, BNE over, INC $11
     read = store(1, 0x4016) + store(0, 0x4016) + bytes([0xAD, 0x16, 0x40, 0x29, 0x01])  # the first bit read is A
-    code += read + bytes([0xF0, (-(len(read) + 2)) & 255])  # BEQ: not pressed, look again
-    code += vblank + backdrop(0x16) + bytes([0x4C, loop & 255, loop >> 8])
+    code += read + bytes([0xF0, 0x05]) + store(1, 0x301)  # BEQ over: not pressed; else A was pressed, for good
+    code += bytes([0xA2, 0x11])  # LDX #$11: blue
+    code += bytes([0xAD, 0x00, 0x03]) + sta(0x302) + bytes([0xC9, 0x5A, 0xD0, 0x02, 0xA2, 0x1A])  # LDA $0300, STA $0302, CMP #$5A, BNE, LDX #$1A: green
+    code += bytes([0xAD, 0x01, 0x03, 0xF0, 0x02, 0xA2, 0x16])  # LDA $0301, BEQ, LDX #$16: red
+    code += store(0x3F, 0x2006) + store(0, 0x2006) + bytes([0x8E, 0x07, 0x20]) + store(0, 0x2006) + store(0, 0x2006)  # STX $2007
+    code += bytes([0x4C, loop & 255, loop >> 8])
+    assert len(code) < 0x3F00
     prg[0:len(code)] = code
-    prg[0x100] = 0x40  # RTI
-    prg[0x3FFA:0x4000] = bytes([0x00, 0xC1, 0x00, 0xC0, 0x00, 0xC1])  # NMI, RESET, IRQ
-    assert len(code) < 0x100
+    prg[0x3F00] = 0x40  # RTI
+    prg[0x3FFA:0x4000] = bytes([0x00, 0xFF, 0x00, 0xC0, 0x00, 0xFF])  # NMI, RESET, IRQ
     return header + bytes(prg) + bytes(8192)
 
 
@@ -690,7 +707,11 @@ MORE = {
     "selftest.p8": lambda: b"pico-8 cartridge // http://www.pico-8.com\nversion 41\n__lua__\nfunction _draw()\n cls(12)\nend\n",
     "selftest.tic": tic, "selftest.wasm": wasm4, "selftest.uw8": lambda: wasm(b"upd", b"", 4), "selftest.gtr": gametank,
     "selftest.nx": lambda: b"#1:MAIN PROGRAM\nCLS\nDO\nWAIT VBL\nLOOP\n", "selftest.hex": lambda: b":02000000FFCF30\n:00000001FF\n",
-    "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc, "PSP/selftest.iso": psp_disc, "selftest.dol": gamecube, "Wii/selftest.dol": lambda: gamecube(True), "selftest.3dsx": n3ds,
+    "selftest.z64": n64, "PS1/selftest.cue": lambda: cue("game.bin", "MODE2/2352"), "PS1/game.bin": ps1_disc,
+    # A game of two discs, for Switch disc: a .m3u of two sheets, each with its own copy of the PlayStation program.
+    "Two Discs/Kestrel Two Discs.m3u": lambda: b"Kestrel Two Discs (Disc 1).cue\nKestrel Two Discs (Disc 2).cue\n",
+    "Two Discs/Kestrel Two Discs (Disc 1).cue": lambda: cue("disc1.bin", "MODE2/2352"), "Two Discs/disc1.bin": ps1_disc,
+    "Two Discs/Kestrel Two Discs (Disc 2).cue": lambda: cue("disc2.bin", "MODE2/2352"), "Two Discs/disc2.bin": ps1_disc, "PSP/selftest.iso": psp_disc, "selftest.dol": gamecube, "Wii/selftest.dol": lambda: gamecube(True), "selftest.3dsx": n3ds,
     "Sega CD/selftest.iso": lambda: stir_mcd(), "MSX/selftest.rom": lambda: stir_msx(),
     # Only found, not played: the CI's emulator can't run these two consoles' emulators (an empty package, an empty archive).
     "selftest.vpk": lambda: b"PK\x05\x06" + bytes(18), "selftest.wua": lambda: bytes(4096),

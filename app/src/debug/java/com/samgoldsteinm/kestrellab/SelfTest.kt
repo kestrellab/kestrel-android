@@ -33,6 +33,8 @@ import com.samgoldsteinm.kestrellab.emulation.PictureShape
 import com.samgoldsteinm.kestrellab.emulation.Room
 import com.samgoldsteinm.kestrellab.emulation.RunAhead
 import com.samgoldsteinm.kestrellab.emulation.SaveStates
+import com.samgoldsteinm.kestrellab.emulation.Shortcut
+import com.samgoldsteinm.kestrellab.emulation.PictureAdjust
 import com.samgoldsteinm.kestrellab.emulation.ScreenEffect
 import com.samgoldsteinm.kestrellab.emulation.Session
 import com.samgoldsteinm.kestrellab.emulation.SoundLatency
@@ -148,14 +150,17 @@ object SelfTest {
         // Android makes the window again when the system changes under it, as it does while it starts up. Touches go to the newest.
         if (screen != null && screen !== activity) say("the window was made again")
         screen = activity
-        val what = activity.intent.getStringExtra("selftest") ?: return
+        // A part that ends a game from its not-responding card goes on in the app's next start (Watchdog.endGame starts it again).
+        val next = File(KestrelApp.context.filesDir, NEXT).takeIf { it.isFile }?.let { file -> file.readText().also { file.delete() } }?.lines()
+        val what = activity.intent.getStringExtra("selftest") ?: next?.firstOrNull() ?: return
+        if (activity.intent.getStringExtra("selftest") == null) failures = next?.getOrNull(1)?.toIntOrNull() ?: 0
         activity.intent.removeExtra("selftest")
         // The test is stopped from outside between its parts, sometimes mid-game: what that leaves is said, not asked about.
         com.samgoldsteinm.kestrellab.emulation.Reports.pending?.let { say("a report was waiting from the last run: ${it.lineSequence().first()}") }
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "features-after" -> featuresAfter(); else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -1649,6 +1654,541 @@ object SelfTest {
         }
     }
 
+    // ---- The features part: what the pause menu, the shortcuts and the game's page do, driven and checked ----------------
+
+    private const val NEXT = "selftest-next.txt"
+
+    /** Every node of what Compose shows in the app's window, the way the test tools see it. */
+    private fun nodes(): List<androidx.compose.ui.semantics.SemanticsNode> {
+        val found = mutableListOf<androidx.compose.ui.semantics.SemanticsNode>()
+        fun add(node: androidx.compose.ui.semantics.SemanticsNode) { found += node; node.children.forEach(::add) }
+        fun walk(view: android.view.View) {
+            if (view is androidx.compose.ui.node.RootForTest) add(view.semanticsOwner.unmergedRootSemanticsNode)
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+        }
+        screen?.window?.decorView?.let(::walk)
+        return found
+    }
+
+    /** A node's words: its text and what it says to a screen reader. */
+    private fun wordsOf(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+        node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { it.text } +
+            node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription).orEmpty()
+
+    /** Whether some words on screen hold `text`. */
+    private fun shown(text: String) = nodes().any { node -> wordsOf(node).any { text in it } }
+
+    /** The first words on screen that hold `text`, to say what was seen. */
+    private fun seen(text: String) = nodes().flatMap(::wordsOf).firstOrNull { text in it }
+
+    /** A finger on what shows exactly these words (a button's label or icon); false when nothing does. */
+    private suspend fun press(label: String): Boolean {
+        val node = nodes().lastOrNull { node -> wordsOf(node).any { it == label } } ?: return false
+        val box = node.boundsInWindow
+        if (box.width <= 0f || box.height <= 0f) return false
+        val view = screen?.window?.decorView ?: return false
+        val began = android.os.SystemClock.uptimeMillis()
+        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            val event = android.view.MotionEvent.obtain(began, android.os.SystemClock.uptimeMillis(), action, box.center.x, box.center.y, 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            view.dispatchTouchEvent(event)
+            event.recycle()
+            delay(60)
+        }
+        delay(700)
+        return true
+    }
+
+    /** The game's picture as it is on the screen (the surface it is drawn on), or null. */
+    private suspend fun onScreen(): android.graphics.Bitmap? {
+        var surface: android.view.SurfaceView? = null
+        fun walk(view: android.view.View) {
+            if (view is android.view.SurfaceView && view.width > 0) surface = view
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+        }
+        screen?.window?.decorView?.let(::walk)
+        val view = surface ?: return null
+        val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+        val done = kotlinx.coroutines.CompletableDeferred<Int>()
+        android.view.PixelCopy.request(view, bitmap, { done.complete(it) }, android.os.Handler(android.os.Looper.getMainLooper()))
+        return if (kotlinx.coroutines.withTimeoutOrNull(5000) { done.await() } == android.view.PixelCopy.SUCCESS) bitmap else null
+    }
+
+    /** The average colour of a small square of a picture, as 0xRRGGBB; 0 outside it. */
+    private fun colourAt(picture: android.graphics.Bitmap, x: Float, y: Float): Int {
+        var r = 0; var g = 0; var b = 0; var n = 0
+        for (dx in -3..3) for (dy in -3..3) {
+            val px = x.toInt() + dx; val py = y.toInt() + dy
+            if (px !in 0 until picture.width || py !in 0 until picture.height) continue
+            val c = picture.getPixel(px, py)
+            r += (c shr 16) and 255; g += (c shr 8) and 255; b += c and 255; n++
+        }
+        return if (n == 0) 0 else ((r / n) shl 16) or ((g / n) shl 8) or (b / n)
+    }
+
+    /** Where the host put the game's picture on the surface, in pixels: left, top, width, height. */
+    private fun placed(): FloatArray? {
+        val a = Native.onPicture(0f, 0f) ?: return null
+        val b = Native.onPicture(1f, 1f) ?: return null
+        val w = 1f / (b[0] - a[0])
+        val h = 1f / (b[1] - a[1])
+        return floatArrayOf(-a[0] * w, -a[1] * h, w, h)
+    }
+
+    /** The NES test program's frame counter ($0010-$0011), from the console's memory. */
+    private fun counter(): Int? {
+        val memory = Native.memoryPiece(0, 1) ?: return null
+        if (memory.size < 0x400) return null
+        return (memory[0x10].toInt() and 255) or ((memory[0x11].toInt() and 255) shl 8)
+    }
+
+    private fun ram(at: Int): Int? = Native.memoryPiece(0, 1)?.getOrNull(at)?.toInt()?.and(255)
+
+    private fun green(colour: Int) = ((colour shr 8) and 255) > 120 && (colour shr 16) < 120 && (colour and 255) < 120
+
+    /** The test games, put in the library when this part runs on its own on a fresh install. */
+    private suspend fun library() {
+        if (Library.games.any { it.fileName == "selftest.nes" }) return
+        TestFolder.fill()
+        Library.addFolder(DocumentsContract.buildTreeDocumentUri("${KestrelApp.context.packageName}.test", "root"))
+        wait(90) { Library.games.size >= TestFolder.expected && Library.progress == null }
+        check("the test games are in the library", Library.games.any { it.fileName == "selftest.nes" }, Library.games.size)
+    }
+
+    /**
+     * The features part ("features"): timeline and auto saves, cheats, the shortcuts strip, Pass Player 1, Adjust picture
+     * and ambient glow on the NES test program; then save export, Switch disc, the DS's layouts, the performance profile and
+     * widescreen; then a game that stops making pictures, ended from its card, which starts the app again ("features-after").
+     */
+    private suspend fun features() {
+        library()
+        App.open(Page.Welcome); delay(1500)
+        check("the welcome tour opens on its first page", shown("Welcome to Kestrel Lab"), seen("Welcome"))
+        shot("60-welcome"); App.back(); delay(700)
+        App.open(Page.AddingGames); delay(1500)
+        check("Adding games explains the three ways", shown("Add the games you own in one of three ways"), seen("Add the games"))
+        App.back(); delay(700)
+        val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("the NES test program is there", false)
+        nesFeatures(nes)
+        exports(nes)
+        discs()
+        layouts()
+        profiles()
+        stall(nes)
+    }
+
+    private suspend fun nesFeatures(game: Game) {
+        withContext(Dispatchers.IO) { SaveStates.folder(game.id).deleteRecursively() }
+        Prefs.autoSave = 2
+        Prefs.shortcutsShown = true
+        Prefs.shortcutSlots = ""
+        Session.play(game, fresh = true)
+        if (!wait(30) { Session.stage == Session.Stage.Playing }) { Prefs.autoSave = 30; return check("the NES test program starts", false, Session.problem) }
+        delay(2000)
+        check("the NES test program counts its frames in memory", counter().let { it != null && it > 10 }, counter())
+
+        // Cheats: a code that makes the program read $5A at $0300, which turns its screen green.
+        val code = com.samgoldsteinm.kestrellab.emulation.CheatCodes.canonical(GameSystem.Nes, "0300:5A")
+        check("a cheat code is accepted for the NES", code != null, code)
+        com.samgoldsteinm.kestrellab.emulation.Cheats.save(game, listOf(com.samgoldsteinm.kestrellab.emulation.Cheat("Green", code ?: "0300:5A", enabled = true)))
+        check("a cheat turned on changes what the game reads", wait(5) { ram(0x302) == 0x5A }, ram(0x302))
+        check("and what it shows", wait(5) { green(middle()) }, "#%06X".format(middle()))
+        shot("61-cheat-on")
+        com.samgoldsteinm.kestrellab.emulation.Cheats.save(game, com.samgoldsteinm.kestrellab.emulation.Cheats.saved(game.id).map { it.copy(enabled = false) })
+        check("turned off, the game reads its own value again", wait(5) { ram(0x302) == 0 && blue(middle()) }, "${ram(0x302)}, #%06X".format(middle()))
+        com.samgoldsteinm.kestrellab.emulation.Cheats.save(game, emptyList())
+
+        // Auto saves every 2 seconds for the timeline, then the timeline itself.
+        check("auto saves are made while it plays", wait(20) { SaveStates.list(game.id).count { it.series } >= 3 }, SaveStates.list(game.id).map { it.file.name })
+        Prefs.autoSave = 0
+        delay(2500)
+        val series = SaveStates.list(game.id).filter { it.series }.sortedBy { it.time }
+        Session.openTimeline()
+        check("the timeline opens", wait(5) { Session.timeline && Session.paused })
+        delay(1500)
+        val now = counter() ?: 0
+        val oldest = series.first()
+        val label = java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(oldest.time))
+        shot("62-timeline")
+        val picked = press(label) && press("Play from here")
+        check("a save on the timeline is picked and played from by touch", picked, label)
+        if (!picked) Session.playFrom(oldest, test = false)
+        check("the game plays on from it", wait(10) { !Session.paused && !Session.timeline }, App.notice)
+        val back = counter() ?: -1
+        check("from an older place: the frame counter went back", back in 0 until now - 60, "$now to $back")
+        delay(1500)
+        // Test: where the game is now goes on the timeline first.
+        val before = SaveStates.list(game.id).filter { it.series }.maxOf { it.number }
+        Session.openTimeline()
+        wait(5) { Session.timeline }
+        delay(1500)
+        val place = counter() ?: 0
+        val tested = press(label) && press("Test")
+        check("Test is pressed on a save", tested)
+        if (!tested) Session.playFrom(oldest, test = true)
+        check("the tested save plays", wait(10) { !Session.paused && !Session.timeline } && (counter() ?: Int.MAX_VALUE) < place, "${counter()} after $place, ${App.notice}")
+        val kept = SaveStates.list(game.id).filter { it.series }.maxByOrNull { it.number }
+        check("Test keeps the place the game was at on the timeline", kept != null && kept.number == before + 1, kept?.file?.name)
+        if (kept != null) {
+            Session.playFrom(kept, test = false)
+            wait(10) { !Session.paused }
+            delay(300)
+            val again = counter() ?: -1
+            check("and playing from it goes back there", again in place..place + 90, "$place, then $again")
+        }
+
+        // The shortcuts strip, each tapped where it shows.
+        delay(1500)
+        shot("63-shortcuts")
+        val manual = SaveStates.list(game.id).count { !it.automatic }
+        check("Save state on the strip saves", press(Shortcut.Save.label) && wait(10) { SaveStates.list(game.id).count { !it.automatic } == manual + 1 }, SaveStates.list(game.id).map { it.file.name })
+        val saved = SaveStates.list(game.id).first { !it.automatic }
+        check("the save state is written whole", saved.file.length() > 1000 && saved.core == Native.coreName(), "${saved.file.length()} bytes, ${saved.core}")
+        val at = counter() ?: 0
+        delay(1500)
+        Pads.touch(Pad.A); delay(400); Pads.touch(0); delay(500)
+        check("A turns the screen red", red(middle()) && ram(0x301) == 1, "#%06X".format(middle()))
+        check("Load last save on the strip loads it", press(Shortcut.Load.label) && wait(5) { blue(middle()) && ram(0x301) == 0 }, "#%06X".format(middle()))
+        check("the loaded state is the one saved", (counter() ?: -1) in at - 60..at + 60, "saved near $at, now ${counter()}")
+        suspend fun rate(): Double { val from = Native.frames(); val began = System.nanoTime(); delay(3000); return (Native.frames() - from) / ((System.nanoTime() - began) / 1e9) }
+        val normal = rate()
+        check("Fast forward on the strip doubles the speed", press(Shortcut.FastForward.label) && Session.speed == 2f, Session.speed)
+        val fast = rate()
+        say("frames a second: %.1f, fast forward %.1f".format(normal, fast))
+        // The CI's emulator can't always play faster than the console: then only the setting is checked.
+        if (normal > 45) check("and the game runs faster", fast > normal * 1.3, "%.1f to %.1f".format(normal, fast))
+        check("tapped again, it is back to normal", press(Shortcut.FastForward.label) && Session.speed == 1f, Session.speed)
+        Session.holdFast(true)
+        check("a controller's fast-forward button: twice the speed while held", Session.speed == 2f, Session.speed)
+        Session.holdFast(false)
+        check("and as it was when let go", Session.speed == 1f, Session.speed)
+        check("Quick rewind on the strip opens rewind", press(Shortcut.QuickRewind.label) && wait(5) { Session.rewinding }, Session.rewinding)
+        check("with moments to go back to", wait(15) { RewindPlace.count > 0 }, RewindPlace.count)
+        shot("64-quick-rewind")
+        Session.closeRewind(); Session.resume(); delay(1000)
+        Prefs.shortcutSlots = Shortcut.write(listOf(Shortcut.Screenshot, Shortcut.Timeline, Shortcut.Menu, Shortcut.None))
+        delay(1500)
+        fun pictures(): List<Pair<Uri, String>> = KestrelApp.context.contentResolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(android.provider.MediaStore.Images.Media._ID, android.provider.MediaStore.Images.Media.DISPLAY_NAME),
+            "${android.provider.MediaStore.Images.Media.RELATIVE_PATH} LIKE ?", arrayOf("Pictures/${com.samgoldsteinm.kestrellab.emulation.Screenshots.FOLDER}%"), null)?.use { rows ->
+            buildList { while (rows.moveToNext()) add(android.content.ContentUris.withAppendedId(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, rows.getLong(0)) to rows.getString(1)) }
+        }.orEmpty()
+        val had = withContext(Dispatchers.IO) { pictures() }
+        check("Screenshot on the strip saves a picture to Pictures, Kestrel Lab", press(Shortcut.Screenshot.label) && wait(10) { pictures().size == had.size + 1 }, App.notice)
+        val taken = withContext(Dispatchers.IO) { pictures() }.filter { it !in had }
+        taken.firstOrNull()?.let { (uri, name) ->
+            val picture = withContext(Dispatchers.IO) { KestrelApp.context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } }
+            val colour = picture?.let { colourAt(it, it.width / 2f, it.height / 2f) } ?: 0
+            check("named for the game, with the game's picture in it", name.startsWith(game.title) && blue(colour), "$name, #%06X".format(colour))
+            withContext(Dispatchers.IO) { KestrelApp.context.contentResolver.delete(uri, null, null) }
+        }
+        check("Rewind timeline on the strip opens the timeline", press(Shortcut.Timeline.label) && wait(5) { Session.timeline }, Session.timeline)
+        Session.closeTimeline(); Session.resume(); delay(800)
+        check("Game menu on the strip pauses", press(Shortcut.Menu.label) && wait(5) { Session.paused }, Session.paused)
+        Session.resume(); delay(800)
+        Prefs.shortcutSlots = ""
+
+        pictureAndGlow(game)
+        passPlayerOne()
+        leave()
+        Prefs.autoSave = 30
+        // How it runs here: the session was long enough to measure.
+        val record = com.samgoldsteinm.kestrellab.emulation.FrameRates.get(game.id)
+        check("the session's speed was measured", record != null && record.typical > 0f, record)
+        App.open(Page.GameDetails(game.id)); delay(2500)
+        check("the game's page says how it ran here", wait(10) { shown("Usually ") && shown("fps") }, seen("Usually") ?: seen("Play it for"))
+        check("with a verdict", shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Well.words) || shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Slow.words), seen("here"))
+        shot("68-how-it-runs"); App.back(); delay(700)
+    }
+
+    /** Adjust picture (smaller and moved) and ambient glow, seen in the pixels of the screen. */
+    private suspend fun pictureAndGlow(game: Game) {
+        val sideways = KestrelApp.context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        Prefs.ambientGlow = false; Session.applyArea(); delay(1200)
+        val usual = placed() ?: return check("the picture's place is known", false)
+        val first = onScreen() ?: return check("the screen's picture can be read", false)
+        check("the picture is where the host put it", blue(colourAt(first, usual[0] + usual[2] / 2, usual[1] + usual[3] / 2)), "#%06X at %s".format(colourAt(first, usual[0] + usual[2] / 2, usual[1] + usual[3] / 2), usual.toList()))
+        // As the player does: the pause menu's Adjust picture, over the paused game.
+        Session.pause(); delay(1500)
+        val opened = press("Adjust picture") && PictureAdjust.editing != null
+        check("Adjust picture opens from the pause menu", opened)
+        if (!opened) PictureAdjust.begin(game, sideways)
+        PictureAdjust.nudge(zoomBy = 0.6f)
+        delay(800)
+        val small = placed() ?: usual
+        check("Adjust picture makes it smaller", kotlin.math.abs(small[2] - usual[2] * 0.6f) < usual[2] * 0.05f, "${usual.toList()} to ${small.toList()}")
+        // Where the picture was and is no more: the bars around it, black without the glow.
+        val barX = usual[0] + usual[2] * 0.08f
+        val barY = usual[1] + usual[3] / 2
+        var now = onScreen()
+        val dark = now?.let { colourAt(it, barX, barY) } ?: -1
+        check("the space it left is black without ambient glow", dark in 0..0x101010 || (dark shr 16 and 255) + (dark shr 8 and 255) + (dark and 255) < 40, "#%06X".format(dark))
+        check("and the smaller picture is drawn there", now?.let { blue(colourAt(it, small[0] + small[2] / 2, small[1] + small[3] / 2)) } == true)
+        shot("65-adjust-smaller")
+        Prefs.ambientGlow = true; Session.applyArea(); delay(1500)
+        now = onScreen()
+        val glow = now?.let { colourAt(it, barX, barY) } ?: 0
+        check("ambient glow fills it with the game's colours", (glow and 255) > 24 && (glow and 255) > (glow shr 16 and 255), "#%06X".format(glow))
+        shot("66-ambient-glow")
+        PictureAdjust.nudge(dx = 0.15f)
+        delay(800)
+        val moved = placed() ?: small
+        check("Adjust picture moves it", kotlin.math.abs(moved[0] - small[0] - 0.15f * PictureAdjust.width) < 6f, "${small[0]} to ${moved[0]}, a space ${PictureAdjust.width} wide")
+        now = onScreen()
+        check("and it is drawn where it was moved", now?.let { blue(colourAt(it, moved[0] + moved[2] * 0.9f, moved[1] + moved[3] / 2)) } == true)
+        val kept = press("Save") && PictureAdjust.editing == null
+        check("Save keeps it", kept)
+        if (!kept) PictureAdjust.finish(save = true)
+        check("its place is kept for the game", (if (sideways) GameSettings[game].pictureSideways else GameSettings[game].pictureUpright)?.zoom?.let { kotlin.math.abs(it - 0.6f) < 0.01f } == true,
+            GameSettings[game].let { if (sideways) it.pictureSideways else it.pictureUpright })
+        delay(1200)
+        check("the pause menu's Glow turns the glow off", press("Glow") && !Prefs.ambientGlow, Prefs.ambientGlow)
+        check("and on", press("Glow") && Prefs.ambientGlow, Prefs.ambientGlow)
+        check("the pause menu's Reset picture is pressed", press("Reset picture"))
+        if (GameSettings[game].pictureSideways != null || GameSettings[game].pictureUpright != null) PictureAdjust.resetAll(game)
+        delay(800)
+        check("Reset picture puts it back", placed()?.let { kotlin.math.abs(it[2] - usual[2]) < 2f } == true, placed()?.toList())
+        Session.resume(); delay(800)
+    }
+
+    /** Two phones as controllers: Pass Player 1 in the pause menu hands the first seat to the second. */
+    private suspend fun passPlayerOne() {
+        PhonePads.turn(true)
+        if (!wait(10) { PhonePads.running }) return check("phones can join for Pass Player 1", false, PhonePads.problem)
+        val one = TestPad(PhonePads.code)
+        check("a first phone joins", wait(10) { PhonePads.names.size == 1 }, one.said.toList())
+        val first = PhonePads.names.keys.single()
+        val two = TestPad(PhonePads.code)
+        check("a second phone joins", wait(10) { PhonePads.names.size == 2 }, two.said.toList())
+        val second = PhonePads.names.keys.first { it != first }
+        check("as player 2", Pads.player(first) == 1 && Pads.player(second) == 2, "${Pads.player(first)} ${Pads.player(second)}")
+        Session.pause(); delay(1500)
+        shot("67-pass-player-one")
+        val tapped = press("Pass Player 1")
+        check("Pass Player 1 shows in the pause menu with two controllers, and is pressed", tapped)
+        if (!tapped) Pads.passPlayerOne()
+        check("the second phone is player 1, and the first player 2", Pads.player(second) == 1 && Pads.player(first) == 2, "${Pads.player(first)} ${Pads.player(second)}")
+        Session.resume(); delay(600)
+        two.held = 1 shl 14
+        check("the new player 1's buttons are player 1's", wait(5) { (Pads.first[0] and Pad.RIGHT) != 0 }, Pads.first.toList())
+        two.held = 0
+        one.held = 1 shl 14
+        delay(800)
+        check("and the old player 1's are not", (Pads.first[0] and Pad.RIGHT) == 0, Pads.first.toList())
+        one.held = 0
+        one.close(); two.close()
+        wait(8) { PhonePads.names.isEmpty() }
+        PhonePads.turn(false)
+        wait(5) { !PhonePads.running }
+        Session.resume(); delay(500)
+    }
+
+    /** Save export through its own code: a cartridge save, a PlayStation card and a GameCube card, byte for byte. */
+    private suspend fun exports(nes: Game) {
+        val context = KestrelApp.context
+        val work = File(context.cacheDir, "selftest-export").apply { deleteRecursively(); mkdirs() }
+        suspend fun take(game: Game, title: String): ByteArray? {
+            val choice = withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.library.SaveExport.groups(game) }.flatMap { it.choices }.firstOrNull { it.title == title }
+                ?: return null
+            val made = com.samgoldsteinm.kestrellab.library.SaveExport.make(game, choice) ?: return null
+            // Where the player would pick: here a file of our own, through the same copy.
+            val to = File(work, choice.name)
+            withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.library.SaveExport.copy(made, Uri.fromFile(to)) }
+            return to.readBytes()
+        }
+        // The NES program's own battery save ("KSTL" and a count of starts), written by the emulator when the game closed.
+        val battery = File(context.filesDir, "Saves/${nes.id}.sav")
+        check("the NES program's in-game save is kept", wait(10) { battery.isFile && String(battery.readBytes().copyOf(4)) == "KSTL" }, battery.length())
+        val sav = take(nes, ".sav")
+        check("a cartridge save is exported as .sav, byte for byte", sav != null && sav.contentEquals(battery.readBytes()), sav?.size)
+        check("and as .srm", take(nes, ".srm")?.contentEquals(battery.readBytes()) == true)
+
+        val ps1 = Library.games.firstOrNull { it.system == GameSystem.Ps1 && it.fileName == "selftest.cue" }
+        if (ps1 == null) check("the PlayStation test disc is there", false) else {
+            val file = File(context.filesDir, "Saves/${ps1.id}.sav")
+            val kept = file.takeIf { it.isFile }?.readBytes()
+            val blocks = ByteArray(0x2000) { (it * 7 + 3).toByte() }.also { it[0] = 'S'.code.toByte(); it[1] = 'C'.code.toByte() }
+            val card = com.samgoldsteinm.kestrellab.library.SaveFormats.ps1Put(com.samgoldsteinm.kestrellab.library.SaveFormats.ps1Format(),
+                com.samgoldsteinm.kestrellab.library.SaveFormats.Ps1Save("BASLUS-99999KESTREL", blocks))!!
+            file.parentFile!!.mkdirs(); file.writeBytes(card)
+            check("a PlayStation card is exported whole as .mcd", take(ps1, ".mcd")?.contentEquals(card) == true)
+            val single = take(ps1, "BASLUS-99999KESTREL")
+            check("and one save of it as .mcs", single != null && com.samgoldsteinm.kestrellab.library.SaveFormats.ps1Single("mcs", single)?.blocks?.contentEquals(blocks) == true, single?.size)
+            if (kept != null) file.writeBytes(kept) else file.delete()
+        }
+
+        val gc = Library.games.firstOrNull { it.system == GameSystem.GameCube && it.fileName == "selftest.dol" }
+        if (gc == null) check("the GameCube test program is there", false) else {
+            val folder = File(context.filesDir, "Saves/${gc.id}/User/GC/USA/Card A")
+            val made = !folder.exists()
+            folder.mkdirs()
+            val gci = ByteArray(0x40 + 0x2000) { if (it >= 0x40) (it * 13 + 1).toByte() else 0 }.also { data ->
+                "KSTE01".toByteArray().copyInto(data, 0); data[6] = 0xFF.toByte(); "Kestrel test save".toByteArray().copyInto(data, 8); data[0x39] = 1
+            }
+            val file = File(folder, "01-KSTE-Kestrel test save.gci").apply { writeBytes(gci) }
+            check("a GameCube save is exported as .gci", take(gc, "Kestrel test save")?.contentEquals(gci) == true)
+            val raw = take(gc, ".raw")
+            val back = raw?.let { com.samgoldsteinm.kestrellab.library.SaveFormats.cardSaves(it) }
+            check("and on a whole card as .raw, which reads back the same save", back != null && back.size == 1 && back[0].bytes.copyOfRange(0x40, back[0].bytes.size).contentEquals(gci.copyOfRange(0x40, gci.size)) &&
+                back[0].code == "KSTE" && back[0].name == "Kestrel test save", "${raw?.size} bytes, ${back?.map { it.name }}")
+            file.delete()
+            if (made) File(context.filesDir, "Saves/${gc.id}/User/GC/USA").deleteRecursively()
+        }
+        work.deleteRecursively()
+    }
+
+    /** Switch disc, with a set of two discs of our own in a .m3u. */
+    private suspend fun discs() {
+        val set = Library.games.firstOrNull { it.extension == "m3u" } ?: return check("a game of two discs (.m3u) is in the library", false, Library.games.filter { it.system == GameSystem.Ps1 }.map { it.fileName })
+        check("the .m3u's discs are one game", Library.games.none { it.fileName.startsWith("Kestrel Two Discs (Disc") }, Library.games.filter { "Two Discs" in it.fileName }.map { it.fileName })
+        Session.play(set, fresh = true)
+        if (!wait(60) { Session.stage != Session.Stage.Loading } || Session.stage != Session.Stage.Playing) { check("the game of two discs starts", false, Session.problem); return leave() }
+        check("it starts with both discs, the first in", wait(10) { com.samgoldsteinm.kestrellab.emulation.DiscSwitch.discs == (1 to 2) }, com.samgoldsteinm.kestrellab.emulation.DiscSwitch.discs)
+        Session.pause(); delay(1200)
+        shot("70-switch-disc")
+        check("the pause menu shows which disc is in", shown("1 of 2"), seen(" of "))
+        val switched = press("Disc")
+        check("its Disc button is pressed", switched)
+        if (!switched) com.samgoldsteinm.kestrellab.emulation.DiscSwitch.next()
+        check("Switch disc puts the second in", wait(10) { com.samgoldsteinm.kestrellab.emulation.DiscSwitch.discs == (2 to 2) }, com.samgoldsteinm.kestrellab.emulation.DiscSwitch.discs)
+        check("as the emulator says", Native.discs()?.getOrNull(1) == 1, Native.discs()?.toList())
+        com.samgoldsteinm.kestrellab.emulation.DiscSwitch.next()
+        check("and again goes round to the first", wait(10) { Native.discs()?.getOrNull(1) == 0 }, Native.discs()?.toList())
+        Session.resume()
+        leave()
+    }
+
+    /** The DS's two screens in each layout: the picture's shape, both screens drawn. */
+    private suspend fun layouts() {
+        val ds = Library.games.firstOrNull { it.system == GameSystem.Ds && it.fileName.startsWith("selftest") } ?: return check("the DS test program is there", false)
+        Session.play(ds, fresh = true)
+        if (!wait(60) { Session.stage != Session.Stage.Loading } || Session.stage != Session.Stage.Playing) { check("the DS starts for its layouts", false, Session.problem); return leave() }
+        wait(20) { blue(middle()) }
+        val expected = mapOf(com.samgoldsteinm.kestrellab.emulation.ScreenLayout.Stacked to 256f / 384, com.samgoldsteinm.kestrellab.emulation.ScreenLayout.SideBySide to 512f / 192,
+            com.samgoldsteinm.kestrellab.emulation.ScreenLayout.OneScreen to 256f / 192)
+        for (layout in com.samgoldsteinm.kestrellab.emulation.ScreenLayout.entries.drop(1)) {
+            GameSettings.change(ds) { copy(screens = layout) }
+            delay(2500)
+            val data = Native.picture()
+            val shape = if (data == null) 0f else data[0].toFloat() / data[1]
+            fun at(x: Float, y: Float) = if (data == null) 0 else data[3 + data[0] * (data[1] * y).toInt() + (data[0] * x).toInt()] and 0xFFFFFF
+            say("DS ${layout.name}: ${data?.get(0)}x${data?.get(1)}")
+            expected[layout]?.let { check("DS ${layout.label}: the picture is the shape it should be", kotlin.math.abs(shape - it) < 0.05f, "${data?.get(0)}x${data?.get(1)}") }
+            if (layout == com.samgoldsteinm.kestrellab.emulation.ScreenLayout.BigAndSmall) check("DS ${layout.label}: wider than it is tall", shape > 1.5f, "${data?.get(0)}x${data?.get(1)}")
+            val points = when (layout) {
+                com.samgoldsteinm.kestrellab.emulation.ScreenLayout.Stacked -> listOf(0.5f to 0.25f, 0.5f to 0.75f)
+                com.samgoldsteinm.kestrellab.emulation.ScreenLayout.SideBySide -> listOf(0.25f to 0.5f, 0.75f to 0.5f)
+                com.samgoldsteinm.kestrellab.emulation.ScreenLayout.BigAndSmall -> listOf(0.3f to 0.5f, 0.85f to 0.75f)
+                else -> listOf(0.5f to 0.5f)
+            }
+            check("DS ${layout.label}: every screen shown is drawn", points.all { (x, y) -> blue(at(x, y)) }, points.map { (x, y) -> "#%06X".format(at(x, y)) })
+            shot("71-ds-${layout.name}")
+        }
+        GameSettings.change(ds) { copy(screens = com.samgoldsteinm.kestrellab.emulation.ScreenLayout.Automatic, swapScreens = false) }
+        leave()
+    }
+
+    /** The performance profile and widescreen, as the options the emulators are started with. */
+    private suspend fun profiles() {
+        suspend fun optionsOf(game: Game): Map<String, String>? {
+            Session.play(game, fresh = true)
+            if (!wait(90) { Session.stage != Session.Stage.Loading } || Session.stage != Session.Stage.Playing) { leave(); return null }
+            val options = Native.options().toList().chunked(2).filter { it.size == 2 }.associate { it[0] to it[1] }
+            delay(1500)
+            leave()
+            return options
+        }
+        val psp = Library.games.firstOrNull { it.system == GameSystem.Psp && it.fileName.startsWith("selftest") }
+        if (psp == null) check("the PSP test program is there", false) else {
+            val key = "ppsspp_internal_resolution"
+            for ((profile, value) in listOf(com.samgoldsteinm.kestrellab.emulation.PerformanceProfile.Performance to "480x272",
+                    com.samgoldsteinm.kestrellab.emulation.PerformanceProfile.Quality to "1440x816", com.samgoldsteinm.kestrellab.emulation.PerformanceProfile.Balanced to "960x544")) {
+                GameSettings.change(psp) { copy(performance = profile) }
+                val options = optionsOf(psp)
+                check("PSP with the ${profile.label} profile starts at $value", options?.get(key) == value, options?.get(key) ?: Session.problem)
+            }
+            GameSettings.change(psp) { copy(performance = null) }
+        }
+        val gc = Library.games.firstOrNull { it.system == GameSystem.GameCube && it.fileName == "selftest.dol" }
+        if (gc == null) check("the GameCube test program is there", false) else {
+            GameSettings.change(gc) { copy(widescreen = true) }
+            val wide = optionsOf(gc)
+            check("GameCube with widescreen on starts with Dolphin's widescreen hack", wide?.get("dolphin_widescreen_hack") == "enabled", wide?.get("dolphin_widescreen_hack") ?: Session.problem)
+            GameSettings.change(gc) { copy(widescreen = false) }
+            val plain = optionsOf(gc)
+            check("and without it when it is off", plain != null && plain["dolphin_widescreen_hack"] != "enabled", plain?.get("dolphin_widescreen_hack"))
+        }
+    }
+
+    /**
+     * A game that stops making pictures (here its emulator is held still from outside, as a stuck one would be): the
+     * not-responding card, Wait, then End game, which keeps a report and starts the app again; that start goes on in
+     * [featuresAfter].
+     */
+    private suspend fun stall(game: Game) {
+        Session.play(game, fresh = true)
+        if (!wait(30) { Session.stage == Session.Stage.Playing }) return check("the NES test program starts again", false, Session.problem)
+        delay(3000)
+        Native.run(false)
+        check("a game that stops making pictures is noticed", wait(25) { com.samgoldsteinm.kestrellab.emulation.Watchdog.stalled != null })
+        delay(800)
+        check("its not-responding card shows", shown("isn't responding") && shown("Wait") && shown("End game"), seen("responding"))
+        shot("72-not-responding")
+        check("Wait closes the card", press("Wait") && wait(3) { com.samgoldsteinm.kestrellab.emulation.Watchdog.stalled == null })
+        Native.run(true)
+        val frames = Native.frames()
+        check("the game goes on", wait(5) { Native.frames() > frames + 10 })
+        delay(4000)
+        check("and the card stays away while it plays", com.samgoldsteinm.kestrellab.emulation.Watchdog.stalled == null)
+        Native.run(false)
+        check("stopped again, the card comes back", wait(25) { com.samgoldsteinm.kestrellab.emulation.Watchdog.stalled != null })
+        delay(800)
+        File(KestrelApp.context.filesDir, NEXT).writeText("features-after\n$failures\n${game.id}\n${System.currentTimeMillis()}")
+        say("End game: the app ends the game and starts again by itself")
+        if (!press("End game")) {
+            check("End game is on the card", false)
+            com.samgoldsteinm.kestrellab.emulation.Watchdog.endGame(game)
+        }
+        delay(15_000)
+        File(KestrelApp.context.filesDir, NEXT).delete()
+        check("End game starts the app again", false)
+    }
+
+    /** After End game: the report in the list, the save kept, the report opened and shared, the game's page. */
+    private suspend fun featuresAfter() {
+        wait(30) { Library.games.isNotEmpty() }
+        delay(2000)
+        val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("the NES test program is there after the restart", false)
+        check("the app started again after End game", true)
+        val report = withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.emulation.CrashReports.of(nes.id) }
+            .firstOrNull { it.kind == com.samgoldsteinm.kestrellab.emulation.CrashReport.Kind.Frozen && System.currentTimeMillis() - it.time < 10 * 60_000 }
+        check("a report of the game that stopped responding is kept", report != null && report.game == nes.title && "stopped responding" in report.message, report?.message)
+        val save = File(KestrelApp.context.filesDir, "Saves/${nes.id}.sav")
+        check("its in-game save was kept", save.isFile && String(save.readBytes().copyOf(4)) == "KSTL", save.length())
+        App.open(Page.CrashReports); delay(2000)
+        check("Crash reports lists it", shown(nes.title) && shown(com.samgoldsteinm.kestrellab.emulation.CrashReport.Kind.Frozen.words), seen(nes.title))
+        shot("73-crash-reports")
+        if (report != null) {
+            App.open(Page.CrashReport(report.id)); delay(2000)
+            check("the report opens, with its log", shown("Send report") && shown("Kestrel Lab crash report"), seen("crash report"))
+            shot("74-crash-report")
+            val sent = File(KestrelApp.context.filesDir, "logs/share/kestrel-lab-crash-report.txt").apply { delete() }
+            check("Send report is pressed", press("Send report"))
+            check("it is handed to the share sheet as a file, whole", wait(10) { sent.isFile && sent.readText() == report.text() }, sent.length())
+            delay(2500)
+            shot("75-crash-report-share")
+            // Back from the share sheet.
+            screen?.let { it.startActivity(android.content.Intent(it, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
+            delay(2500)
+            App.back(); delay(700)
+        }
+        App.back(); delay(700)
+        App.open(Page.GameDetails(nes.id)); delay(2500)
+        check("the game's page says it had problems here", shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Problems.words), seen("here"))
+        shot("76-how-it-runs-problems")
+        App.back()
+    }
+
     /** The screen turned upright, as on a phone. */
     private suspend fun upright() {
         wait(20) { Library.games.isNotEmpty() }
@@ -1702,7 +2242,8 @@ open class TestFolder : DocumentsProvider() {
             // The stand-ins for system files have names of their own, and are not games.
             val all = root.walk().filter { it.isFile && it.name.startsWith("selftest") }.toList()
             val programs = listOf("nes", "sfc", "gb", "gba", "md").map { ending -> "selftest.$ending" to File(root, "selftest.$ending").readBytes() }
-            expected = all.size + 1 + names.size + known.size + 1
+            // A .m3u is one game, whatever its discs are called.
+            expected = all.size + root.walk().count { it.isFile && it.name.endsWith(".m3u") } + 1 + names.size + known.size + 1
             File(root, "selftest.gbc").writeBytes(programs.first { it.first.endsWith(".gb") }.second)
             names.forEachIndexed { i, title ->
                 val (name, data) = programs[i % programs.size]

@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       only:
-        description: Run only this part of the self-test (netplay, for instance); the build is not released
+        description: Run only this part of the self-test (features, netplay, netplay-large, phone, quick-close, match-boots, match-shaders); the build is not released
         type: string
         default: ''
 
@@ -197,7 +197,7 @@ jobs:
     name: test on an emulated tablet and phone
     needs: app
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

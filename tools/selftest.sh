@@ -34,7 +34,8 @@ run() { # <what> <seconds>
             echo "FAIL the emulator itself stopped" >> "$out/$1.txt"
             break
         fi
-        if [ $SECONDS -ge $((began + 30)) ] && ! device shell pidof $package > /dev/null; then
+        # End game on a game that stopped responding starts the app again by itself: a moment without it is not a stop.
+        if [ $SECONDS -ge $((began + 30)) ] && ! device shell pidof $package > /dev/null && { sleep 5; ! device shell pidof $package > /dev/null; }; then
             echo "FAIL the app stopped" >> "$out/$1.txt"
             # The whole crash report: with ARM code translated, it may name the guest's own address too.
             sleep 3; timeout 30 adb root > /dev/null 2>&1; sleep 2
@@ -66,6 +67,8 @@ if [ -n "${ONLY:-}" ]; then
     exit 0
 fi
 run all 2500
+# Timeline, cheats, the shortcuts, Pass Player 1, save export, discs, layouts, profiles and a game that stops responding.
+run features 900
 # The online test's recordings: lines starting NET, for docs/online-cores.md.
 run netplay 900
 take_dumps
@@ -75,4 +78,4 @@ take_dumps
 # The same library on an upright phone.
 device shell wm size 1080x2340; device shell wm density 420; sleep 4
 run phone 600
-grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/phone.txt"
+grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/features.txt" && grep -q '^DONE 0' "$out/phone.txt"
