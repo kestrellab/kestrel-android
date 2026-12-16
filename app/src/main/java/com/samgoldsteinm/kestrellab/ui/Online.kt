@@ -14,6 +14,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Wifi
+import com.samgoldsteinm.kestrellab.emulation.Session
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +90,10 @@ fun OnlineScreen(id: String?) {
     }
 }
 
-/** Over the game: the code until a friend is there, then who is playing, for a moment. */
+/**
+ * Over the game, as on the iPhone: the code until a friend is there, then one line for a moment: who is playing and as
+ * which player, the connection and its time there and back, and "…" for the menu.
+ */
 @Composable
 fun RoomBadge(modifier: Modifier) {
     val status = OnlinePlay.status ?: return
@@ -92,9 +101,23 @@ fun RoomBadge(modifier: Modifier) {
     var fresh by remember { mutableStateOf(true) }
     LaunchedEffect(line, status.notice) { fresh = true; delay(6000); fresh = false }
     if (status.phase == NetplayPhase.PLAYING && !fresh) return
-    Column(modifier.glass(14.dp, 0.5f, lifted = false).padding(horizontal = 12.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Txt(line, 13f, lines = 1)
-        if (fresh) status.notice?.takeIf { it !in line }?.let { Txt(it, 12f, weight = 500, colour = Color.White.copy(alpha = 0.8f), lines = 2) }
+    // The room's own news, unless it says what the line says already ("Playing with …").
+    val notice = status.notice?.takeIf { fresh && it !in line && !it.startsWith("Playing with") }
+    Column(modifier.glass(16.dp, 0.5f, lifted = false).padding(horizontal = 12.dp, vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val playing = status.phase == NetplayPhase.PLAYING
+            if (playing) Icon(Icons.Rounded.Devices, null, Modifier.size(16.dp), Color.White)
+            Txt(line, 13f, lines = 1)
+            if (playing) {
+                status.roundTrip?.let { ms ->
+                    val colour = if (ms < 60) Color(0xFF4CD964) else if (ms < 120) Color(0xFFFFCC4D) else Color(0xFFFF6161)
+                    Icon(Icons.Rounded.Wifi, null, Modifier.size(15.dp), colour)
+                    Txt("$ms ms", 13f, colour = colour, lines = 1)
+                }
+                Icon(Icons.Rounded.MoreHoriz, "Menu", Modifier.size(22.dp).tap(11.dp, reachable = false) { Session.pause() }, Color.White)
+            }
+        }
+        notice?.let { Txt(it, 12f, weight = 500, colour = Color.White.copy(alpha = 0.8f), lines = 2) }
     }
 }
 
