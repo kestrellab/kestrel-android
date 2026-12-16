@@ -1972,8 +1972,8 @@ object SelfTest {
 
     /**
      * PokeDaisy's DAISY and MENU touch buttons (PokeDaisy.kt, TouchPad's companionFaces) on our Game Boy and GBA programs,
-     * upright and sideways, in the console's own housing, the glass buttons and Full view: pictures, to see that they clear
-     * the other buttons and the picture and keep inside the safe area.
+     * upright and sideways, in the console's own housing and in Full view (the glass buttons are Full view now): pictures,
+     * to see that they clear the other buttons and the picture and keep inside the safe area.
      */
     private suspend fun daisyButtons(device: String) {
         val daisy = com.samgoldsteinm.kestrellab.emulation.PokeDaisy
@@ -1989,8 +1989,7 @@ object SelfTest {
                 for ((side, turn) in turns) {
                     activity.requestedOrientation = turn
                     delay(3000)
-                    for (style in listOf("console", "glass", "full")) {
-                        Prefs.setConsoleLook(system, if (style == "glass") com.samgoldsteinm.kestrellab.ui.LOOK_GLASS else null)
+                    for (style in listOf("console", "full")) {
                         TouchControls.setFullView(system, style == "full")
                         Session.play(game, fresh = true)
                         wait(30) { Session.stage != Session.Stage.Loading }
@@ -2005,7 +2004,6 @@ object SelfTest {
                 }
             } finally {
                 activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                Prefs.setConsoleLook(system, null)
                 Prefs.setConsoleChoice("display", system, null)
                 daisy.testProgram = null
                 GameSettings.change(game) { copy(core = null) }

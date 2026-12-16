@@ -17,7 +17,8 @@ import java.util.concurrent.ConcurrentHashMap
  * the cartridge's header, never its name.
  *
  * Its buttons: X opens the companion, Y (standing in for a stick press) its quick menu. A controller's upper and left
- * face buttons send them as they are; the touch buttons get DAISY and MENU while this core is playing (TouchPad's faces).
+ * face buttons send them as they are; the touch buttons get DAISY and QUICK while this core is playing (TouchPad's faces,
+ * placed on every housing by SkinLayout's skinLayout).
  * It is handed the game's own save folder and keeps its settings in a pokedaisy folder there. The host answers none of
  * its own environment calls, its link opener (0x2000F) included, so it shows no links and nothing reaches the network.
  */
@@ -28,7 +29,7 @@ object PokeDaisy {
 
     val option = CoreChoice.Option(CORE, "PokeDaisy",
         "Based on PokeDaisy by Lidor Itzhari (pokedaisy.com): mGBA with a Pokémon companion, its party, Pokédex, map, bag and " +
-            "battle hints, and a widescreen overworld. DAISY (X on a controller) opens it, MENU (Y) its quick menu. Not used online.")
+            "battle hints, and a widescreen overworld. DAISY (X on a controller) opens it, QUICK (Y) its quick menu. Not used online.")
 
     /** The retail GBA games' codes without their language letter (FireRed, LeafGreen, Emerald, Ruby, Sapphire), and two hacks' own. */
     private val gbaCodes = listOf("BPR", "BPG", "BPE", "AXV", "AXP", "MONE", "PUVV")
@@ -77,5 +78,11 @@ object PokeDaisy {
 
     /** While this core plays: the companion's key and its quick menu's, as touch buttons. */
     val companionKey = Pad.X to "DAISY"
-    val menuKey = Pad.Y to "MENU"
+    val menuKey = Pad.Y to "QUICK"
+
+    /** The layouts' tests draw them without a game. */
+    @Volatile var testKeys = false
+
+    /** Whether the touch buttons have the companion's keys: while a game plays on this core. */
+    fun keysShown() = testKeys || (com.samgoldsteinm.kestrellab.App.playing != null && Session.core == CORE)
 }

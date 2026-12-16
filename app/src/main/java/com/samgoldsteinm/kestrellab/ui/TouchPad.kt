@@ -115,15 +115,17 @@ private val shoulderL = Pad.L to "L"
 private val arcadeButtons = listOf(Pad.B to "1", Pad.A to "2", Pad.Y to "3", Pad.X to "4", Pad.L to "5", Pad.R to "6")
 private val shoulderR = Pad.R to "R"
 
-/** PokeDaisy's companion core (PokeDaisy.kt): its companion and quick menu keys, on the shoulders' row. */
+/**
+ * PokeDaisy's companion core (PokeDaisy.kt): its quick menu and companion keys as second shoulders, beside L and R on the
+ * GBA. Each housing places them in its own spot (skinLayout).
+ */
 private fun companionFaces(system: GameSystem) = if (system == GameSystem.GameBoyAdvance)
-    Faces(twoKeys, left = shoulderL, right = shoulderR, extra = listOf(com.samgoldsteinm.kestrellab.emulation.PokeDaisy.menuKey, com.samgoldsteinm.kestrellab.emulation.PokeDaisy.companionKey))
+    Faces(twoKeys, left = shoulderL, right = shoulderR, left2 = com.samgoldsteinm.kestrellab.emulation.PokeDaisy.menuKey, right2 = com.samgoldsteinm.kestrellab.emulation.PokeDaisy.companionKey)
     else Faces(twoKeys, left = com.samgoldsteinm.kestrellab.emulation.PokeDaisy.menuKey, right = com.samgoldsteinm.kestrellab.emulation.PokeDaisy.companionKey)
 
 /** Each from its emulator's own input code, the same as the iPhone and Windows apps name them. */
 internal fun faces(system: GameSystem, wii: WiiController? = null): Faces =
-    if (system in com.samgoldsteinm.kestrellab.emulation.PokeDaisy.systems && com.samgoldsteinm.kestrellab.App.playing != null &&
-        com.samgoldsteinm.kestrellab.emulation.Session.core == com.samgoldsteinm.kestrellab.emulation.PokeDaisy.CORE) companionFaces(system) else when (system) {
+    if (system in com.samgoldsteinm.kestrellab.emulation.PokeDaisy.systems && com.samgoldsteinm.kestrellab.emulation.PokeDaisy.keysShown()) companionFaces(system) else when (system) {
     GameSystem.N3ds -> Faces(diamond, left = shoulderL, right = shoulderR, stick = Stick.First)
     GameSystem.GameCube -> Faces(diamond, select = null, left = Pad.L2 to "L", right = Pad.R2 to "R", right2 = Pad.R to "Z", stick = Stick.First, second = true)
     GameSystem.Wii -> when (wii) {

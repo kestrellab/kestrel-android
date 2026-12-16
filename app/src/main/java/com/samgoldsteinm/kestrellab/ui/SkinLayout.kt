@@ -631,6 +631,10 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
         }
     }
     val select = { k: SkinKey -> k.button == Pad.SELECT }
+    /** PokeDaisy's companion keys (TouchPad's companionFaces), as second shoulders: upright they sit with the shoulders, and
+     *  sideways the Game Boy and GBA housings place them under A and B. */
+    val companion = if (wide && system in com.samgoldsteinm.kestrellab.emulation.PokeDaisy.systems)
+        (spec.leftShoulders + spec.rightShoulders).filter { it.button == Pad.X || it.button == Pad.Y } else emptyList()
     val wonder = system == GameSystem.WonderSwan
     val virtualBoy = system == GameSystem.VirtualBoy
     /** The WonderSwan's Y buttons: a second, smaller four-button pad above its X pad, Y1 at the top going round clockwise. */
@@ -870,13 +874,15 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
             stamp = point(752f, 350f)
             // The rockers ride the housing's top edge from the corner inwards.
             spec.leftShoulders.firstOrNull()?.let { key(it, SkinGroup.LeftShoulders, 110f, 50f, 200f, 100f, raw = true) }
-            spec.rightShoulders.firstOrNull()?.let { key(it, SkinGroup.RightShoulders, 730f, 50f, 200f, 100f, raw = true) }
+            spec.rightShoulders.lastOrNull()?.let { key(it, SkinGroup.RightShoulders, 730f, 50f, 200f, 100f, raw = true) }
             dpad(108f, 156f, 126f)
             // A above and right of B on a slant, a clear gap between them.
             faceAt("A", 772f, 160f, 56f)
             faceAt("B", 700f, 186f, 56f)
             for (k in spec.keys) key(k, SkinGroup.Keys, 116f, if (select(k)) 310f else 268f, 96f, 32f)
             menu(716f, 96f, 91f, 33f)
+            // PokeDaisy's companion keys under A and B, as SELECT and START are under the cross.
+            companion.forEach { k -> key(k, SkinGroup.Keys, 740f, if (k.button == Pad.X) 268f else 310f, 96f, 32f) }
         }
         wide && (kind == SkinKind.Ps || kind == SkinKind.Xbox) -> {
             stamp = point(420f, 340f)
@@ -915,12 +921,14 @@ fun skinLayout(system: GameSystem, wide: Boolean, fill: Size, aspect: Float? = n
                 faces(facesX, h * 0.44f / kv, factor)
                 for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 64f else 124f, h * 0.78f, 52f, 34f, raw = true)
                 menu(94f, h * 0.93f, 62f, 26f, raw = true)
+                companion.forEach { k -> key(k, SkinGroup.Keys, size.width - if (k.button == Pad.X) 64f else 124f, h * 0.78f, 52f, 34f, raw = true) }
             } else {
                 stamp = Offset(size.width - 88, h * 0.09f)
                 dpad(20 + cross / 2, h * 0.72f, cross, raw = true)
                 faces(facesX, h * 0.74f / kv, factor)
                 for (k in spec.keys) key(k, SkinGroup.Keys, if (select(k)) 380f else 460f, h * 0.935f, 56f, 30f, raw = true)
                 menu(80f, h * 0.09f, 64f, 27f, raw = true)
+                companion.forEach { k -> key(k, SkinGroup.Keys, size.width - if (k.button == Pad.X) 64f else 128f, h * 0.935f, 56f, 30f, raw = true) }
             }
         }
         wide && kind == SkinKind.Snes -> {

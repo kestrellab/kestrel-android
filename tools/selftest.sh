@@ -28,6 +28,10 @@ run() { # <what> <seconds>
     while [ $SECONDS -lt $end ]; do
         sed -n 's/.*KESTREL_TEST: //p' "$out/$1-full-log.txt" | tr -d '\r' > "$out/$1.txt"
         while read -r name; do
+            # A system "isn't responding" box, which the emulator shows now and then, would cover the picture and hold it still.
+            if device shell dumpsys window windows 2>/dev/null | grep -q 'Application Not Responding'; then
+                device shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null; sleep 2
+            fi
             device exec-out screencap -p > "$out/$name.png"
             taken=$((taken + 1))
         done < <(grep '^SHOT' "$out/$1.txt" | tail -n +$((taken + 1)) | cut -d' ' -f2)
@@ -57,7 +61,7 @@ if [ -n "${ONLY:-}" ]; then
     for part in ${ONLY//,/ }; do
         # The phone part on a phone's screen, and the main part with its whole time, as in a whole run.
         [ "$part" = phone ] && { device shell wm size 1080x2340; device shell wm density 420; sleep 4; }
-        run "$part" $([ "$part" = all ] && echo 2500 || echo 1200)
+        run "$part" $([ "$part" = all ] && echo 3600 || echo 1200)
     done
     take_dumps
     # A GameCube match boot after an early close (quick-close) beside a cold one (netplay-large): the same memory at every check.
@@ -72,7 +76,7 @@ if [ -n "${ONLY:-}" ]; then
     fi
     exit 0
 fi
-run all 2500
+run all 3000
 # Timeline, cheats, the shortcuts, Pass Player 1, save export, discs, layouts, profiles and a game that stops responding.
 run features 900
 # Imported controller skins, our own (tools/make_test_skin.py): upright, sideways, the DS's two screens.

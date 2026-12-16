@@ -56,15 +56,30 @@ class SkinLayoutTest {
         }
     }
 
-    @Test fun controlsKeepClear() {
+    @Test fun controlsKeepClear() = keepClear(GameSystem.entries)
+
+    /** The same with PokeDaisy's companion keys, DAISY and QUICK, on the Game Boy, Color and GBA: each housing has both. */
+    @Test fun companionKeysKeepClear() {
+        com.samgoldsteinm.kestrellab.emulation.PokeDaisy.testKeys = true
+        try {
+            keepClear(com.samgoldsteinm.kestrellab.emulation.PokeDaisy.systems.toList()) { l, where ->
+                listOf("DAISY", "QUICK").filter { label -> l.controls.none { it.label == label } }.map { "$where: no $it" }
+            }
+        } finally {
+            com.samgoldsteinm.kestrellab.emulation.PokeDaisy.testKeys = false
+        }
+    }
+
+    private fun keepClear(systems: List<GameSystem>, also: (SkinLayout, String) -> List<String> = { _, _ -> emptyList() }) {
         val problems = mutableListOf<String>()
         val screens = listOf("phone sideways" to Size(2340f, 1080f), "tablet sideways" to Size(2560f, 1600f),
             "phone upright" to Size(1080f, 2340f), "tablet upright" to Size(1600f, 2560f))
-        for (system in GameSystem.entries) for (wii in if (system == GameSystem.Wii) WiiController.entries else listOf(null)) {
+        for (system in systems) for (wii in if (system == GameSystem.Wii) WiiController.entries else listOf(null)) {
             for ((screen, size) in screens) {
                 val l = skinLayout(system, size.width > size.height, size, null, wii) ?: continue
                 val where = "${system.name}${wii?.let { " $it" } ?: ""}, $screen"
                 val all = shapes(l)
+                problems += also(l, where)
                 for (i in all.indices) for (j in i + 1 until all.size) {
                     val a = all[i]
                     val b = all[j]
