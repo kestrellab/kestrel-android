@@ -28,6 +28,9 @@ object EngineFiles {
             // Needs no file of the player's. Its caches and the link to its texture packs (TexturePacks.link) need a private
             // folder: the player's system files are in a shared one, which can't hold a link.
             GameSystem.N64 -> return File(KestrelApp.context.filesDir, "Engines/N64").apply { mkdirs() }
+            // Eden and Eglantine keep their NAND, shaders and log here, each in a folder of its own name; their keys and
+            // firmware folders are links to the player's in System files (SwitchFiles.prepare).
+            GameSystem.Switch, GameSystem.Switch2 -> return File(KestrelApp.context.filesDir, "Engines/Switch").apply { mkdirs() }
             else -> return null
         }
         val root = File(KestrelApp.context.filesDir, "Engines")

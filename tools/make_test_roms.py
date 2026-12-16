@@ -716,6 +716,20 @@ def arcade_invaders() -> bytes:
     return out.getvalue()
 
 
+def nro() -> bytes:
+    """Nintendo Switch: only an NRO's header, written here (the "NRO0" magic 16 bytes in, its size and three empty
+    segments), so the library has a Switch game and a Switch 2 game to find. Not a program: their emulators run on 64-bit ARM
+    only, never on the CI's emulator, and need the player's own keys and firmware besides."""
+    import struct
+    size = 0x1000
+    head = bytearray(size)
+    struct.pack_into("<I", head, 0x04, 0x80)                     # where the module header would be
+    head[0x10:0x14] = b"NRO0"
+    struct.pack_into("<III", head, 0x14, 0, size, 0)             # version, size, flags
+    struct.pack_into("<6I", head, 0x20, 0x80, 0, 0x80, 0, 0x80, 0)  # text, ro and data: where, how long
+    return bytes(head)
+
+
 # Programs by file name. Those in a folder have an ending several consoles share: the folder says which it is.
 MORE = {
     # An arcade game is a zip named as MAME names the set: found by that name, as the player's would be.
@@ -738,6 +752,8 @@ MORE = {
     "selftest.vpk": lambda: b"PK\x05\x06" + bytes(18), "selftest.wua": lambda: bytes(4096),
     # An empty archive, only to be found: touchHLE needs a real game, and there is none of our own.
     "selftest.ipa": lambda: b"PK\x05\x06" + bytes(18),
+    # Only found: a Switch game, and one in a folder named for the Switch 2, which ends the same way.
+    "selftest.nro": nro, "Switch 2/selftest.nro": nro,
     "selftest.xiso": lambda: bytes(0x10000) + b"MICROSOFT*XBOX*MEDIA" + bytes(0x7EC) + b"MICROSOFT*XBOX*MEDIA", "PS2/selftest.iso": ps2_disc, "PS2/our-own-ps2.bin": ps2_bios,
     "Discs/selftest.cue": lambda: cue("track01.bin", "MODE1/2048"), "Discs/track01.bin": saturn_disc, "mpr-17933.bin": saturn_bios,
     "GD/selftest.gdi": lambda: b"3\n1 0 4 2048 track01.bin 0\n2 450 0 2352 track02.raw 0\n3 45000 4 2048 track03.bin 0\n",

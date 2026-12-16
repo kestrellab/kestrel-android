@@ -127,7 +127,8 @@ private fun kindOf(system: GameSystem) = when (system) {
     GameSystem.NeoGeo, GameSystem.NeoGeoCd, GameSystem.Arcade, GameSystem.Naomi, GameSystem.Atomiswave -> SkinKind.NeoGeo
     GameSystem.GameCube -> SkinKind.GameCube
     GameSystem.Wii -> SkinKind.Wii
-    GameSystem.WiiU -> SkinKind.WiiU
+    // The Switch's buttons are where the GamePad has them: ZL and L, R and ZR, two sticks, minus and plus.
+    GameSystem.WiiU, GameSystem.Switch, GameSystem.Switch2 -> SkinKind.WiiU
     GameSystem.Xbox -> SkinKind.Xbox
     GameSystem.Atari5200, GameSystem.ColecoVision, GameSystem.Intellivision, GameSystem.Jaguar, GameSystem.Odyssey2, GameSystem.Chip8,
     GameSystem.MyVision, GameSystem.GameAndWatch -> SkinKind.Keypad
@@ -258,7 +259,7 @@ internal fun skinSpec(system: GameSystem, wii: WiiController? = null): SkinSpec?
                 main.map { (button, label) -> SkinFace(button, label, 0f, 0f, 50f) }
             }
         }
-        GameSystem.WiiU -> diamond(main, 44f, 42f)
+        GameSystem.WiiU, GameSystem.Switch, GameSystem.Switch2 -> diamond(main, 44f, 42f)
         GameSystem.Xbox -> {
             // The four coloured buttons, with White and Black under them as on the first pad.
             val colours = listOf(0xFF3FA34D, 0xFFD8343A, 0xFF2F6FDE, 0xFFF2C230).map { it.toInt() }
@@ -486,7 +487,7 @@ private fun defaultAspect(system: GameSystem, wide: Boolean): Float = when (syst
     GameSystem.Vectrex -> 330f / 410
     GameSystem.Tic80 -> 240f / 136
     GameSystem.Arduboy, GameSystem.Chip8 -> 2f
-    GameSystem.Psp, GameSystem.WiiU -> 16f / 9
+    GameSystem.Psp, GameSystem.WiiU, GameSystem.Switch, GameSystem.Switch2 -> 16f / 9
     GameSystem.Vita -> 960f / 544
     // Android's DS emulator shows the two screens one above the other, upright and sideways.
     GameSystem.Ds -> 2f / 3

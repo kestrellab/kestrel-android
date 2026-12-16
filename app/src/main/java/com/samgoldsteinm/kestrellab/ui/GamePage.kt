@@ -173,6 +173,7 @@ fun GamePage(id: String) {
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (game.system.experimental) Fact(Icons.Outlined.AutoAwesome, com.samgoldsteinm.kestrellab.emulation.Experimental.LABEL)
                 Fact(Icons.Outlined.Schedule, game.lastPlayedAt?.let { "Played ${ago(it).lowercase()}" } ?: "Not played yet")
                 if (game.totalSeconds >= 60) Fact(Icons.Outlined.HourglassEmpty, (game.totalSeconds / 60).let { if (it >= 60) "${it / 60}h ${it % 60}m played" else "${it}m played" })
                 Fact(Icons.Outlined.Save, when (saves.size) { 0 -> "No saves"; 1 -> "1 save"; else -> "${saves.size} saves" })
@@ -186,6 +187,11 @@ fun GamePage(id: String) {
                 FactButton(if (none) Icons.Outlined.Add else Icons.Outlined.Edit, if (none) "Add details" else "Edit details") { LibraryDialogs.details = game.id }
             }
             LooksLikeCard(game)
+            // An experimental console whose emulator isn't here says so before Play, as Play would.
+            if (game.system.experimental) {
+                val why by produceState<String?>(null, game.system) { value = withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.emulation.Experimental.unavailable(game.system) } }
+                why?.let { Txt(it, 13f, weight = 600, colour = Color.White.copy(alpha = 0.8f)) }
+            }
             FreezeHint(game)
             val left = saves.firstOrNull { it.automatic }
             Row(Modifier.fillMaxWidth().focusRequester(start).tap(18.dp, lift = 1.02f) { Session.play(game) }.raised(18.dp, 16.dp).height(if (short) 48.dp else 56.dp),

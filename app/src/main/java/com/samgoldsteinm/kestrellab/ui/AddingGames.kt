@@ -54,6 +54,7 @@ fun AddingGamesScreen() {
                 val note = when {
                     system == GameSystem.Ps2 -> "Needs the BIOS of your own PlayStation 2"
                     system == GameSystem.Vita -> "Needs the firmware of your own Vita"
+                    system.experimental -> "Experimental. Needs the keys and firmware of your own console"
                     system == GameSystem.NeoGeo -> "Needs aes.zip or neogeo.zip"
                     system == GameSystem.Saturn -> "Needs a Saturn BIOS"
                     system == GameSystem.Arcade -> "MAME ${ArcadeSets.mameVersion} ROM sets, as zips"
@@ -65,6 +66,9 @@ fun AddingGamesScreen() {
                 if (open == system) Column(Modifier.padding(start = 16.dp, bottom = 10.dp)) {
                     val endings = system.extensions.sorted().joinToString(", ") { ".$it" }
                     Txt(when {
+                        system == GameSystem.Switch || system == GameSystem.Switch2 -> "Files: .nsp, .xci, .nca, .nro and .nso, read where they are. A Switch 2 game ends as a Switch game does: " +
+                            "keep Switch 2 games in a folder named Switch 2, or move a game to the other console on its page. Experimental: the emulator is only in some builds, " +
+                            "for 64-bit ARM phones and tablets, and online rooms are not offered."
                         system == GameSystem.Arcade -> "Each game is a zip with MAME's name for it, such as sf2.zip or mslug.zip, from MAME ${ArcadeSets.mameVersion}: " +
                             "sets from another MAME version may not start, and the game then says which files are missing or wrong. A renamed zip is found by the ROMs inside. " +
                             "A clone needs its parent's zip beside it, and many games need a BIOS or device set too, such as neogeo.zip or qsound_hle.zip: add those like " +

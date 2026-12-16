@@ -271,6 +271,8 @@ object Session {
                     withContext(Dispatchers.Main) { this@Session.core = core }
                     if (core != game.system.core) AppLog.write("game", "on the emulator chosen for it: lib${core}_libretro.so")
                     if (game.system == GameSystem.NeoGeo) NeoGeoSets.shareBios()
+                    // An experimental console whose emulator this build or this device doesn't have: said plainly, before anything else.
+                    Experimental.unavailable(game.system)?.let { return@withContext it }
                     if (CoreChoice.needsSystemFiles(core)) SystemFiles.missing(game)?.let { return@withContext it }
                     val disc = game.system in Discs.systems
                     GameFiles.offer(if (disc) game else null)
@@ -336,6 +338,8 @@ object Session {
                     // The player's keys, where the Wii U emulator reads them.
                     if (game.system == GameSystem.WiiU) File(SystemFiles.folder, "Cemu/keys.txt").takeIf { it.isFile }
                         ?.copyTo(File(system, "Cemu/keys.txt"), overwrite = true)
+                    // The player's own keys and firmware, where the Switch and Switch 2 emulators look for them.
+                    if (game.system in com.samgoldsteinm.kestrellab.library.SwitchFiles.systems) com.samgoldsteinm.kestrellab.library.SwitchFiles.prepare(game.system, system)
                     // The player's own MSX2+ ROMs, where blueMSX's machine looks for them.
                     if (game.system == GameSystem.Msx) for (name in SystemFiles.MSX) {
                         val mine = File(SystemFiles.folder, name)

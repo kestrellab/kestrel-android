@@ -273,7 +273,7 @@ abstract class Syncer(private val memoryName: String) : Source {
                     memory.kept.firstOrNull { it.key == key }?.let { kept -> receivedEverywhere(kept.folder).forEach { it.deleteRecursively() } }
                     memory.files.filter { FILE + Consoles.group(it) == key }.forEach { Layout.inside(SystemFiles.folder, it)?.delete() }
                     // The firmware's empty folders would pass for firmware.
-                    if (key == FILE + Consoles.FIRMWARE) File(SystemFiles.folder, Consoles.FIRMWARE).deleteRecursively()
+                    key.removePrefix(FILE).takeIf(Consoles::isFirmware)?.let { File(SystemFiles.folder, it).deleteRecursively() }
                 }
                 remember { memory -> memory.copy(kept = memory.kept.filter { it.key != key }, files = memory.files.filter { FILE + Consoles.group(it) != key }.toSet(),
                     sendingFiles = memory.sendingFiles.filter { FILE + it != key }.toSet()) }
@@ -1373,7 +1373,7 @@ abstract class Syncer(private val memoryName: String) : Source {
         return Layout.inside(SystemFiles.folder, name)
     }
 
-    internal fun placed(id: String) = if (id == Consoles.FIRMWARE) File(SystemFiles.folder, id).list()?.isNotEmpty() == true else place(id)?.exists() == true
+    internal fun placed(id: String) = if (Consoles.isFirmware(id)) File(SystemFiles.folder, id).list()?.isNotEmpty() == true else place(id)?.exists() == true
 
     /** Brings what the player chose to this device, or asks for what hasn't been sent yet. Nothing already here is replaced. */
     override fun receive(chosen: List<Offer>) {
@@ -1480,7 +1480,7 @@ abstract class Syncer(private val memoryName: String) : Source {
     private fun install(fetch: (Blob, File) -> Unit, offer: Offer) {
         val id = offer.key.removePrefix(FILE)
         if (placed(id)) return
-        if (id == Consoles.FIRMWARE) together(fetch, offer.files.mapKeys { it.key.removePrefix("$id/") }, File(SystemFiles.folder, id))
+        if (Consoles.isFirmware(id)) together(fetch, offer.files.mapKeys { it.key.removePrefix("$id/") }, File(SystemFiles.folder, id))
         else fetch(offer.files.values.first(), place(id) ?: throw damaged())
         val new = offer.files.keys.filter { '/' in it || SystemFiles.named(it) == null }
         if (new.isNotEmpty()) remember { it.copy(files = it.files + new) }

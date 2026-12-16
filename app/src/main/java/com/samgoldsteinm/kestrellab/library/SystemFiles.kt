@@ -85,7 +85,7 @@ object SystemFiles {
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),
         SystemFile(N3ds.SEEDS, GameSystem.N3ds, false, "Only for encrypted games that use a seed (some downloaded games): a seeddb.bin, or a game's " +
             "own seed file named after its title ID (00040000001BEF00.dat). Seeds you add are kept together.", "seeddb.bin"),
-    )
+    ) + SwitchFiles.files()
 
     /** A PlayStation 2 BIOS keeps the player's own name for it, as on the iPhone: any will do, from a console of any region. */
     const val PS2 = "pcsx2/bios"
@@ -135,7 +135,7 @@ object SystemFiles {
     var changed by mutableIntStateOf(0)
         private set
 
-    fun has(name: String) = File(folder, name).exists()
+    fun has(name: String) = SwitchFiles.has(name) ?: File(folder, name).exists()
     fun named(name: String) = all.firstOrNull { file -> file.name.equals(name, true) || file.alsoCalled.any { it.equals(name, true) } }
 
     /** Null when this game can be played, else what it is waiting for: its console's files, and a Disk System game's own. */
@@ -152,6 +152,7 @@ object SystemFiles {
 
     /** Null when this console can play, else what it is waiting for, in words for the player. */
     fun missing(system: GameSystem): String? {
+        if (system in SwitchFiles.systems) return SwitchFiles.missing(system)
         if (system == GameSystem.Ps2) return if (ps2().isNotEmpty()) null else
             "PlayStation 2 games need the BIOS from a PlayStation 2 of your own, a 4 MB file. If you have yours, add it in Settings, under System files."
         val names = if (system == GameSystem.NeoGeo) {
@@ -236,7 +237,8 @@ object SystemFiles {
     fun arrived() { changed++ }
 
     fun remove(file: SystemFile) {
-        File(folder, file.name).delete()
+        // The Switch's firmware is a folder of the player's files, kept here as a whole.
+        File(folder, file.name).let { if (SwitchFiles.isFirmware(file)) it.deleteRecursively() else it.delete() }
         changed++
     }
 }

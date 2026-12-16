@@ -13,7 +13,9 @@ object Discs {
     val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol", "zso", "xiso") + cards
 
     /** The consoles whose games are read where they are, and that this version plays. */
-    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita, GameSystem.SegaCd, GameSystem.WiiU, GameSystem.Xbox, GameSystem.NeoGeoCd)
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita, GameSystem.SegaCd, GameSystem.WiiU, GameSystem.Xbox, GameSystem.NeoGeoCd,
+        // Not discs, but as big, and their emulators open them by name (cores/files.c), so they are read where they are too.
+        GameSystem.Switch, GameSystem.Switch2)
 
     sealed interface Kind
     class Plays(val system: GameSystem) : Kind

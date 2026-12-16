@@ -738,7 +738,7 @@ object Library {
         // Only a small file on the device is read whole for that: never one in the cloud, nor a track beside a disc's sheet.
         if (extension in GameSystem.sharedExtensions) return GameSystem.forFolder(folder)
             ?: if (dear || size !in 1..Identify.SHARED_LIMIT) null else runCatching { Identify.consoleByChecksum(open) }.getOrNull()
-        return if (extension == "md") null else GameSystem.forName(name)
+        return if (extension == "md") null else GameSystem.forName(name)?.let { GameSystem.inFolder(it, folder) }
     }
 
     private fun looksLikeGenesis(open: () -> InputStream): Boolean = open().use { stream ->

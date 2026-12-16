@@ -99,7 +99,7 @@ object AddFiles {
     /** The consoles a file with this name could be for. */
     fun consoles(name: String): List<GameSystem> {
         val ending = name.substringAfterLast('.', "").lowercase()
-        val by = GameSystem.entries.filter { ending in it.extensions }
+        val by = GameSystem.entries.filter { ending in it.extensions } + GameSystem.alsoFor(ending)
         val discs = if (ending in Discs.extensions) Discs.systems.toList() else emptyList()
         // A MAME Neo Geo set plays as an Arcade game or, made into a .neo, on the Neo Geo.
         if (ending == "zip" && NeoGeoSets.isNeoGeoSet(name)) return listOf(GameSystem.NeoGeo, GameSystem.Arcade)

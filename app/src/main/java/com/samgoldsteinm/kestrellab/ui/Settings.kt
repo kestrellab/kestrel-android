@@ -82,6 +82,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import com.samgoldsteinm.kestrellab.emulation.StartupScreens
 import com.samgoldsteinm.kestrellab.library.SystemFile
 import com.samgoldsteinm.kestrellab.library.SystemFiles
+import com.samgoldsteinm.kestrellab.library.SwitchFiles
 import com.samgoldsteinm.kestrellab.library.VitaSystem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -393,6 +394,19 @@ fun SystemFilesScreen() {
         if (uris.isNotEmpty()) KestrelApp.scope.launch { App.notice = withContext(Dispatchers.IO) { SystemFiles.keep(uris) } }
     }
     var removing by remember { mutableStateOf<SystemFile?>(null) }
+    // The Switch's and Switch 2's keys and firmware have the same names for both: each row adds its own (SwitchFiles).
+    var adding by remember { mutableStateOf<SystemFile?>(null) }
+    val pickKeys = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val file = adding
+        if (uri != null && file != null) KestrelApp.scope.launch { App.notice = withContext(Dispatchers.IO) { runCatching { SwitchFiles.addKeys(file, uri) }.getOrDefault("That file couldn't be kept.") } }
+    }
+    val pickFirmware = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val file = adding
+        if (uri != null && file != null) KestrelApp.scope.launch {
+            App.notice = "Copying the firmware…"
+            App.notice = withContext(Dispatchers.IO) { runCatching { SwitchFiles.addFirmware(file, uri) }.getOrDefault("The firmware couldn't be copied. Check the free space.") }
+        }
+    }
     var removingVita by remember { mutableStateOf<Boolean?>(null) }
     // The PlayStation Vita's firmware and fonts, as installed: true, true when both are.
     val vita by produceState(false to false, SystemFiles.changed) {
@@ -423,7 +437,7 @@ fun SystemFilesScreen() {
             Pill(if (query.isNotBlank()) "Clear search" else "Show all") { query = ""; SystemFilesSearch.query = ""; missing = false }
         }
         sections.forEach { (system, files, _) ->
-            Card(system.label) {
+            Card(system.label, if (system.experimental) com.samgoldsteinm.kestrellab.emulation.Experimental.LABEL else "") {
                 files.forEach { file ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -432,6 +446,10 @@ fun SystemFilesScreen() {
                             fileLine(file)?.let { Txt(it, 12f, weight = 500, colour = Wafer.copy(alpha = 0.45f)) }
                         }
                         if (file in have) Pill("Remove") { removing = file }
+                        else if (SwitchFiles.ours(file)) Pill(if (file.needed) "Add · needed" else "Add") {
+                            adding = file
+                            runCatching { if (SwitchFiles.isFirmware(file)) pickFirmware.launch(null) else pickKeys.launch(arrayOf("*/*")) }
+                        }
                         else Txt(if (file.needed) "Needed" else "Optional", 13f, weight = 600, colour = if (file.needed) colours.rose else Wafer.copy(alpha = 0.6f))
                     }
                 }

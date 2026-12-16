@@ -13,7 +13,7 @@ object Consoles {
         segaCD=Sega CD|gb=Game Boy|lynx=Lynx|jaguar=Jaguar|gameGear=Game Gear|virtualBoy=Virtual Boy|gbc=Game Boy Color
         ngp=Neo Geo Pocket|wonderSwan=WonderSwan|n64=Nintendo 64|saturn=Sega Saturn|ps1=PlayStation|gba=Game Boy Advance
         ps2=PlayStation 2|gamecube=GameCube|nds=Nintendo DS|psp=PSP|wii=Wii|n3ds=Nintendo 3DS|vita=PlayStation Vita|wiiu=Wii U|xbox=Xbox|iphoneOS=iPhone OS
-        dreamcast=Dreamcast|nintendoSwitch=Nintendo Switch|arcade=Arcade|neoGeo=Neo Geo|neoGeoCD=Neo Geo CD
+        dreamcast=Dreamcast|nintendoSwitch=Nintendo Switch|nintendoSwitch2=Nintendo Switch 2|arcade=Arcade|neoGeo=Neo Geo|neoGeoCD=Neo Geo CD
         intellivision=Intellivision|colecoVision=ColecoVision|atari5200=Atari 5200|atari7800=Atari 7800|pcfx=PC-FX
         pokemonMini=Pokémon Mini|msx=MSX|c64=Commodore 64|amiga=Amiga|dos=DOS|pet=Commodore PET|appleII=Apple II
         atari8bit=Atari 8-bit|vic20=VIC-20|zx81=ZX81|zxSpectrum=ZX Spectrum|x1=Sharp X1|pc98=PC-98|amstradCPC=Amstrad CPC
@@ -35,7 +35,8 @@ object Consoles {
     /** By name, with what fits nowhere last. */
     val order: Comparator<String> = compareBy<String> { it == OTHER }.thenBy(String.CASE_INSENSITIVE_ORDER) { label(it) }
 
-    private val folders = mapOf("pcsx2" to "ps2", "dc" to "dreamcast", "GC" to "gamecube", "Azahar" to "n3ds", "vita" to "vita", "Cemu" to "wiiu", "Switch" to "nintendoSwitch")
+    private val folders = mapOf("pcsx2" to "ps2", "dc" to "dreamcast", "GC" to "gamecube", "Azahar" to "n3ds", "vita" to "vita", "Cemu" to "wiiu", "Switch" to "nintendoSwitch",
+        "Eden" to "nintendoSwitch", "Eglantine" to "nintendoSwitch2")
     /** The start of a file's name, in small letters. The first that fits counts. */
     private val names = listOf(
         "scph" to "ps1", "sega_101" to "saturn", "mpr-17933" to "saturn", "dc_" to "dreamcast", "gba_bios" to "gba", "syscard" to "pcEngine",
@@ -59,6 +60,9 @@ object Consoles {
 
     /** The Switch's firmware is hundreds of files that only work together: one thing to choose, taken whole. */
     const val FIRMWARE = "Switch/bis/system/Contents/registered"
-    fun group(path: String) = if (path.startsWith("$FIRMWARE/")) FIRMWARE else path
-    fun title(group: String) = if (group == FIRMWARE) "Firmware" else group.substringAfterLast('/')
+    /** The iPhone's, and the Switch and Switch 2 emulators' own here (SwitchFiles). */
+    private val firmwares = listOf(FIRMWARE, "Eden/firmware", "Eglantine/firmware")
+    fun isFirmware(group: String) = group in firmwares
+    fun group(path: String) = firmwares.firstOrNull { path.startsWith("$it/") } ?: path
+    fun title(group: String) = if (group in firmwares) "Firmware" else group.substringAfterLast('/')
 }

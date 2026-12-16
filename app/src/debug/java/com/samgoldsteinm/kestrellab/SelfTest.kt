@@ -654,6 +654,8 @@ object SelfTest {
                 say("${system.label} was not tried: this emulator translates ARM code, and the translation can't run it"); continue
             }
             if (system == GameSystem.IphoneOs) { say("iPhone OS was not tried: there is no game of our own for it, and touchHLE has its own window"); continue }
+            // Played on 64-bit ARM only, and only in builds that have their emulators: the features part checks what they say.
+            if (system.experimental) { say("${system.label} was not tried: its emulator runs on 64-bit ARM only, with the player's own keys"); continue }
             if (system == GameSystem.Xbox) { say("Xbox was not tried: its emulator needs Vulkan, which this emulator lacks, and there is no program of our own for it"); continue }
             // An arcade game is found by MAME's name for its set: ours is a program for the Space Invaders board.
             val game = Library.games.firstOrNull { it.system == system && (it.fileName.startsWith("selftest") || system == GameSystem.Arcade && it.fileName == "invaders.zip") }
@@ -2181,7 +2183,66 @@ object SelfTest {
         layouts()
         profiles()
         communityOnline()
+        experimental()
         stall(nes)
+    }
+
+    /**
+     * The two experimental consoles (Switch and Switch 2, on Eden and Eglantine): their games are found by the test file we
+     * write (an NRO header, tools/make_test_roms.py), and one in a folder named for the Switch 2 is the Switch 2's; with no
+     * core in this build (and none can run on this x86 emulator) a game says so plainly and stays in the library; System
+     * files lists their keys and firmware; a game's settings offer docked or handheld and the resolution. Nothing is played.
+     */
+    private suspend fun experimental() {
+        val switch = Library.games.firstOrNull { it.fileName == "selftest.nro" && it.system == GameSystem.Switch }
+        val switch2 = Library.games.firstOrNull { it.fileName == "selftest.nro" && it.system == GameSystem.Switch2 }
+        check("a Switch game of our own is found by its ending", switch != null, Library.games.filter { it.fileName == "selftest.nro" }.map { it.system })
+        check("and one in a folder named Switch 2 is the Switch 2's", switch2 != null)
+        if (switch == null || switch2 == null) return
+        val experimental = com.samgoldsteinm.kestrellab.emulation.Experimental
+        val why = withContext(Dispatchers.IO) { experimental.unavailable(GameSystem.Switch) }
+        check("this build has no Switch emulator, or this device can't run it, and says which", why != null &&
+            (why.contains("isn't included in this build") || why.contains("64-bit ARM")), why)
+
+        App.open(Page.GameDetails(switch.id)); delay(2000)
+        check("the game page marks the console experimental", shown("Experimental"), seen("Experimental"))
+        check("and says before Play why it can't start", why != null && shown(why), seen("emulator"))
+        shot("90-experimental-game-page")
+        App.back(); delay(700)
+
+        for (game in listOf(switch, switch2)) {
+            Session.play(game, fresh = true)
+            wait(30) { Session.stage != Session.Stage.Loading }
+            val said = Session.problem
+            check("${game.system.label}: Play says plainly why the game can't start", Session.stage == Session.Stage.Failed &&
+                said == withContext(Dispatchers.IO) { experimental.unavailable(game.system) }, "${Session.stage}: $said")
+            if (game === switch) shot("91-experimental-not-included")
+            leave()
+            check("${game.system.label}: the game stays in the library", Library.games.any { it.id == game.id })
+        }
+
+        com.samgoldsteinm.kestrellab.ui.SystemFilesSearch.query = "switch"
+        App.open(Page.SystemFiles); delay(2000)
+        check("System files lists the Switch's keys and firmware, each with an Add", shown("prod.keys") && shown("title.keys") && shown("firmware") && shown("Add · needed"),
+            seen("keys"))
+        check("for the Switch 2 too", shown(GameSystem.Switch2.label), seen("Switch 2"))
+        check("nothing of them is there yet, so both say what they need", SystemFiles.missing(GameSystem.Switch)?.contains("prod.keys") == true &&
+            SystemFiles.missing(GameSystem.Switch2)?.contains("prod.keys") == true, SystemFiles.missing(GameSystem.Switch))
+        shot("92-experimental-system-files")
+        App.back(); delay(700)
+        com.samgoldsteinm.kestrellab.ui.SystemFilesSearch.query = ""
+
+        App.open(Page.GameSettings(switch2.id)); delay(2000)
+        check("a game's settings offer docked or handheld", shown("Console mode"), seen("mode"))
+        check("and the resolution, docked and handheld", shown("Resolution") && shown("1080p docked"), seen("docked"))
+        check("and no online rooms", GameSystem.Switch !in com.samgoldsteinm.kestrellab.emulation.OnlinePlay.systems && GameSystem.Switch2 !in com.samgoldsteinm.kestrellab.emulation.OnlinePlay.systems)
+        shot("93-experimental-game-settings")
+        swipe(0.5f); shot("93-experimental-game-settings-lower")
+        App.back(); delay(700)
+        GameSettings.change(switch2) { copy(switchMode = com.samgoldsteinm.kestrellab.emulation.SwitchMode.Handheld, resolution = "0.75x") }
+        val chosen = GameSettings[switch2].view(GameSystem.Switch2) + com.samgoldsteinm.kestrellab.emulation.Resolution.options(GameSystem.Switch2, GameSettings[switch2].resolution)
+        check("what is chosen becomes the emulator's options", chosen == mapOf("eglantine_mode" to "Handheld", "eglantine_resolution" to "0.75x"), chosen)
+        GameSettings.change(switch2) { copy(switchMode = com.samgoldsteinm.kestrellab.emulation.SwitchMode.Docked, resolution = null) }
     }
 
     /**

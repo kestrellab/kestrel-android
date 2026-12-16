@@ -125,11 +125,17 @@ object Resolution {
         Psp to ("ppsspp_internal_resolution" to listOf("480x272", "960x544", "1440x816")),
         GameCube to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")), Wii to ("dolphin_efb_scale" to listOf("1", "2", "3", "4")),
         N3ds to ("citra_resolution_factor" to listOf("1", "2", "3")), Ps2 to ("armsx2_upscale" to listOf("1x", "2x", "3x", "4x")),
-        Vita to ("vita3k_resolution" to listOf("1x (960x544)", "1.5x", "2x")))
+        Vita to ("vita3k_resolution" to listOf("1x (960x544)", "1.5x", "2x")),
+        // Eden's and Eglantine's: a share of the console's own picture, 1080p docked and 720p in the hand.
+        Switch to ("eden_resolution" to SWITCH), Switch2 to ("eglantine_resolution" to SWITCH))
+    private val SWITCH get() = listOf("0.5x", "0.75x", "1x", "1.5x", "2x")
 
     fun choices(system: GameSystem): List<String> = known[system]?.second.orEmpty()
     /** GameCube, Wii, PlayStation 2 and 3DS count in multiples of the console's own: for the 3DS, of its top screen. */
-    fun label(system: GameSystem, choice: String) = if (system == Vita) mapOf("1.5x" to "1440x816", "2x" to "1920x1088")[choice] ?: "960x544" else choice.removeSuffix("x").toIntOrNull()?.let { if (system == Ps2) "${640 * it}x${448 * it}" else if (system == N3ds) "${400 * it}x${240 * it}" else "${640 * it}x${528 * it}" } ?: choice
+    fun label(system: GameSystem, choice: String) = if (system == Switch || system == Switch2) choice.removeSuffix("x").toFloatOrNull()
+        ?.let { "$choice (${(1080 * it).toInt()}p docked, ${(720 * it).toInt()}p handheld)" } ?: choice else if (system == Vita) mapOf("1.5x" to "1440x816", "2x" to "1920x1088")[choice] ?: "960x544" else choice.removeSuffix("x").toIntOrNull()?.let { if (system == Ps2) "${640 * it}x${448 * it}" else if (system == N3ds) "${400 * it}x${240 * it}" else "${640 * it}x${528 * it}" } ?: choice
+    /** The console's own picture among the choices: the first, but for the Switch's, which can also go below it. */
+    fun own(system: GameSystem): String? = if (system == Switch || system == Switch2) "1x" else choices(system).firstOrNull()
     /** What a game starts with when nothing else is chosen. */
     fun usual(system: GameSystem): String? = known[system]?.let { system.options()[it.first] }
     fun options(system: GameSystem, own: String?): Map<String, String> =
@@ -137,7 +143,7 @@ object Resolution {
 
     /** A game's resolution: its own choice when it has one, else the performance profile's, else the console's usual. */
     fun options(system: GameSystem, own: String?, profile: PerformanceProfile): Map<String, String> =
-        options(system, own).ifEmpty { options(system, profile.resolution(choices(system), usual(system))) }
+        options(system, own).ifEmpty { options(system, profile.resolution(choices(system).dropWhile { it != own(system) }, usual(system))) }
 }
 
 /**
@@ -176,6 +182,12 @@ enum class VitaTouch(val label: String, val detail: String, val option: String) 
     Rear("Rear pad", "Touches on the picture are the panel on the Vita's back.", "Back panel");
 
     fun next() = entries[(ordinal + 1) % entries.size]
+}
+
+/** Switch and Switch 2: the console in its dock or in the hand, as eden_mode and eglantine_mode name it. Used when the game starts. */
+enum class SwitchMode(val label: String, val detail: String, val option: String) {
+    Docked("Docked", "As on a TV: a 1080p picture and a Pro Controller.", "Docked"),
+    Handheld("Handheld", "As in the hand: a 720p picture, the console's own controls and its touch screen. Lighter for the device.", "Handheld");
 }
 
 /** One game's own choices. Null follows Settings. */
@@ -220,12 +232,16 @@ data class GameChoices(
     val performance: PerformanceProfile? = null,
     /** The emulator for this game, on consoles with more than one (CoreChoice); null follows Settings > Emulator cores. */
     val core: String? = null,
+    /** Switch and Switch 2: docked or handheld. */
+    val switchMode: SwitchMode = SwitchMode.Docked,
 ) {
     /** The Wii U's screen, the Lynx's turn and the Vita's touch: options the emulators read again whenever they change. */
     fun view(system: GameSystem): Map<String, String> = when (system) {
         WiiU -> mapOf("cemu_view" to if (padScreen) "GamePad screen" else "TV screen")
         Lynx -> mapOf("handy_rot" to lynxRotation.option)
         Vita -> mapOf("vita3k_touch" to vitaTouch.option)
+        Switch -> mapOf("eden_mode" to switchMode.option)
+        Switch2 -> mapOf("eglantine_mode" to switchMode.option)
         else -> emptyMap()
     }
     fun patches(system: GameSystem): Map<String, String> = when (system) {
@@ -269,6 +285,7 @@ data class GameChoices(
         pictureSideways?.let { put("pictureSideways", it.write()) }
         performance?.let { put("performance", it.name) }
         core?.let { put("core", it) }
+        if (switchMode != SwitchMode.Docked) put("switchMode", switchMode.name)
     }
 
     companion object {
@@ -278,7 +295,7 @@ data class GameChoices(
             vitaTouch = from.pick<VitaTouch>("vitaTouch") ?: VitaTouch.Front, screens = from.pick<ScreenLayout>("screens") ?: ScreenLayout.Automatic,
             swapScreens = from.optBoolean("swapScreens"), pictureUpright = PicturePlacement.read(from.optString("pictureUpright").ifEmpty { null }),
             pictureSideways = PicturePlacement.read(from.optString("pictureSideways").ifEmpty { null }), performance = from.pick<PerformanceProfile>("performance"),
-            core = from.optString("core").ifEmpty { null })
+            core = from.optString("core").ifEmpty { null }, switchMode = from.pick<SwitchMode>("switchMode") ?: SwitchMode.Docked)
 
         private fun readFirst(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick<TouchPicture>("touchPicture"),
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),

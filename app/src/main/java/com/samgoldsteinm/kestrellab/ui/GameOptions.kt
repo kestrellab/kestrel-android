@@ -115,8 +115,10 @@ fun GameSettingsRows(game: Game) {
     val sharpness = Resolution.choices(system)
     if (PerformanceProfile.supports(system)) PickRow("Performance", following(Prefs.performance, performanceOptions()), own.performance,
         if (own.resolution != null) "This game's own resolution wins over it" else "Used the next time this game starts") { GameSettings.change(game) { copy(performance = it) } }
+    val ownAt = sharpness.indexOf(Resolution.own(system))
     if (sharpness.isNotEmpty()) PickRow("Resolution", listOf(Option<String?>(null, "Default (${Resolution.label(system, Resolution.usual(system).orEmpty())})")) + sharpness.mapIndexed { index, it ->
-            Option(it, Resolution.label(system, it), if (index == 0) "The console's own" else if (index >= 2) "Heavy. If the game slows down, pick a lower one" else "") },
+            Option(it, Resolution.label(system, it), when { index == ownAt -> "The console's own"; index < ownAt -> "Below the console's own: lighter, less sharp"
+                index >= ownAt + 2 -> "Heavy. If the game slows down, pick a lower one"; else -> "" }) },
         own.resolution, "Used the next time this game starts") { GameSettings.change(game) { copy(resolution = it) } }
     if (system == GameSystem.Wii) PickRow("Wii controller", listOf(Option<WiiController?>(null, "Automatic", "The one this game is known for")) +
             WiiController.entries.map { Option(it, it.label, it.detail) }, own.wii, "Used the next time this game starts") { GameSettings.change(game) { copy(wii = it) } }
@@ -130,6 +132,8 @@ fun GameSettingsRows(game: Game) {
     }
     if (system == GameSystem.Lynx) PickRow("Rotate screen", com.samgoldsteinm.kestrellab.emulation.LynxRotation.entries.map { Option(it, it.label) }, own.lynxRotation,
         "For games that don't turn the picture themselves") { GameSettings.change(game) { copy(lynxRotation = it) } }
+    if (system == GameSystem.Switch || system == GameSystem.Switch2) PickRow("Console mode", com.samgoldsteinm.kestrellab.emulation.SwitchMode.entries.map { Option(it, it.label, it.detail) },
+        own.switchMode, "Used the next time this game starts") { GameSettings.change(game) { copy(switchMode = it) } }
     if (system == GameSystem.Vita) PickRow("Vita touch input", com.samgoldsteinm.kestrellab.emulation.VitaTouch.entries.map { Option(it, it.label, it.detail) }, own.vitaTouch) {
         GameSettings.change(game) { copy(vitaTouch = it) }
     }

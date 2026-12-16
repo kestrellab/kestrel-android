@@ -58,6 +58,8 @@ object SystemSearch {
         GameSystem.Wii -> Facts("Nintendo")
         GameSystem.N3ds -> Facts("Nintendo", listOf("3ds", "2ds", "new 3ds"))
         GameSystem.WiiU -> Facts("Nintendo", listOf("wiiu"))
+        GameSystem.Switch -> Facts("Nintendo", listOf("switch", "ns", "nx"))
+        GameSystem.Switch2 -> Facts("Nintendo", listOf("switch2", "ns2"))
         GameSystem.IphoneOs -> Facts("Apple", listOf("iphone", "ipod touch", "ipa", "ios"))
         GameSystem.Vita -> Facts("Sony", listOf("vita", "ps vita", "psvita", "psv"))
         GameSystem.Naomi -> Facts("Sega", listOf("naomi 2", "naomi2", "sega naomi"))
@@ -151,7 +153,7 @@ object SystemSearch {
     /** The consoles to offer first for a game: where it is now, what it seems to be, then the others that open its kind of file. */
     fun suggested(current: GameSystem, fileName: String, looksLike: GameSystem? = null): List<GameSystem> {
         val ending = fileName.substringAfterLast('.', "").lowercase()
-        val opening = GameSystem.entries.filter { ending in it.extensions } +
+        val opening = GameSystem.entries.filter { ending in it.extensions } + GameSystem.alsoFor(ending) +
             (if (ending in Discs.extensions) Discs.systems.sortedBy { it.ordinal } else emptyList()) +
             (if (ending in GameSystem.sharedExtensions) GameSystem.sharedConsoles else emptyList())
         return (listOf(current) + listOfNotNull(looksLike) + opening).distinct()

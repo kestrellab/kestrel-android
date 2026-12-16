@@ -154,6 +154,22 @@
       "restart"
      ],
      "body": "Xbox games are disc images (.iso or .xiso), read where they are. The emulator runs its own replacement for the console's system software, so no BIOS or hard disk file is needed, and games' saves are kept on its own hard disk inside the app. It needs a strong device with Vulkan.\n\nThe emulator can start one game each time Kestrel Lab runs. To play another Xbox game, Kestrel Lab offers to restart. It can't keep save states yet: use the game's own saves."
+    },
+    {
+     "id": "switch",
+     "title": "Nintendo Switch and Switch 2 (experimental)",
+     "keywords": [
+      "switch",
+      "switch 2",
+      "nsp",
+      "xci",
+      "nro",
+      "prod.keys",
+      "firmware",
+      "docked",
+      "handheld"
+     ],
+     "body": "Switch games (.nsp, .xci, .nca, .nro, .nso) are read where they are. Keep Switch 2 games in a folder named Switch 2, or move a game to the other console on its page.\n\nThey need your own console's keys (prod.keys, and title.keys for downloaded games) and its firmware, the .nca files of its system update. Add them in Settings, System files, with each row's Add: the firmware as the folder its files are in. Kestrel Lab never fetches them.\n\nBoth are experimental. Their emulators are only in some builds, need a strong 64-bit ARM phone or tablet with Vulkan, can't keep save states yet, and have no online rooms. In a game's settings, choose Docked or Handheld and the resolution; both apply when the game starts."
     }
    ]
   },

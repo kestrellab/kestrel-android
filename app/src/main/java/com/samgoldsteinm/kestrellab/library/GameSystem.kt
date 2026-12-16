@@ -122,6 +122,15 @@ enum class GameSystem(
     IphoneOs("iphoneOS", "iPhone OS", "IOS", "touchhle", setOf("ipa"), 1f, arc(10.5f), "", 2008, states = false),
     Vita("vita", "PlayStation Vita", "VITA", "vita3k", setOf("vpk"), 0.71f, arc(11.5f), "Sony_-_PlayStation_Vita", 2011,
         mapOf("vita3k_resolution" to "1x (960x544)", "vita3k_touch" to "Front screen", "vita3k_confirm" to "Cross"), states = false),
+    // Experimental. Eden (cores/patches/eden-0001 in the extra cores), with the player's own keys and firmware in System
+    // files (SwitchFiles). Games are read where they are; it can't keep a place. Its core is for 64-bit ARM only, and is
+    // in a build only when that build has it (Experimental.unavailable).
+    Switch("nintendoSwitch", "Nintendo Switch", "SWITCH", "eden", setOf("nsp", "xci", "nca", "nro", "nso"), 0.67f, arc(13f), "", 2017,
+        mapOf("eden_mode" to "Docked", "eden_resolution" to "1x"), states = false),
+    // Experimental too: Eglantine, the same shape as Eden, with the Switch 2's own keys and firmware. Its games end as the
+    // Switch's do; a folder named for the Switch 2 says which (inFolder), and the player can move a game between the two.
+    Switch2("nintendoSwitch2", "Nintendo Switch 2", "SWITCH 2", "eglantine", emptySet(), 0.67f, arc(13.5f), "", 2025,
+        mapOf("eglantine_mode" to "Docked", "eglantine_resolution" to "1x"), states = false),
     // Arcade boards, on MAME (cores/build-mame.sh) with the iPhone's list of drivers: the player's own MAME 0.289 ROM sets,
     // known by their name and their ROMs' checksums (library/ArcadeSets.kt). Not a console, so after them, as on the iPhone.
     Arcade("arcade", "Arcade", "ARCADE", "mame", emptySet(), 0.71f, arc(17.5f), "MAME", 1978),
@@ -169,7 +178,10 @@ enum class GameSystem(
     val twoScreens: Boolean get() = this == Ds || this == N3ds
 
     /** Has a stick of its own: a controller's stick is then the stick, not another way to press the d-pad. */
-    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp || this == GameCube || this == Wii || this == N3ds || this == Ps2 || this == Vita || this == WiiU || this == Xbox
+    val hasStick: Boolean get() = this == Ps1 || this == N64 || this == Dreamcast || this == Psp || this == GameCube || this == Wii || this == N3ds || this == Ps2 || this == Vita || this == WiiU || this == Xbox || this == Switch || this == Switch2
+
+    /** New here and not finished: marked so wherever it shows, and its core may not be in every build (Experimental). */
+    val experimental: Boolean get() = this == Switch || this == Switch2
 
     /** A home computer: it has a keyboard, drawn on the screen when there is no real one. */
     val computer get() = this == Msx
@@ -209,8 +221,21 @@ enum class GameSystem(
             return shared.firstOrNull { it.first in plain }?.second
         }
 
+        /**
+         * The console a game found by its ending belongs to, once its folder is known: the Switch 2's games end as the
+         * Switch's do, so one in a folder named for the Switch 2 ("Switch 2", "switch2", "NS2") is the Switch 2's.
+         */
+        fun inFolder(system: GameSystem, folder: String): GameSystem {
+            if (system != Switch) return system
+            val plain = folder.lowercase().filter { it.isLetterOrDigit() }
+            return if ("switch2" in plain || plain == "ns2" || plain.startsWith("ns2")) Switch2 else Switch
+        }
+
+        /** The consoles a file with this ending may be for, beyond the one its ending names: a Switch game's may be the Switch 2's. */
+        fun alsoFor(ending: String): List<GameSystem> = if (ending.lowercase() in Switch.extensions) listOf(Switch2) else emptyList()
+
         /** Games of consoles that are coming later: counted when a folder is added, so nothing goes missing silently. */
-        val comingLater = setOf("xci", "nsp", "32x", "d64", "adf", "tap", "tzx")
+        val comingLater = setOf("32x", "d64", "adf", "tap", "tzx")
 
         private fun hsb(h: Float, s: Float, v: Float) = Color.hsv(((h % 1f) + 1f) % 1f * 360f, s, v)
     }
