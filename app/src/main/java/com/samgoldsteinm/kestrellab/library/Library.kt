@@ -567,7 +567,7 @@ object Library {
         // The lists of the .m3u games not read yet (new ones, or since the app started), then the later discs left out. A list
         // read once isn't read on every scan: games already here aren't opened again.
         val lists = withContext(Dispatchers.IO) {
-            data.games.filter { it.entry == null && it.extension == "m3u" && (it.id !in discLists || added.any { new -> new.id == it.id }) }.associate { it.id to DiscSets.listed(it) }
+            data.games.filter { it.entry == null && it.extension == "m3u" && (!discLists.containsKey(it.id) || added.any { new -> new.id == it.id }) }.associate { it.id to DiscSets.listed(it) }
         }
         discLists.putAll(lists.filterValues { it != null }.mapValues { it.value!! })
         val tidy = grouped(data.games)
