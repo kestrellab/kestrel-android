@@ -634,6 +634,7 @@ object SelfTest {
         App.open(Page.Welcome); shot("09-welcome"); App.back()
         App.open(Page.AddingGames); shot("09-adding-games"); App.back()
         archives()
+        libraryDepth()
         App.quickMenu = true; shot("08-quick-menu"); App.quickMenu = false
 
         // What an emulator says along the way, kept in the log. The PlayStation 2 last: it is the newest, and a crash there
@@ -673,6 +674,82 @@ object SelfTest {
         App.open(Page.GameDetails(Library.games.first { it.fileName == "selftest.nes" }.id)); shot("20-game-page"); App.back()
         App.open(Page.GameDetails(known.id)); shot("21-game-page-cover"); App.back()
         App.open(Page.Covers(known.id)); delay(12000); shot("21-artwork-found"); App.back()
+    }
+
+    /**
+     * Games recognised by what is in their files, collections, the shelf's filters, choosing several games, the system
+     * picker and a game's details. Our test program is in no list, so for a while the list is given one line for it.
+     */
+    private suspend fun libraryDepth() {
+        val index = com.samgoldsteinm.kestrellab.library.GameIndex
+        val listed = withContext(Dispatchers.IO) { index.list(GameSystem.Snes).size }
+        check("the list of games the app recognises came with it", listed > 1000, "$listed Super NES games")
+        val nes = Library.games.first { it.fileName == "selftest.nes" }
+        val before = nes
+        val key = withContext(Dispatchers.IO) {
+            val bytes = Library.read(nes)
+            index.cartridgeKeys(GameSystem.Nes, bytes.copyOf(minOf(512, bytes.size)), bytes.size.toLong()) { bytes.inputStream() }.first().key
+        }
+        val real = index.source
+        index.source = { system -> if (system == GameSystem.Nes) java.io.StringReader("Kestrel Self Test, The (World)\t1990\tPuzzle\t2\t$key\n") else real(system) }
+        index.forget()
+        Library.recheck(nes.id)
+        check("a game is recognised by its checksum", wait(40) { Library.game(nes.id)?.known == "Kestrel Self Test, The (World)" }, Library.game(nes.id)?.known)
+        val seen = Library.game(nes.id)
+        check("and takes the list's name, year, genre and players", seen?.title == "The Kestrel Self Test" && seen.year == 1990 && seen.genre == "Puzzle" && seen.players == 2,
+            listOf(seen?.title, seen?.year, seen?.genre, seen?.players))
+
+        val home = com.samgoldsteinm.kestrellab.ui.HomeState.open
+        val collections = com.samgoldsteinm.kestrellab.library.Collections
+        val other = Library.games.first { it.fileName == "selftest.sms" }
+        val made = collections.create("Couch co-op", listOf(nes.id, other.id))
+        home?.collection = made
+        delay(2500)
+        check("a collection shows on the home screen", shown("Couch co-op"), seen("Couch"))
+        shot("77-home-collection")
+        home?.collection = null
+        home?.genre = "Puzzle"
+        delay(2000)
+        check("the shelf can be narrowed to a genre", shown("The Kestrel Self Test"), seen("Kestrel"))
+        shot("77-home-genre")
+        home?.clearFilters()
+        home?.selecting = true
+        home?.selected = setOf(nes.id, other.id)
+        delay(1500)
+        check("several games can be chosen together", shown("2 selected"), seen("selected"))
+        shot("77-home-selecting")
+        home?.stopSelecting()
+
+        val dialogs = com.samgoldsteinm.kestrellab.ui.LibraryDialogs
+        dialogs.picking = nes.id
+        delay(1500)
+        check("the system picker opens", shown("Choose a system") && shown("Suggested"), seen("system"))
+        shot("78-system-picker")
+        dialogs.picking = null; delay(500)
+        dialogs.query = "mega drive"
+        dialogs.picking = nes.id
+        delay(1500)
+        check("the picker finds a console by another name", shown("Genesis"), seen("Gen"))
+        shot("78-system-picker-search")
+        dialogs.picking = null; dialogs.query = ""; delay(500)
+        dialogs.details = nes.id
+        delay(1500)
+        check("a game's details can be edited", shown("Release year"), seen("year"))
+        shot("79-edit-details")
+        dialogs.details = null; delay(500)
+
+        Library.update(nes.id) { it.copy(looksLike = GameSystem.Genesis.id) }
+        App.open(Page.GameDetails(nes.id)); delay(2500)
+        check("the game page shows the list's facts", shown("Released 1990") && shown("Puzzle"), seen("Released"))
+        check("and says when a game looks like another console's", shown("This looks like a game for"), seen("looks like"))
+        shot("79-game-page-facts")
+        App.back(); delay(700)
+
+        made?.let { collections.delete(it) }
+        index.source = real
+        index.forget()
+        Library.update(nes.id) { before.copy(checked = index.VERSION) }
+        delay(500)
     }
 
     /** A stand-in for the iPhone, written from its side of the rules: it finds this device, pairs, sends, and fetches. */
