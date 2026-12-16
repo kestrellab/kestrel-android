@@ -13,6 +13,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.ui.focus.onFocusChanged
@@ -217,6 +218,8 @@ fun GamePage(id: String) {
                 GlassTile(Icons.Outlined.Tune, "Game settings", Modifier.fillMaxWidth(), "Picture, sound, language and buttons, for this game") { App.open(Page.GameSettings(game.id)) }
                 if (cheatsOffered(game.system)) GlassTile(CheatsIcon, "Cheats", Modifier.fillMaxWidth(),
                     remember(game.id, com.samgoldsteinm.kestrellab.emulation.Cheats.changed) { cheatsSummary(game.id) }) { App.open(Page.Cheats(game.id)) }
+                if (com.samgoldsteinm.kestrellab.library.AddOns.supports(game.system))
+                    GlassTile(Icons.Outlined.Extension, "Updates and DLC", Modifier.fillMaxWidth(), addOnsSummary(game)) { App.open(Page.AddOns(game.id)) }
                 if (ConsoleSaves.suits(game.system)) ConsoleSavesTiles(game)
                 if (game.system in OnlinePlay.systems) GlassTile(Icons.Outlined.Groups, "Play online", Modifier.fillMaxWidth(), "With friends, by room code") { App.open(Page.Online(game.id)) }
                 if (Share.on && !game.inParts) (game.id in Share.sending).let { sent ->

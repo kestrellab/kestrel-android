@@ -91,6 +91,8 @@ sealed interface Page {
     data class Manual(val id: String) : Page
     /** A game's cheats. */
     data class Cheats(val id: String) : Page
+    /** A 3DS or Wii U game's update and DLC. */
+    data class AddOns(val id: String) : Page
     data object Manuals : Page
     data object MenuMusic : Page
     data object SaveBackup : Page
