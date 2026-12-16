@@ -50,6 +50,10 @@ object SystemFiles {
         SystemFile("MSX2PEXT.rom", GameSystem.Msx, false, "Its extension, with the one above"),
         SystemFile("PANASONICDISK.rom", GameSystem.Msx, false, "Its disk drive's, with the two above"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
+        SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
+            "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),
+        SystemFile(N3ds.SEEDS, GameSystem.N3ds, false, "Only for encrypted games that use a seed (some downloaded games): a seeddb.bin, or a game's " +
+            "own seed file named after its title ID (00040000001BEF00.dat). Seeds you add are kept together.", "seeddb.bin"),
     )
 
     /** A PlayStation 2 BIOS keeps the player's own name for it, as on the iPhone: any will do, from a console of any region. */
@@ -121,6 +125,7 @@ object SystemFiles {
 
     /** Keeps a copy of one of the player's files. Off the main thread. False when it isn't a file any console uses. */
     fun keep(uri: Uri, name: String): Boolean {
+        n3ds(uri, name)?.let { return it.first }
         val file = named(name)
         val data = KestrelApp.context.contentResolver.openInputStream(uri)?.use { stream ->
             val out = ByteArrayOutputStream()
@@ -148,6 +153,8 @@ object SystemFiles {
             }.getOrNull() ?: return@mapNotNull null
             // The PlayStation Vita's are installed, not kept.
             if (VitaSystem.isUpdate(name)) return@mapNotNull name.takeIf { VitaSystem.install(uri).also { if (it != null) problem = it } == null }
+            // The 3DS keys are checked, and seeds are added to the ones already here.
+            n3ds(uri, name)?.let { (added, note) -> if (note != null) problem = note; return@mapNotNull name.takeIf { added } }
             name.takeIf { runCatching { keep(uri, name) }.getOrDefault(false) }
         }
         problem?.let { why -> return if (added.isEmpty()) why else "Added ${added.joinToString(", ")}. $why" }
@@ -155,6 +162,24 @@ object SystemFiles {
             added.isEmpty() -> "None of those is a file a console here uses. The name has to match the one in the list."
             added.size == uris.size -> "Added ${added.joinToString(", ")}."
             else -> "Added ${added.joinToString(", ")}. The others aren't files a console here uses."
+        }
+    }
+
+    /**
+     * A 3DS keys file or seed file: whether it was added and what to say. Null when it is neither, so it is kept as any
+     * other file would be. Off the main thread.
+     */
+    fun n3ds(uri: Uri, name: String): Pair<Boolean, String?>? {
+        val keys = name.substringAfterLast('/').equals("aes_keys.txt", ignoreCase = true)
+        if (!keys && !N3ds.isSeedFile(name, if (name.substringAfterLast('/').equals("seeddb.bin", true)) 0 else 16)) return null
+        val bytes = KestrelApp.context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return false to "$name can't be opened."
+        if (!keys && N3ds.singleSeedTitleId(name, bytes.size.toLong()) == null && !name.substringAfterLast('/').equals("seeddb.bin", true)) return null
+        return try {
+            val note = if (keys) N3ds.addKeys(bytes) else { N3ds.addSeeds(name.substringAfterLast('/'), bytes); null }
+            changed++
+            true to note
+        } catch (problem: N3ds.Problem) {
+            false to problem.message
         }
     }
 

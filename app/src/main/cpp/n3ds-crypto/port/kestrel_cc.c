@@ -35,7 +35,6 @@ static uint8_t mul(uint8_t a, uint8_t b)
     }
     return r;
 }
-static uint32_t ror8(uint32_t x) { return (x >> 8) | (x << 24); }
 
 static void make_tables(void)
 {
