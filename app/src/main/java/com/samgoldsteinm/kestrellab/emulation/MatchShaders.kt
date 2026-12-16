@@ -7,7 +7,7 @@ import java.io.File
  * folder of its own, so that nothing of this device's (its config, game settings, Wii memory, cards or texture packs) can
  * reach the room. Without this its shaders would all be compiled again while it plays, and in a room any pause on one
  * device pauses everyone, mostly on loading screens and menus. Only the caches of what is drawn are copied: the compiled
- * pipelines (`User/Cache/Shaders/*.cache`) and the list of pipelines the game has used (`User/Cache/<game ID>.uidcache`).
+ * pipelines (the `.cache` files in `User/Cache/Shaders`) and the list of pipelines the game has used (`User/Cache/<game ID>.uidcache`).
  * They never change what the game does, only how soon a picture can be drawn. What the match adds comes back after it.
  */
 object MatchShaders {
