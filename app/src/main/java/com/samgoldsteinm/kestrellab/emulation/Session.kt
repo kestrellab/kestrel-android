@@ -350,7 +350,21 @@ object Session {
         if (core != null && !SaveStates.sameCore(core, Native.coreName())) {
             return "That save state was made by another version of this console's emulator, so it can't be opened. Your in-game saves are fine."
         }
-        return if (Native.load(state.file.path)) null else "That save state couldn't be opened. Your in-game saves are fine."
+        return if (Native.load(unpacked(state.file).path)) null else "That save state couldn't be opened. Your in-game saves are fine."
+    }
+
+    /** A big state from the iPhone is kept compressed, as it came (sync/AppleLz4.kt): the emulator gets it unpacked. */
+    private fun unpacked(file: java.io.File): java.io.File {
+        val head = runCatching { file.inputStream().use { input -> ByteArray(4).also { if (input.read(it) != 4) return file } } }.getOrNull() ?: return file
+        if (!com.samgoldsteinm.kestrellab.sync.AppleLz4.isPacked(head)) return file
+        val plain = java.io.File(KestrelApp.context.cacheDir, "state-unpacked.state")
+        return runCatching {
+            file.inputStream().buffered(1 shl 20).use { input ->
+                input.skip(4)
+                plain.outputStream().buffered(1 shl 20).use { com.samgoldsteinm.kestrellab.sync.AppleLz4.unpack(input, it) }
+            }
+            plain
+        }.getOrElse { AppLog.write("game", "a compressed state couldn't be unpacked: ${it.message}"); file }
     }
 
     /** Does `work` on a game's saves while nothing is playing it; false when it is being played. */

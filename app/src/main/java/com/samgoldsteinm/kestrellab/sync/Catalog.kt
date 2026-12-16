@@ -253,9 +253,11 @@ object Layout {
         return "Games/${console(game.system)}/${clean(game.title, "Untitled")} [$hash]$ending"
     }
 
-    fun save(game: SharedGame, device: String, time: Long, hash: String): String {
+    /** A save's file: `file` is its name in the version, `sav` for an in-game save, `state` and `png` for a state and its picture. */
+    fun save(game: SharedGame, device: String, time: Long, hash: String, slot: String = Slots.BATTERY, file: String = "sav"): String {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date(time))
-        return "Saves/${console(game.system)}/${clean(game.title, "Untitled")}/Battery save - ${clean(device, "Device")} - $stamp [$hash].sav"
+        val ending = when (file) { "sav", "state", "png" -> ".$file"; else -> "" }
+        return "Saves/${console(game.system)}/${clean(game.title, "Untitled")}/${clean(Slots.title(slot), "Save")} - ${clean(device, "Device")} - $stamp [$hash]$ending"
     }
 
     /** One of the player's BIOS or system files. */

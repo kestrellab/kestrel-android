@@ -26,6 +26,8 @@ import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.Page
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.sync.Conflict
+import com.samgoldsteinm.kestrellab.sync.Revision
+import com.samgoldsteinm.kestrellab.sync.Slots
 import com.samgoldsteinm.kestrellab.sync.Phone
 import com.samgoldsteinm.kestrellab.sync.Share
 import java.text.DateFormat
@@ -48,7 +50,7 @@ fun WifiScreen() {
     }
     SettingsPage("Share with iPhone") {
         Card("Wi-Fi sharing", "Works while Kestrel Lab is open on this device. Both devices have to be on the same Wi-Fi; nothing goes through the internet.") {
-            SwitchRow("Share with my iPhone", "Games you choose, and in-game saves both ways. Save states stay on each device.", Share.on) { if (it) warning = true else Share.turn(false) }
+            SwitchRow("Share with my iPhone", "Games you choose, and in-game saves and save states both ways.", Share.on) { if (it) warning = true else Share.turn(false) }
             if (Share.on) Share.status?.let {
                 Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), color = colours.v, strokeWidth = 2.dp)
@@ -70,7 +72,7 @@ fun WifiScreen() {
         if (Share.on) {
             Pairing { forgetting = it }
             if (Share.conflicts.isNotEmpty()) Card("Choose a save", "These were played on both devices without syncing in between. The one you don't choose is replaced on both.") {
-                Share.conflicts.forEach { Versions(it) }
+                Share.conflicts.forEach { Versions(it) { version -> Share.choose(it, version) } }
             }
             Card("iPhone to Android", "What your iPhone has, to add to the library on this device. A game's saves come with it. BIOS and firmware from an older Kestrel Lab wait until you choose them.") {
                 SwitchRow("Add games by themselves", "Games your iPhone sends go straight into the library.", Share.automatic) { Share.addByItself(it) }
@@ -85,7 +87,7 @@ fun WifiScreen() {
                 if (Share.older.isNotEmpty()) Txt("Sending only what you choose needs the newest Kestrel Lab on ${Share.older.joinToString(" and ")}. Until then, everything it syncs is sent.", 13f,
                     weight = 500, colour = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 8.dp))
             }
-            Card("Android to iPhone", "What this device has, to send to your iPhone. In-game saves need nothing turned on: they sync by themselves for every game both devices have. What you choose is sent the next time the iPhone syncs, to every device paired with this one.") {
+            Card("Android to iPhone", "What this device has, to send to your iPhone. In-game saves and save states need nothing turned on: they sync by themselves for every game both devices have. What you choose is sent the next time the iPhone syncs, to every device paired with this one.") {
                 val count = Library.games.count { it.id in Share.sending && !it.inParts }
                 val files = Share.sendingFiles.size
                 LinkRow("Choose what to send to your iPhone", if (count + files == 0) "None yet" else amount(count, files)) { App.open(Page.WifiSend()) }
@@ -104,7 +106,7 @@ fun WifiScreen() {
         "Games your iPhone sends are added to the library, unless you turn that off on this page. An iPhone with an older Kestrel Lab first sends a shared copy of everything it syncs, its BIOS and firmware files too. " +
             "That can be many gigabytes, and this device has ${Formatter.formatShortFileSize(context, remember { Share.room() })} free. " +
             "To send less, turn on Choose which games sync on the iPhone first.\n\n" +
-            "In-game saves then update on both devices by themselves. If a game was played on both, you choose which save to keep, and the other one is replaced.\n\n" +
+            "In-game saves and save states then update on both devices by themselves. If a game was played on both, you choose which save to keep, and the other one is replaced.\n\n" +
             "The iPhone has to be disconnected from iCloud or your PC first. Its games and saves stay.", "Turn on", { warning = false }) { Share.turn(true) }
     forgetting?.let { phone ->
         Ask("Forget ${phone.name}?", "It can't connect until it is paired again. Games and saves already on this device stay.", "Forget", { forgetting = null }) { Share.forget(phone) }
@@ -141,10 +143,11 @@ private fun Pairing(forget: (Phone) -> Unit) {
     }
 }
 
+/** The versions of one save to choose from. */
 @Composable
-private fun Versions(conflict: Conflict) {
+fun Versions(conflict: Conflict, choose: (Revision) -> Unit) {
     Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(6.dp)) {
-        Txt(conflict.title, 15f, weight = 800)
+        Txt(if (conflict.slot == Slots.BATTERY) conflict.title else "${conflict.title} · ${Slots.title(conflict.slot)}", 15f, weight = 800)
         conflict.versions.forEach { version ->
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -152,7 +155,7 @@ private fun Versions(conflict: Conflict) {
                     Txt(if (version.files.isEmpty()) "Deleted" else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(version.time)), 12f,
                         weight = 500, colour = Wafer.copy(alpha = 0.6f))
                 }
-                Pill("Use this") { Share.choose(conflict, version) }
+                Pill("Use this") { choose(version) }
             }
         }
     }

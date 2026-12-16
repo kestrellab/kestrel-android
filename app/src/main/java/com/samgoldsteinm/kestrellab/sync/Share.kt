@@ -44,7 +44,7 @@ class Moved(val bytes: Long, val seconds: Double, val waiting: Double?, val wifi
 data class Phone(val id: String, val name: String, val key: String)
 
 /** A save changed on two devices without either knowing of the other: the player says which to keep. */
-class Conflict(val game: String, val title: String, val versions: List<Revision>)
+class Conflict(val game: String, val title: String, val versions: List<Revision>, val slot: String = Slots.BATTERY)
 
 /** A game another device has put in the folder, or one of the player's system files from it. */
 class Offer(val key: String, val system: String, val title: String, val files: Map<String, Blob>, val game: SharedGame?, val here: Boolean,
@@ -97,11 +97,12 @@ class Held(val id: String, val paths: List<String>, val size: Long) {
 }
 
 /**
- * Games and in-game saves, shared with the player's iPhone over their own Wi-Fi. This device keeps the folder and the phone
- * comes to it, as it does to Kestrel Lab on a PC. Games are sent only when chosen here; saves follow by themselves for every
- * game both devices have. Save states stay where they are: they belong to one build of one emulator.
+ * One sync folder and what this device does with it: games, in-game saves, save states, play time and system files moving
+ * between the player's own devices. `Share` is the folder this device keeps for the iPhone over Wi-Fi; `Cloud` is one kept
+ * elsewhere (Google Drive, a folder the player chose, or their PC). The rules are the same for both; only the way to the
+ * files (Store) and what may be sent differ.
  */
-object Share : Source {
+abstract class Syncer(private val memoryName: String) : Source {
     /** Another device's list, with the small files beside it. Without them it is from a version that sends everything at once. */
     private class Device(val name: String, val catalog: Catalog, val offers: Catalog?, val held: Catalog?, val wants: Wants?, val settled: Boolean) {
         val knows = catalog.request != null
@@ -148,7 +149,7 @@ object Share : Source {
                             /** Or a game in the player's folders, by its id. */ val game: String? = null)
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val file get() = File(KestrelApp.context.noBackupFilesDir, "share.json")
+    private val file get() = File(KestrelApp.context.noBackupFilesDir, memoryName)
     private val storage get() = KestrelApp.context.getExternalFilesDir(null) ?: KestrelApp.context.filesDir
     private val root get() = File(storage, "Wi-Fi Sync/Kestrel Lab Sync")
     /**
@@ -170,7 +171,43 @@ object Share : Source {
     private var again = false
     private val tried = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    val on get() = memory.on
+    open val on get() = memory.on
+
+    // ---- What differs from one kind of folder to another --------------------------------------------------------------
+
+    /** Where the folder's files are. */
+    protected open fun store(): Store = LocalStore(root)
+    /** Whether games the player chose are put in the folder. */
+    protected open val sendsGames get() = true
+    /** The player's system files that go to the other devices, by `Held.id`. */
+    protected open fun systemToSend(): Set<String> = memory.sendingFiles
+    /** Whether system files from the other devices come by themselves, without being chosen. */
+    protected open val systemComes get() = false
+    /** Stops a sync when a list seen before is missing or older: the folder hasn't caught up yet. */
+    protected open fun checkLists(lists: Map<String, Long>, found: List<Catalog>) {
+        for (phone in phones) {
+            val last = lists[phone.id] ?: continue
+            val now = found.filter { it.writer == phone.id }.maxOfOrNull { it.generation }
+            if (now == null || now < last) throw SyncProblem("The latest list from ${phone.name} isn't here. Sync again from it, or forget it here and pair it again.")
+        }
+    }
+    /** Another folder: what was remembered about this one goes. The library, saves and what came here stay. */
+    protected fun forgetFolder() {
+        remember { Memory(id = it.id, play = it.play, prints = it.prints, files = it.files, kept = it.kept, automatic = it.automatic, met = it.met) }
+        offers = emptyList()
+        picked = emptySet()
+        conflicts = emptyList()
+        problem = null
+        older = emptyList()
+    }
+
+    /** The device's own words go to the sync log too. */
+    protected open fun log(text: String) {}
+    /** A sync is over: `problem` is null when it went through. */
+    protected open fun finished(problem: String?) {}
+    /** Google wants the player to say yes first. */
+    protected open fun asked(ask: Consent): String = "Sign-in is needed again."
+    protected open fun stopped(error: Exception): String = "Sharing stopped part of the way. It carries on the next time either device syncs."
     val phones get() = memory.phones
     val automatic get() = memory.automatic
     fun addByItself(on: Boolean) { remember { it.copy(automatic = on) }; if (on) sync() }
@@ -295,7 +332,7 @@ object Share : Source {
         if (on) { start(); sync() } else halt()
     }
 
-    fun foreground() { foreground = true; if (on) { start(); sync() } }
+    open fun foreground() { foreground = true; if (on) { start(); sync() } }
     /** Android stops an app's connections once it is out of sight, so the door is closed properly instead. */
     fun background() { foreground = false; halt() }
 
@@ -390,8 +427,9 @@ object Share : Source {
         sync()
     }
 
-    private fun say(text: String?) {
+    protected fun say(text: String?) {
         status = text
+        text?.let(::log)
         val at = System.nanoTime()
         statusAt = at
         // A phone that goes away says nothing: its last words are taken down.
@@ -496,7 +534,7 @@ object Share : Source {
 
     fun choose(conflict: Conflict, version: Revision) = sync(conflict to version)
 
-    fun sync(choice: Pair<Conflict, Revision>? = null) {
+    open fun sync(choice: Pair<Conflict, Revision>? = null) {
         if (!on) return
         KestrelApp.scope.launch {
             // Before the library is read, every game would look removed.
@@ -513,15 +551,18 @@ object Share : Source {
                         null
                     } catch (error: SyncProblem) {
                         error.message
+                    } catch (ask: Consent) {
+                        asked(ask)
                     } catch (error: Exception) {
                         Log.w(TAG, "sync", error)
-                        "Sharing stopped part of the way. It carries on the next time either device syncs."
+                        stopped(error)
                     }
                     picked = null
                 } while (again)
                 say(null)
+                finished(problem)
                 // What was asked for and has been sent.
-                val come = offers.filter { it.ready && !it.here && (it.key in memory.wants || it.sent && memory.automatic && it.key !in tried && it.mark !in memory.met) }
+                val come = offers.filter { it.ready && !it.here && (it.key in memory.wants || (it.sent && memory.automatic || systemComes && it.game == null) && it.key !in tried && it.mark !in memory.met) }
                 if (come.isNotEmpty() && problem == null) {
                     // What fails, or doesn't fit, is marked for the player, and tried again after the next sync.
                     tried += come.map { it.key }
@@ -531,17 +572,23 @@ object Share : Source {
         }
     }
 
-    private class Folder(val root: File) {
+    private inner class Folder(val store: Store) {
+        /** A folder on this device, where this device's own copies can stand in for files. Null for one kept elsewhere. */
+        val local: File? = (store as? LocalStore)?.root
         val files = mutableSetOf<String>()
         private val byHash = HashMap<String, MutableSet<String>>()
         init { look() }
 
         /** Takes in what has arrived since the last look. */
         fun look() {
-            root.walkTopDown().onEnter { it == root || !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }
-                .map { it.relativeTo(root).path }.forEach { if (files.add(it)) note(it) }
+            if (local == null) { store.names().forEach { if (files.add(it)) note(it) }; return }
+            local.walkTopDown().onEnter { it == local || !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }
+                .map { it.relativeTo(local).path }.forEach { if (files.add(it)) note(it) }
             linked().forEach { if (files.add(it)) note(it) }
         }
+
+        /** A small file's text, if the folder has it. */
+        fun text(name: String): String? = if (name in files) store.text(name) else null
 
         private fun note(path: String) {
             val whole = base(path)
@@ -550,6 +597,11 @@ object Share : Source {
 
         /** Has a file by name only: this device's own copy stands in for it. */
         fun name(path: String, blob: Blob, link: Link) {
+            // Elsewhere the folder needs a copy of its own: that is how files get from one device to the other.
+            if (local == null) {
+                val source = link.source() ?: throw SyncProblem("A file changed while it was being shared. Sync again.")
+                return put(path, blob, source)
+            }
             remember { it.copy(links = it.links + (path to link)) }
             pieces(path, blob).forEach { files += it; note(it) }
         }
@@ -561,13 +613,22 @@ object Share : Source {
 
         /** Takes a file out of the folder. Where it is the library's copy, that stays. */
         fun drop(blob: Blob) {
-            find(blob)?.forEach { name -> if (!File(root, name).delete()) unlink(name); files -= name }
+            find(blob)?.forEach { remove(it) }
         }
+
+        /** Takes one name out. Where this device's copy stood in for it, only the name goes. */
+        fun remove(name: String) {
+            if (local == null) store.delete(name) else if (!File(local, name).delete()) unlink(name)
+            files -= name
+        }
+
+        fun open(name: String): InputStream = if (local == null) store.open(name) else (piece(name) ?: throw IOException("$name is gone")).open()
 
         fun pieces(path: String, blob: Blob) = if (blob.parts == 1) listOf(path) else List(blob.parts) { "$path.part-$it" }
 
         /** Copies something in, checked on the way, under a hidden name until it is whole. */
         fun put(path: String, blob: Blob, open: () -> InputStream) {
+            val root = local ?: return send(path, blob, open)
             if (blob.size > root.usableSpace - (200L shl 20)) throw SyncProblem("There isn't enough space on this device to share that game.")
             val staged = mutableListOf<File>()
             try {
@@ -602,15 +663,45 @@ object Share : Source {
             }
         }
 
+        /**
+         * Sends something to a folder kept elsewhere, a piece at a time through a copy here, so a piece can be sent again. The
+         * last piece goes only once the whole has been checked: until all are there, the others don't count it as there.
+         */
+        private fun send(path: String, blob: Blob, open: () -> InputStream) {
+            val names = pieces(path, blob)
+            val sent = mutableListOf<String>()
+            val staged = File(KestrelApp.context.cacheDir, "sync-upload-" + UUID.randomUUID())
+            try {
+                val hash = MessageDigest.getInstance("SHA-256")
+                var total = 0L
+                open().use { input ->
+                    names.forEachIndexed { index, name ->
+                        val length = minOf(Blob.PART, blob.size - index * Blob.PART)
+                        staged.outputStream().use { out -> Slice(input, length) { bytes, at, count -> hash.update(bytes, at, count); total += count }.copyTo(out, 1 shl 18) }
+                        if (index == names.lastIndex && (total != blob.size || hash.digest().hex() != blob.hash))
+                            throw SyncProblem("A file changed while it was being shared. Sync again.")
+                        store.upload(name, staged)
+                        sent += name
+                    }
+                }
+                names.forEach { files += it; note(it) }
+            } catch (error: Exception) {
+                sent.forEach { runCatching { store.delete(it) } }
+                throw error
+            } finally {
+                staged.delete()
+            }
+        }
+
         /** Copies something out, checked against its name before it takes its place. */
         fun fetch(blob: Blob, target: File) {
             val pieces = find(blob) ?: throw SyncProblem("Some files haven't arrived yet. Sync again from the iPhone.")
             target.parentFile?.mkdirs()
             // Where it goes, which can be an SD card, not where the folder is.
-            if (blob.size > (target.parentFile ?: root).usableSpace - (200L shl 20)) throw SyncProblem("There isn't enough space on this device for that game.")
+            if (blob.size > (target.parentFile ?: KestrelApp.context.cacheDir).usableSpace - (200L shl 20)) throw SyncProblem("There isn't enough space on this device for that game.")
             val part = File(target.path + ".part")
             try {
-                part.outputStream().use { out -> pieces.forEach { name -> (piece(name) ?: throw IOException("$name is gone")).open().use { it.copyTo(out, 1 shl 18) } } }
+                part.outputStream().use { out -> pieces.forEach { name -> open(name).use { it.copyTo(out, 1 shl 18) } } }
                 if (fingerprint(part.inputStream()) != blob) throw SyncProblem("A file arrived damaged. The copy here was kept. Sync again from the iPhone.")
                 if (!part.renameTo(target)) throw IOException("can't write $target")
             } finally {
@@ -636,14 +727,44 @@ object Share : Source {
     }
 
     internal fun save(game: Game) = File(KestrelApp.context.filesDir, "Saves/${game.id}.sav")
+    /** Where a game's save states are (SaveStates), without making the folder. */
+    private fun stateFolder(game: Game) = File(KestrelApp.context.filesDir, "States/${game.id}")
+
+    /** A state slot's files as they are now; empty when the slot has no state. A file is only read through again when it changes. */
+    private fun stateFiles(game: Game, slot: String): Map<String, Blob> {
+        val state = File(stateFolder(game), "$slot.state")
+        if (!state.isFile || state.length() == 0L) return emptyMap()
+        val files = sortedMapOf("state" to systemPrint(state))
+        File(stateFolder(game), "$slot.png").takeIf { it.isFile }?.let { files["png"] = systemPrint(it) }
+        return files
+    }
+
+    /**
+     * Puts another device's version of a state slot in place: its state and picture, or nothing when it was deleted there.
+     * It was made by another device's emulator, so the note of which one made the old state here goes.
+     */
+    private fun placeState(game: Game, slot: String, staged: Map<String, File>, time: Long) {
+        val folder = stateFolder(game).apply { mkdirs() }
+        listOf("core", "imported").forEach { File(folder, "$slot.$it").delete() }
+        if (staged.isEmpty()) { listOf("state", "png").forEach { File(folder, "$slot.$it").delete() }; return }
+        for (kind in listOf("png", "state")) {
+            val target = File(folder, "$slot.$kind")
+            val from = staged[kind]
+            if (from == null) { target.delete(); continue }
+            val part = File(folder, "$slot.$kind.part")
+            from.copyTo(part, overwrite = true)
+            if (!part.renameTo(target)) { part.delete(); throw IOException("can't write $slot") }
+            target.setLastModified(time)
+        }
+    }
     private fun keyOf(system: String, hash: String) = SharedGame("", system, "game", mapOf("game" to Blob(hash, 0)), null).key
 
     private suspend fun pass(choice: Pair<Conflict, Revision>?) = withContext(Dispatchers.IO) {
         val me = memory.id
         val name = deviceName
-        root.mkdirs()
-        val folder = Folder(root)
-        fun beside(list: String, file: String) = File(root, list.removeSuffix("catalog.json") + file).takeIf { it.isFile }?.readText()
+        val store = store()
+        val folder = Folder(store)
+        fun beside(list: String, file: String) = folder.text(list.removeSuffix("catalog.json") + file)
         val found = mutableListOf<Pair<String, Catalog>>()
         var own = Catalog(me)
         var ownList: String? = null
@@ -651,7 +772,7 @@ object Share : Source {
         folder.files.filter { it.startsWith("Devices/") && it.endsWith("/catalog.json") }.sorted().forEach { path ->
             val id = path.substringAfterLast(" [", "").substringBefore(']')
             try {
-                val catalog = Catalog.read(File(root, path).readText())
+                val catalog = Catalog.read(folder.text(path) ?: throw IOException("$path is gone"))
                 if (catalog.writer != id) throw SyncProblem("A list from one of your devices is damaged. Sync again from that device.")
                 if (id == me) { if (catalog.generation >= own.generation) { own = catalog; ownList = path } } else found += path to catalog
             } catch (problem: SyncProblem) {
@@ -662,11 +783,7 @@ object Share : Source {
                 throw SyncProblem("The list from one of your devices couldn't be read. Sync again from that device.")
             }
         }
-        for (phone in phones) {
-            val last = memory.lists[phone.id] ?: continue
-            val now = found.filter { it.second.writer == phone.id }.maxOfOrNull { it.second.generation }
-            if (now == null || now < last) throw SyncProblem("The latest list from ${phone.name} isn't here. Sync again from it, or forget it here and pair it again.")
-        }
+        checkLists(memory.lists, found.map { it.second })
         // A device that was renamed can have left its old list behind.
         val others = found.groupBy { it.second.writer }.values.map { all -> all.maxBy { it.second.generation } }.map { (path, catalog) ->
             val title = phones.firstOrNull { it.id == catalog.writer }?.name ?: path.substringAfter("Devices/").substringBeforeLast(" [")
@@ -685,7 +802,7 @@ object Share : Source {
         val lists = others.associate { it.catalog.writer to it.catalog.generation }
         if (lists != memory.lists) remember { it.copy(lists = lists) }
         val before = own.json()
-        val plays = folder.files.filter(PlayTimes::isOne).sorted().mapNotNull { path -> runCatching { PlayTimes.read(path, File(root, path).readText()) }.getOrNull() }
+        val plays = folder.files.filter(PlayTimes::isOne).sorted().mapNotNull { path -> runCatching { PlayTimes.read(path, folder.text(path)!!) }.getOrNull() }
 
         // What wasn't chosen to be sent waits here until another device asks for it, unless one of the devices can't ask. A phone that is paired
         // and hasn't synced yet may be one of those.
@@ -720,6 +837,7 @@ object Share : Source {
 
         /** Where the folder holds a second copy of a file this device has, it goes. Read through first: it must be the same. */
         fun once(blob: Blob, link: Link, read: () -> Blob) {
+            val root = folder.local ?: return
             val there = folder.find(blob) ?: return
             val second = there.filter { File(root, it).isFile }
             if (second.isEmpty() || runCatching(read).getOrNull() != blob) return
@@ -749,7 +867,7 @@ object Share : Source {
 
         // The games chosen to be sent.
         val sent = mutableSetOf<String>()
-        for (game in games.filter { it.id in memory.sending && !it.inParts }) {
+        for (game in games.filter { sendsGames && it.id in memory.sending && !it.inParts }) {
             val blob = runCatching { print(game) }.getOrElse { note = "${game.title} couldn't be opened to be sent."; null } ?: continue
             val key = keyOf(game.system.id, blob.hash)
             val file = game.fileName.map { if (it in "/\\" || it.isISOControl()) ' ' else it }.joinToString("").trimStart('.', ' ').takeIf { it.isNotEmpty() && it.toByteArray().size <= 255 } ?: "game.${game.extension}"
@@ -780,8 +898,7 @@ object Share : Source {
         fun settle(key: String) {
             own.games.getOrPut(key) { library.getValue(key) }
             val slots = held.remove(key) ?: return
-            val old = own.saves[key]?.get(BATTERY)
-            if (old == null || slots[BATTERY]?.includes(old) == true) own.saves[key] = slots
+            own.saves[key] = Slots.settle(own.saves[key], slots).toSortedMap()
         }
         fun inFolder(key: String) = key in own.games || (listed(key) && library.getValue(key).files.values.all { folder.find(it) != null })
         held.keys.filter { inFolder(it) }.forEach { settle(it) }
@@ -789,7 +906,7 @@ object Share : Source {
         // The player's own system files, the ones chosen to be sent.
         val systemBefore = own.system.toMap()
         own.system.clear()
-        if (memory.sendingFiles.isNotEmpty()) for (path in Share.held().filter { it.id in memory.sendingFiles }.flatMap { it.paths }) {
+        if (systemToSend().isNotEmpty()) for (path in held().filter { it.id in systemToSend() }.flatMap { it.paths }) {
             val local = File(SystemFiles.folder, path)
             try {
                 val blob = systemPrint(local)
@@ -879,18 +996,14 @@ object Share : Source {
         val known = here.keys.filter { theirs(it) && it !in memory.met }
         if (known.isNotEmpty()) remember { it.copy(met = it.met + known) }
 
-        fun heads(key: String): List<Revision> {
-            val all = (others.flatMap { listOf(it.catalog.saves[key], it.held?.saves?.get(key)) } + listOf(own.saves[key], held[key]))
-                .mapNotNull { it?.get(BATTERY) }.distinctBy { it.id }
-            return all.filter { one -> all.none { it.id != one.id && it.includes(one) && !one.includes(it) } }.sortedBy { it.id }
-        }
-        fun published(key: String) = (own.saves[key] ?: held[key])?.get(BATTERY)
-        fun joined(versions: List<Revision>) = versions.flatMap { it.clock.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.max() }
-        fun record(key: String, files: Map<String, Blob>, date: Double, parents: List<Revision>) {
-            val clock = joined(parents).toMutableMap()
-            clock[me] = maxOf(clock[me] ?: 0, published(key)?.clock?.get(me) ?: 0) + 1
+        fun heads(key: String, slot: String = BATTERY): List<Revision> =
+            Slots.heads((others.flatMap { listOf(it.catalog.saves[key], it.held?.saves?.get(key)) } + listOf(own.saves[key], held[key])).mapNotNull { it?.get(slot) })
+        fun published(key: String, slot: String = BATTERY) = (own.saves[key] ?: held[key])?.get(slot)
+        fun joined(versions: List<Revision>) = Slots.joined(versions)
+        fun record(key: String, files: Map<String, Blob>, date: Double, parents: List<Revision>, slot: String = BATTERY) {
+            val clock = Slots.next(me, parents, published(key, slot))
             if (inFolder(key)) settle(key)
-            (if (key in own.games) own.saves else held).getOrPut(key) { sortedMapOf() }[BATTERY] = Revision(UUID.randomUUID().toString().uppercase(), me, name, clock, date, files)
+            (if (key in own.games) own.saves else held).getOrPut(key) { sortedMapOf() }[slot] = Revision(UUID.randomUUID().toString().uppercase(), me, name, clock, date, files)
         }
 
         // What each save was when it was looked at: one written after that is newer than anything this sync knows of.
@@ -920,15 +1033,58 @@ object Share : Source {
                 if (published(key)?.files == files && folder.find(blob) == null)
                     folder.put(Layout.save(library.getValue(key), name, local.lastModified(), blob.hash), blob) { data.inputStream() }
             }
-            if (choice != null && choice.first.game == key) {
+            if (choice != null && choice.first.game == key && choice.first.slot == BATTERY) {
                 val now = heads(key)
                 if (now.map { it.id } == choice.first.versions.map { it.id }) now.firstOrNull { it.id == choice.second.id }?.let { record(key, it.files, it.date, now) }
             }
         }
 
+        // Save states, slot by slot, as the iPhone and the PC sync them. Unlike an in-game save, a state that was here and is gone
+        // was deleted by the player (or was among the oldest auto saves), and that goes to the other devices too.
+        val stateSlots = HashMap<String, Set<String>>()
+        for ((key, game) in here) {
+            if (App.playing?.id == game.id) continue
+            val folderHere = stateFolder(game)
+            val local = folderHere.list().orEmpty().filter { it.endsWith(".state") }.map { it.removeSuffix(".state") }.filter(Slots::isState)
+            val listed = (others.flatMap { listOf(it.catalog.saves[key], it.held?.saves?.get(key)) } + listOf(own.saves[key], held[key])).flatMap { it?.keys.orEmpty() }
+            val remembered = memory.seen.keys.filter { it.startsWith("$key/") }.map { it.removePrefix("$key/") }
+            val slots = (local + listed + remembered).filter(Slots::isState).toSortedSet()
+            stateSlots[key] = slots
+            for (slot in slots) {
+                val files = runCatching { stateFiles(game, slot) }.getOrNull() ?: continue
+                looked["$key/$slot"] = files
+                val basis = memory.seen[Slots.seen(key, slot)]?.let(Catalog::revision)
+                if (files.isEmpty() && basis == null) continue
+                val versions = heads(key, slot)
+                val listedHere = published(key, slot)
+                val told = listedHere?.files == files && !(basis != null && basis.includes(listedHere))
+                val lost = basis != null && versions.none { it.includes(basis) } && !(versions.isEmpty() && files.isEmpty())
+                val time = File(folderHere, "$slot.state").lastModified()
+                fun upload() = files.forEach { (kind, blob) ->
+                    if (folder.find(blob) == null) folder.put(Layout.save(library.getValue(key), name, time, blob.hash, slot, kind), blob) { File(folderHere, "$slot.$kind").inputStream() }
+                }
+                if ((basis?.files != files || lost) && !told && versions.none { it.files == files } && Slots.valid(slot, files)) {
+                    try {
+                        upload()
+                        record(key, files, if (files.isEmpty()) Revision.dateOf(System.currentTimeMillis()) else Revision.dateOf(time), listOfNotNull(basis), slot)
+                    } catch (error: SyncProblem) {
+                        // Saved again while it was being sent, or no room: the next sync takes it.
+                        Log.w(TAG, "a state wasn't sent: ${error.message}")
+                        continue
+                    }
+                }
+                // An older iPhone can't see what `saves.json` names, and may have cleaned it up.
+                if (published(key, slot)?.files == files) runCatching { upload() }
+                if (choice != null && choice.first.game == key && choice.first.slot == slot) {
+                    val now = heads(key, slot)
+                    if (now.map { it.id } == choice.first.versions.map { it.id }) now.firstOrNull { it.id == choice.second.id }?.let { record(key, it.files, it.date, now, slot) }
+                }
+            }
+        }
+
         // A game both devices have was only offered, for its saves. Asked for, or with a device that can't ask, it is sent.
         for (key in held.keys.toList()) {
-            if (waits && key !in askedGames) continue
+            if (!sendsGames || waits && key !in askedGames) continue
             val game = here[key] ?: continue
             if (lay(game, library.getValue(key), library.getValue(key).files.values.first())) settle(key)
         }
@@ -963,12 +1119,7 @@ object Share : Source {
         // The small files first and the list last: its arrival tells the others that everything is there.
         val path = Layout.catalog(name, me)
         val moved = path !in folder.files
-        fun write(file: String, text: String) {
-            val staged = File(root, ".upload-" + UUID.randomUUID())
-            staged.writeText(text)
-            val target = File(root, path.removeSuffix("catalog.json") + file).also { it.parentFile?.mkdirs() }
-            if (!staged.renameTo(target)) throw IOException("can't write the list")
-        }
+        fun write(file: String, text: String) = store.write(path.removeSuffix("catalog.json") + file, text)
         fun next(last: Long?): Long = maxOf(last ?: 0L, own.generation) + 1
         val numbers = own.request ?: Request()
         fun stale(there: Long?, number: Long?) = moved || there == null || number == null || there < number
@@ -1009,10 +1160,13 @@ object Share : Source {
             write("catalog.json", own.json())
             // This device was renamed: the lists under its old name go.
             val mine = path.substringBeforeLast('/').substringAfterLast('/')
-            File(root, "Devices").listFiles { it -> it.name.endsWith("[$me]") && it.name != mine }?.forEach { it.deleteRecursively() }
+            val root = folder.local
+            if (root != null) File(root, "Devices").listFiles { it -> it.name.endsWith("[$me]") && it.name != mine }?.forEach { it.deleteRecursively() }
+            else folder.files.filter { it.startsWith("Devices/") && it.removePrefix("Devices/").substringBefore('/').let { name -> name.endsWith("[$me]") && name != mine } }
+                .forEach { runCatching { store.delete(it) } }
         }
         if (held.isEmpty()) {
-            File(root, path.removeSuffix("catalog.json") + Layout.SAVES).delete()
+            store.delete(path.removeSuffix("catalog.json") + Layout.SAVES)
             if (memory.held != null) remember { it.copy(held = null) }
         } else if (staging.keys != held.keys) writeSaves(held, next(savesAt))
 
@@ -1066,18 +1220,52 @@ object Share : Source {
             if (memory.seen[key] != Catalog.revision(winner)) remember { it.copy(seen = it.seen + (key to Catalog.revision(winner))) }
         }
 
+        // The other devices' save states, put in place slot by slot.
+        for ((key, game) in here) for (slot in stateSlots[key].orEmpty()) {
+            val seenAs = Slots.seen(key, slot)
+            val versions = heads(key, slot)
+            val first = versions.firstOrNull() ?: continue
+            val now = runCatching { stateFiles(game, slot) }.getOrNull() ?: continue
+            if (versions.any { it.files != first.files }) {
+                open += Conflict(key, library.getValue(key).title, versions, slot)
+                versions.firstOrNull { it.files == now }?.let(Catalog::revision)?.let { mine ->
+                    if (memory.seen[seenAs] != mine) remember { it.copy(seen = it.seen + (seenAs to mine)) }
+                }
+                continue
+            }
+            val winner = first.copy(clock = joined(versions))
+            if (now != winner.files) {
+                if (now != looked["$key/$slot"]) {
+                    if (App.playing?.id != game.id) again = true
+                    continue
+                }
+                if (!Slots.valid(slot, winner.files)) continue
+                val staged = winner.files.mapValues { (kind, blob) -> File(KestrelApp.context.cacheDir, "received-$slot.$kind").also { folder.fetch(blob, it) } }
+                var done = false
+                val idle = Session.withSaves(game.id) {
+                    if (runCatching { stateFiles(game, slot) }.getOrNull() != now) return@withSaves
+                    placeState(game, slot, staged, winner.time)
+                    done = true
+                }
+                staged.values.forEach { it.delete() }
+                if (!idle || !done) continue
+                say("${game.title}: ${Slots.title(slot).lowercase()} from ${winner.device}")
+            }
+            if (memory.seen[seenAs] != Catalog.revision(winner)) remember { it.copy(seen = it.seen + (seenAs to Catalog.revision(winner))) }
+        }
+
         // Saves of this device's that nothing names any more.
         fun hashes(saves: Map<String, Map<String, Revision>>?) = saves.orEmpty().values.flatMap { it.values }.flatMap { it.files.values }.map { it.hash }
         val named = (others.flatMap { hashes(it.catalog.saves) + hashes(it.held?.saves) } + hashes(own.saves) + hashes(held)).toSet()
         (hashes(Catalog.read(before).saves) + hashes(heldBefore)).filter { it !in named }
-            .forEach { hash -> folder.files.filter { it.startsWith("Saves/") && hash in it }.forEach { File(root, it).delete() } }
+            .forEach { hash -> folder.files.filter { it.startsWith("Saves/") && hash in it }.forEach { folder.remove(it) } }
 
         // And its system files, the same way.
         val used = named + (others.map { it.catalog } + own).flatMap { it.system.values + it.textures.values + it.manuals.values + it.games.values.flatMap { game -> game.files.values } }.map { it.hash }
         extrasBefore.filter { it.hash !in used }
-            .forEach { blob -> folder.files.filter { (it.startsWith(Layout.TEXTURES + "/") || it.startsWith(Layout.MANUALS + "/")) && blob.hash in it }.forEach { if (!File(root, it).delete()) unlink(it) } }
+            .forEach { blob -> folder.files.filter { (it.startsWith(Layout.TEXTURES + "/") || it.startsWith(Layout.MANUALS + "/")) && blob.hash in it }.forEach { folder.remove(it) } }
         systemBefore.values.filter { it.hash !in used }
-            .forEach { blob -> folder.files.filter { it.startsWith("BIOS/") && blob.hash in it }.forEach { if (!File(root, it).delete()) unlink(it) } }
+            .forEach { blob -> folder.files.filter { it.startsWith("BIOS/") && blob.hash in it }.forEach { folder.remove(it) } }
 
         // Play time. Games that aren't here any more keep theirs, for when they come back.
         runCatching {
@@ -1135,7 +1323,7 @@ object Share : Source {
             val left = mutableSetOf<String>()
             val done = mutableListOf<String>()
             one.withLock {
-                val folder = withContext(Dispatchers.IO) { Folder(root) }
+                val folder = withContext(Dispatchers.IO) { Folder(store()) }
                 wanted.forEachIndexed { index, offer ->
                     say("Adding ${offer.title}" + if (wanted.size > 1) " (${index + 1} of ${wanted.size})" else "")
                     try {
@@ -1250,8 +1438,30 @@ object Share : Source {
         remember { it.copy(kept = it.kept - ready.toSet()) }
     }
 
-    const val FILE = "file:"
-    private const val TAG = "kestrel-wifi"
-    private const val BATTERY = "battery"
-    private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    companion object {
+        const val FILE = "file:"
+        private const val TAG = "kestrel-wifi"
+        private const val BATTERY = "battery"
+        private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    }
+}
+
+/**
+ * Games and in-game saves, shared with the player's iPhone over their own Wi-Fi. This device keeps the folder and the phone
+ * comes to it, as it does to Kestrel Lab on a PC. Games are sent only when chosen here; saves follow by themselves for every
+ * game both devices have.
+ */
+object Share : Syncer("share.json") {
+    const val FILE = Syncer.FILE
+
+    /** Whatever starts a sync here starts one with the other folder too. */
+    override fun sync(choice: Pair<Conflict, Revision>?) {
+        super.sync(choice)
+        if (choice == null) Cloud.sync()
+    }
+
+    override fun foreground() {
+        super.foreground()
+        Cloud.foreground()
+    }
 }
