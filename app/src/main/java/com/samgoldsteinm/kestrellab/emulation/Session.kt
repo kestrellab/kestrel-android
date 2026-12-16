@@ -146,6 +146,11 @@ object Session {
     /** The room this game is played in. */
     var online by mutableStateOf<Online?>(null)
         private set
+    /** The game plays online through a community server (CommunityOnline): fast-forward, rewind, cheats and loading saves are off. */
+    var community by mutableStateOf(false)
+        private set
+    /** The game runs on its console's usual emulator, so the place it is left at can be kept (not on melonDS DS, online). */
+    private var keepsPlace = true
     private var guest = false // joined a friend's room: nothing of it is written to this player's saves
     /** The emulator the game being played runs on (CoreChoice): the console's own unless the player chose another. */
     var core = ""
@@ -226,8 +231,12 @@ object Session {
             lock.withLock {
                 var note: String? = null
                 val wrong = withContext(Dispatchers.IO) {
-                    // Online, always the console's own emulator, whatever the player chose: every device of a room plays alike.
-                    val core = CoreChoice.forGame(game, online != null)
+                    // Online through community servers, unless in a room: a room gets no option of these and every variable cleared.
+                    val community = CommunityOnline.launch(game, online != null)
+                    // Online through a community server on another emulator (the DS's melonDS DS, which has Wi-Fi), whatever the player
+                    // chose; in a room always the console's own emulator, whatever the player chose: every device of a room plays alike.
+                    val elsewhere = community.core != game.system.core
+                    val core = if (elsewhere) community.core else CoreChoice.forGame(game, online != null)
                     withContext(Dispatchers.Main) { this@Session.core = core }
                     if (core != game.system.core) AppLog.write("game", "on the emulator chosen for it: lib${core}_libretro.so")
                     if (CoreChoice.needsSystemFiles(core)) SystemFiles.missing(game)?.let { return@withContext it }
@@ -257,6 +266,9 @@ object Session {
                     val wii = if (game.system != GameSystem.Wii) null
                         else GameSettings[game].wii ?: WiiController.suggested(Discs.wiiCode(Uri.parse(game.uri)))
                     withContext(Dispatchers.Main) { this@Session.wii = wii }
+                    CommunityOnline.apply(community)
+                    withContext(Dispatchers.Main) { this@Session.community = community.on; keepsPlace = !elsewhere }
+                    if (community.on) AppLog.write("online", "${game.system.label} online through community servers, on lib${community.core}_libretro.so")
                     val chosen = if (guest) online!!.options else game.system.options() + GameLanguage.options(game.system, GameSettings[game].language) +
                         Resolution.options(game.system, GameSettings[game].resolution, GameSettings[game].performance()) + GameSettings[game].patches(game.system) + GameSettings[game].view(game.system) +
                         CoreChoice.options(core) + listOfNotNull(CoreChoice.controller(core, game.system)?.let { "kestrel_device" to it.toString() }) +
@@ -272,7 +284,7 @@ object Session {
                     // HD texture packs change only what is drawn, so each device of a room keeps its own choice.
                     val packs = TexturePacks.supports(game.system) && GameSettings[game].hdTextures
                     if (packs) TexturePacks.link(game.system, own, system)
-                    val options = (chosen + TexturePacks.options(game.system, packs)).flatMap { listOf(it.key, it.value) }.toTypedArray()
+                    val options = (chosen + community.options + TexturePacks.options(game.system, packs)).flatMap { listOf(it.key, it.value) }.toTypedArray()
                     Pads.stick = game.system.hasStick && wii != WiiController.Sideways
                     // The player's keys, where the Wii U emulator reads them.
                     if (game.system == GameSystem.WiiU) File(SystemFiles.folder, "Cemu/keys.txt").takeIf { it.isFile }
@@ -305,8 +317,11 @@ object Session {
                     // The emulator can close the whole app while it loads: the next start says what was loading.
                     Reports.playing(game, loading = true)
                     withContext(Dispatchers.Main) { startAgain = begin; ownSave = if (guest) null else File(saves, "${game.id}.sav"); ownFolder = if (guest) null else own; shaderHome = own; shadersLent = false }
-                    begin(own.path, if (guest) "" else "${saves.path}/${game.id}.sav", emptyArray())?.let { return@withContext it }
-                    val state = from ?: if (fresh || guest || !Prefs.resumeGames) null else SaveStates.automatic(game.id)
+                    // melonDS DS hands the DS's save over as battery memory: the file the usual DS core keeps it in, so either continues it.
+                    val battery = if (elsewhere && game.system == GameSystem.Ds) File(own, "${game.id}.sav").path else "${saves.path}/${game.id}.sav"
+                    begin(own.path, if (guest) "" else battery, emptyArray())?.let { return@withContext it }
+                    // A place kept by the usual emulator can't be opened by another.
+                    val state = from ?: if (fresh || guest || !Prefs.resumeGames || elsewhere) null else SaveStates.automatic(game.id)
                     if (state != null) {
                         val automatic = from == null
                         if (automatic) SaveStates.opening(game.id)
@@ -314,7 +329,7 @@ object Session {
                         if (automatic) SaveStates.opening(null)
                     }
                     // The player's cheats, before the first frame; none in a room.
-                    Cheats.started(game, online != null)
+                    Cheats.started(game, online != null || community.on)
                     null
                 }
                 if (App.playing?.id != game.id) return@withLock // left while it was loading; `leave` is waiting to stop it
@@ -422,13 +437,13 @@ object Session {
             while (isActive) {
                 delay(1000)
                 // Should Android end the app without a word, at most half a minute is lost.
-                if (++unsaved >= 30 && online == null && game.system.states && !game.system.bigStates) {
+                if (++unsaved >= 30 && online == null && keepsPlace && game.system.states && !game.system.bigStates) {
                     unsaved = 0
                     keepPlace(game)
                 }
                 // A save for the rewind timeline every so often, on the consoles whose states are small. Not in a room.
                 val interval = Prefs.autoSave
-                if (interval > 0 && online == null && !guest && autoSaves(game.system) && ++autoSeconds >= interval) {
+                if (interval > 0 && online == null && !guest && keepsPlace && autoSaves(game.system) && ++autoSeconds >= interval) {
                     autoSeconds = 0
                     KestrelApp.scope.launch {
                         lock.withLock { if (App.playing?.id == game.id && !paused) withContext(Dispatchers.IO) { SaveStates.writeSeries(game.id) } }
@@ -479,7 +494,7 @@ object Session {
         Native.ahead(if (core == game.system.core) own.ahead(game.system).ordinal else 0)
         // Three minutes where states are small, with a picture a second; half a minute elsewhere.
         val long = game.system in LONG_REWIND
-        Native.remember(if (!Prefs.rewind || !game.system.states || game.system.bigStates) 0 else if (long) 720 else 120, if (long) 4 else 1)
+        Native.remember(if (community || !Prefs.rewind || !game.system.states || game.system.bigStates) 0 else if (long) 720 else 120, if (long) 4 else 1)
         if (game.system == GameSystem.Wii) (own.pointer ?: WII_POINTER).let { Native.pointerReach(it[0], it[1], it[2], it[3]) }
         Pads.use(game.system, Mappings.active(game), own.hold)
         // The Wii U's screen, which the swap key changes while playing.
@@ -555,7 +570,7 @@ object Session {
     fun leave() {
         val game = App.playing ?: return
         val running = stage == Stage.Playing
-        val keep = running && !guest
+        val keep = running && !guest && keepsPlace
         away = false
         rewinding = false
         timeline = false
@@ -619,7 +634,7 @@ object Session {
             App.notice = "You left the room: Android ends connections of apps that are out of sight."
         }
         pause()
-        if (guest) return
+        if (guest || !keepsPlace) return
         KestrelApp.scope.launch { lock.withLock { withContext(Dispatchers.IO) { SaveStates.write(game.id, automatic = true) } } }
     }
 
@@ -639,7 +654,7 @@ object Session {
     }
 
     fun changeSpeed(value: Float) {
-        if (online != null) return
+        if (online != null || community) return
         speed = value
         Native.speed(value)
     }
@@ -650,7 +665,7 @@ object Session {
     /** A controller button mapped to fast forward: at least twice the speed while it is held, then as it was. */
     fun holdFast(on: Boolean) {
         if (on) {
-            if (speedBeforeHold != null || online != null || stage != Stage.Playing || paused) return
+            if (speedBeforeHold != null || online != null || community || stage != Stage.Playing || paused) return
             speedBeforeHold = speed
             changeSpeed(maxOf(2f, speed))
         } else {
@@ -688,7 +703,7 @@ object Session {
     /** The moments this game can go back to, the oldest first and now last, in seconds before now. */
     class Moments(val back: FloatArray, /** Why there are none, in words for the player. */ val none: String)
 
-    val canRewind: Boolean get() = online == null && stage == Stage.Playing && Prefs.rewind && App.playing?.system?.let { it.states && !it.bigStates } == true
+    val canRewind: Boolean get() = online == null && !community && stage == Stage.Playing && Prefs.rewind && App.playing?.system?.let { it.states && !it.bigStates } == true
 
     /** The Wii controller this game was started with. */
     var wii by mutableStateOf<WiiController?>(null)
@@ -707,7 +722,7 @@ object Session {
     fun autoSaves(system: GameSystem) = system.states && !system.bigStates
 
     /** The timeline of this game's saves, made by hand and every so often. Not in a room. */
-    val canOpenTimeline: Boolean get() = online == null && stage == Stage.Playing && App.playing?.system?.states == true
+    val canOpenTimeline: Boolean get() = online == null && !community && stage == Stage.Playing && App.playing?.system?.states == true
 
     fun openTimeline() {
         if (!canOpenTimeline) return
@@ -725,7 +740,7 @@ object Session {
      */
     fun playFrom(state: SaveState, test: Boolean) {
         val game = App.playing ?: return
-        if (online != null) return
+        if (online != null || community) return
         KestrelApp.scope.launch {
             val note = lock.withLock {
                 withContext(Dispatchers.IO) {
@@ -783,7 +798,7 @@ object Session {
     }
 
     fun load(state: SaveState) {
-        if (online != null) return
+        if (online != null || community) return
         KestrelApp.scope.launch {
             val note = lock.withLock { withContext(Dispatchers.IO) { open(state) } }
             DiscSwitch.look()
