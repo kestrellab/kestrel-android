@@ -158,7 +158,7 @@ object Reports {
         runCatching {
             if (game == null) playing.delete()
             // Then the game's id and title, for the crash report the next start keeps.
-            else playing.writeText("${game.system.label} (${if (loading) game.system.core else runCatching { Native.coreName() }.getOrDefault("?")})\n${game.system.label}" +
+            else playing.writeText("${game.system.label} (${if (loading) Session.core.ifEmpty { game.system.core } else runCatching { Native.coreName() }.getOrDefault("?")})\n${game.system.label}" +
                 "\n${game.id}\n${game.title.replace('\n', ' ')}")
         }
     }

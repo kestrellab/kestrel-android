@@ -120,6 +120,8 @@ sealed interface Page {
     data object WhatsNew : Page
     /** Kestrel Labs: experiments, off until the player turns them on. */
     data object Labs : Page
+    /** Settings › Emulator cores: a default for each console with more than one. */
+    data object EmulatorCores : Page
     /** A problem report to fill in, sent through Android's share sheet; what is known already filled in. */
     data class Report(val console: String? = null, val game: String = "", val error: String = "") : Page
     /** Settings › Crash reports, and one of them. */

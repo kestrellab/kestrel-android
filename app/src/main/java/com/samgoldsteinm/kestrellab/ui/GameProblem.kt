@@ -57,7 +57,7 @@ fun GameProblem(game: Game) {
     val details by produceState("", game.id) { value = withContext(Dispatchers.IO) { AppLog.sinceGameStart() } }
     // Settings › Crash reports keeps it too.
     LaunchedEffect(game.id, message) {
-        com.samgoldsteinm.kestrellab.emulation.CrashReports.record(com.samgoldsteinm.kestrellab.emulation.CrashReport.Kind.NoStart, game, message, "lib${game.system.core}_libretro.so")
+        com.samgoldsteinm.kestrellab.emulation.CrashReports.record(com.samgoldsteinm.kestrellab.emulation.CrashReport.Kind.NoStart, game, message, "lib${com.samgoldsteinm.kestrellab.emulation.Session.core.ifEmpty { game.system.core }}_libretro.so")
     }
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Aurora()

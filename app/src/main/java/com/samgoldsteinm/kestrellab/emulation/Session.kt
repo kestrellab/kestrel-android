@@ -147,6 +147,9 @@ object Session {
     var online by mutableStateOf<Online?>(null)
         private set
     private var guest = false // joined a friend's room: nothing of it is written to this player's saves
+    /** The emulator the game being played runs on (CoreChoice): the console's own unless the player chose another. */
+    var core = ""
+        private set
 
     var stage by mutableStateOf(Stage.Loading)
         private set
@@ -223,7 +226,11 @@ object Session {
             lock.withLock {
                 var note: String? = null
                 val wrong = withContext(Dispatchers.IO) {
-                    SystemFiles.missing(game)?.let { return@withContext it }
+                    // Online, always the console's own emulator, whatever the player chose: every device of a room plays alike.
+                    val core = CoreChoice.forGame(game, online != null)
+                    withContext(Dispatchers.Main) { this@Session.core = core }
+                    if (core != game.system.core) AppLog.write("game", "on the emulator chosen for it: lib${core}_libretro.so")
+                    if (CoreChoice.needsSystemFiles(core)) SystemFiles.missing(game)?.let { return@withContext it }
                     val disc = game.system in Discs.systems
                     GameFiles.offer(if (disc) game else null)
                     if (disc && game.extension == "cue" && !DocumentsContract.isTreeUri(Uri.parse(game.uri)))
@@ -242,7 +249,7 @@ object Session {
                         return@withContext "There isn't enough free space to open this game."
                     }
                     val saves = File(context.filesDir, "Saves").apply { mkdirs() }
-                    val own = if (game.system.ownFolder) File(saves, game.id).apply { mkdirs() } else saves
+                    val own = if (CoreChoice.ownFolder(core)) File(saves, game.id).apply { mkdirs() } else saves
                     // For the few emulators that only open files: a copy that lasts as long as the game is being played.
                     val content = File(context.cacheDir, "Playing").apply { deleteRecursively(); mkdirs() }
                     // The emulator tells a CreatiVision game from a ColecoVision one by this, whatever the player's file is called.
@@ -252,7 +259,7 @@ object Session {
                     withContext(Dispatchers.Main) { this@Session.wii = wii }
                     val chosen = if (guest) online!!.options else game.system.options() + GameLanguage.options(game.system, GameSettings[game].language) +
                         Resolution.options(game.system, GameSettings[game].resolution, GameSettings[game].performance()) + GameSettings[game].patches(game.system) + GameSettings[game].view(game.system) +
-                        listOfNotNull(game.system.controller?.let { "kestrel_device" to it.toString() }) +
+                        CoreChoice.options(core) + listOfNotNull(CoreChoice.controller(core, game.system)?.let { "kestrel_device" to it.toString() }) +
                         // The Wii's pointer: the right stick of a controller, or a finger on the picture or an iPhone that is turned.
                         (if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected && !PhonePads.aims) "1" else "2")) +
                         // A room's host: what every device of a room has to play with (joiners take the host's options). A
@@ -278,7 +285,7 @@ object Session {
                     }
                     if (game.system == GameSystem.Ps2) Native.env("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path)
                     // This emulator opens the disc's own file, not the .cue that names it.
-                    val file = if (game.system == GameSystem.Ps2 && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
+                    val file = if (core == "armsx2" && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName else game.fileName
                     // A game on several discs starts with all of them in the emulator's list; in a room, with the first only.
                     val discList = if (disc && online == null) GameFiles.discList(game) else null
                     // Only a large console's match sets these (restartForMatch).
@@ -287,7 +294,7 @@ object Session {
                     Achievements.prepare(game.system, online != null)
                     // The same start, with another save folder and save file and more options: a large console's match.
                     val begin = { folder: String, battery: String, more: Array<String> ->
-                        Native.start("lib${game.system.core}_libretro.so", data,
+                        Native.start("lib${core}_libretro.so", data,
                             if (disc) GameFiles.FOLDER + (discList ?: file) else "${saves.path}/${game.id}.$ending",
                             // blueMSX reads its machines straight from the folder it is given; the others add their own name.
                             if (game.system == GameSystem.Msx) File(system, "bluemsx").path else system.path,
@@ -468,7 +475,8 @@ object Session {
         if (stage != Stage.Playing) return
         val own = GameSettings[game]
         Native.latency(own.latency().milliseconds)
-        Native.ahead(own.ahead(game.system).ordinal)
+        // Run-ahead only on the console's own emulator, whose states the self-test checks play on exactly.
+        Native.ahead(if (core == game.system.core) own.ahead(game.system).ordinal else 0)
         // Three minutes where states are small, with a picture a second; half a minute elsewhere.
         val long = game.system in LONG_REWIND
         Native.remember(if (!Prefs.rewind || !game.system.states || game.system.bigStates) 0 else if (long) 720 else 120, if (long) 4 else 1)

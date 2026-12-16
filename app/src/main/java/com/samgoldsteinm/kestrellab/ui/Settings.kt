@@ -200,6 +200,9 @@ fun SettingsScreen() {
                     PickRow("Run-ahead", aheadOptions(), Prefs.runAhead) { Prefs.runAhead = it }
                     PickRow("Sound delay", latencyOptions(), Prefs.latency) { Prefs.latency = it }
                 }
+                Card("Emulator cores", "A second emulator for some consoles, for games the first gets wrong.") {
+                    LinkRow("Emulator cores", "NES, Super NES, Game Boy, DS, PlayStation, Saturn, PS2 and more") { App.open(Page.EmulatorCores) }
+                }
                 AchievementsCard()
                 AchievementConsolesCard()
                 Card("Kestrel Labs", "Experiments, each off until you turn it on.") {

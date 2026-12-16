@@ -259,6 +259,7 @@ private fun Root() {
                         is Page.WifiSend -> WifiSendScreen(page.system)
                         Page.WhatsNew -> com.samgoldsteinm.kestrellab.ui.WhatsNewScreen()
                         Page.Labs -> com.samgoldsteinm.kestrellab.ui.LabsScreen()
+                        Page.EmulatorCores -> com.samgoldsteinm.kestrellab.ui.EmulatorCoresScreen()
                         is Page.Report -> com.samgoldsteinm.kestrellab.ui.ReportScreen(page)
                         Page.CrashReports -> com.samgoldsteinm.kestrellab.ui.CrashReportsScreen()
                         is Page.CrashReport -> com.samgoldsteinm.kestrellab.ui.CrashReportScreen(page.id)

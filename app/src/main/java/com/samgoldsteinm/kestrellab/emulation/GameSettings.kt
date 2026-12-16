@@ -218,6 +218,8 @@ data class GameChoices(
     val pictureSideways: PicturePlacement? = null,
     /** Quality, Balanced or Performance for this game; null follows Settings. */
     val performance: PerformanceProfile? = null,
+    /** The emulator for this game, on consoles with more than one (CoreChoice); null follows Settings > Emulator cores. */
+    val core: String? = null,
 ) {
     /** The Wii U's screen, the Lynx's turn and the Vita's touch: options the emulators read again whenever they change. */
     fun view(system: GameSystem): Map<String, String> = when (system) {
@@ -266,6 +268,7 @@ data class GameChoices(
         pictureUpright?.let { put("pictureUpright", it.write()) }
         pictureSideways?.let { put("pictureSideways", it.write()) }
         performance?.let { put("performance", it.name) }
+        core?.let { put("core", it) }
     }
 
     companion object {
@@ -274,7 +277,8 @@ data class GameChoices(
         fun read(from: JSONObject) = readFirst(from).copy(lynxRotation = from.pick<LynxRotation>("lynxRotation") ?: LynxRotation.Automatic,
             vitaTouch = from.pick<VitaTouch>("vitaTouch") ?: VitaTouch.Front, screens = from.pick<ScreenLayout>("screens") ?: ScreenLayout.Automatic,
             swapScreens = from.optBoolean("swapScreens"), pictureUpright = PicturePlacement.read(from.optString("pictureUpright").ifEmpty { null }),
-            pictureSideways = PicturePlacement.read(from.optString("pictureSideways").ifEmpty { null }), performance = from.pick<PerformanceProfile>("performance"))
+            pictureSideways = PicturePlacement.read(from.optString("pictureSideways").ifEmpty { null }), performance = from.pick<PerformanceProfile>("performance"),
+            core = from.optString("core").ifEmpty { null })
 
         private fun readFirst(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick<TouchPicture>("touchPicture"),
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),
