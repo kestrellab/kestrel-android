@@ -654,7 +654,6 @@ object SelfTest {
             if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)
             game?.let { together(it) }
         }
-        secondCores()
         options(Library.games.first { it.fileName == "selftest.nes" })
         rooms(Library.games.first { it.fileName == "selftest.nes" })
         covers(Library.games.first { it.fileName == "selftest.nes" })
@@ -676,6 +675,8 @@ object SelfTest {
         App.open(Page.GameDetails(Library.games.first { it.fileName == "selftest.nes" }.id)); shot("20-game-page"); App.back()
         App.open(Page.GameDetails(known.id)); shot("21-game-page-cover"); App.back()
         App.open(Page.Covers(known.id)); delay(12000); shot("21-artwork-found"); App.back()
+        // Last, so that a second core that goes wrong on this emulator can't keep the rest of this part from running.
+        secondCores()
     }
 
     /**
