@@ -1,0 +1,75 @@
+name: arcade core
+
+# MAME (cores/build-mame.sh) takes over an hour to build. This builds it as soon as its script or patches change, into
+# the same cache build.yml's core job reads, so the app's builds find it ready rather than waiting for it. lithogen, which
+# turns MAME's Neo Geo sets into .neo files, comes along.
+on:
+  push:
+    paths: [cores/build-mame.sh, 'cores/patches/mame-*.patch', cores/build-lithogen.sh, 'cores/lithogen/**', .github/workflows/mame.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  mame:
+    name: core mame
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built core
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/mame
+          # The same key as build.yml's core job for mame.
+          key: core-mame-${{ env.NDK_VERSION }}-${{ hashFiles('cores/build-mame.sh', 'cores/none', 'cores/patches/mame-*.patch') }}
+      - name: Build from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          for try in 1 2 3; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+            [ -x "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" ] && break
+            rm -rf "$ANDROID_HOME/ndk/$NDK_VERSION"
+          done
+          df -h / | tail -1
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          bash cores/build-mame.sh
+          df -h / | tail -1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-mame
+          path: build/cores/mame/
+          if-no-files-found: error
+
+  lithogen:
+    name: core lithogen
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built library
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/lithogen
+          # The same key as build.yml's core job for lithogen.
+          key: core-lithogen-${{ env.NDK_VERSION }}-${{ hashFiles('cores/build-lithogen.sh', 'cores/lithogen/jni.c', 'cores/patches/lithogen-*.patch') }}
+      - name: Build from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          for try in 1 2 3; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+            [ -x "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" ] && break
+            rm -rf "$ANDROID_HOME/ndk/$NDK_VERSION"
+          done
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          bash cores/build-lithogen.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-lithogen
+          path: build/cores/lithogen/
+          if-no-files-found: error
