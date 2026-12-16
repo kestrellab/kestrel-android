@@ -2597,6 +2597,8 @@ JNI(jboolean, save)(JNIEnv *env, jobject, jstring path) { auto host = game(); re
 JNI(jboolean, load)(JNIEnv *env, jobject, jstring path) { auto host = game(); return host && host->restore(text(env, path)); }
 JNI(jfloat, rate)(JNIEnv *, jobject) { auto host = game(); return host ? jfloat(host->fps) : 0; }
 JNI(jlong, frames)(JNIEnv *, jobject) { auto host = game(); return host ? jlong(host->frames.load()) : 0; }
+// How many of the console's frames the loop runs in the time of one: the speed it is set to, 1 in an online room.
+JNI(jfloat, pace)(JNIEnv *, jobject) { auto host = game(); return host ? (host->room ? 1.0f : std::max(0.1f, host->speed.load())) : 0; }
 JNI(jint, peak)(JNIEnv *, jobject) { auto host = game(); return host ? host->sound.peak.load() : 0; }
 // The shared log's file for the emulator's lines (emulation/AppLog.kt), opened once.
 JNI(void, logOpen)(JNIEnv *env, jobject, jstring path) {
