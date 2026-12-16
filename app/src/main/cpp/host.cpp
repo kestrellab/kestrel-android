@@ -2044,6 +2044,14 @@ private:
             case RETRO_ENVIRONMENT_GET_CAN_DUPE: *static_cast<bool *>(data) = true; return true;
             case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: static_cast<retro_log_callback *>(data)->log = log; return true;
             case RETRO_ENVIRONMENT_GET_LANGUAGE: *static_cast<unsigned *>(data) = RETRO_LANGUAGE_ENGLISH; return true;
+            // The name a core is given, only while the app sets one (emulation/CommunityOnline.kt): the PSP's nickname
+            // for ad hoc play, or the id melonDS DS makes the DS's Wi-Fi address from. Otherwise none, as before.
+            case RETRO_ENVIRONMENT_GET_USERNAME: {
+                const char *name = getenv("KESTREL_USERNAME");
+                if (!name || !*name || !data) return false;
+                *static_cast<const char **>(data) = name;
+                return true;
+            }
             case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: return true;
             case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: *static_cast<unsigned *>(data) = 0; return true;
             case RETRO_ENVIRONMENT_SET_VARIABLES: {
