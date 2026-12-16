@@ -150,6 +150,7 @@ fun GameSettingsRows(game: Game) {
     val languages = GameLanguage.choices(system)
     if (languages.isNotEmpty()) PickRow("Game language", listOf(Option<GameLanguage?>(null, "Default (${GameLanguage.used(system, null).label})")) + languages.map { Option(it, it.label) },
         own.language, "Used the next time this game starts, if the game has it") { GameSettings.change(game) { copy(language = it) } }
+    OnlineGameRow(game)
     HoldRow(game)
     PickRow("Controller buttons", listOf(Option<String?>(null, "Console's own (${Mappings.chosen(system)?.name ?: "Standard"})")) + Mappings.of(system).map { Option(it.id, it.name) },
         own.mapping) { GameSettings.change(game) { copy(mapping = it) } }

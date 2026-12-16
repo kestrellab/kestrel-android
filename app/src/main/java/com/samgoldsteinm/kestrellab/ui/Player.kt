@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -478,16 +479,18 @@ private fun PauseCard(game: Game) {
                 Panel.Actions -> {
                     Txt("Game controls", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f))
                     val room = Session.online != null
+                    // Online through a community server: loading saves and fast-forward are off, as in a room.
+                    val locked = room || Session.community
                     if (room) RoomPanel()
                     val newest = saves.firstOrNull { !it.automatic }
                     ActionRow {
                         Action(Icons.Rounded.Download, "Save state", Modifier.weight(1f), enabled = game.system.states) { Session.save() }
-                        Action(Icons.Rounded.Upload, "Load state", Modifier.weight(1f), enabled = newest != null && !room) { newest?.let(Session::load) }
-                        Action(Icons.Rounded.History, "Saves", Modifier.weight(1f), enabled = saves.isNotEmpty() && !room) { panel = Panel.Saves }
+                        Action(Icons.Rounded.Upload, "Load state", Modifier.weight(1f), enabled = newest != null && !locked) { newest?.let(Session::load) }
+                        Action(Icons.Rounded.History, "Saves", Modifier.weight(1f), enabled = saves.isNotEmpty() && !locked) { panel = Panel.Saves }
                     }
                     ActionRow {
                         val speeds = listOf(1f, 2f, 3f, 4f)
-                        Action(Icons.Rounded.FastForward, "Speed", Modifier.weight(1f), value = "${Session.speed.toInt()}×", lit = Session.speed != 1f, enabled = !room) {
+                        Action(Icons.Rounded.FastForward, "Speed", Modifier.weight(1f), value = "${Session.speed.toInt()}×", lit = Session.speed != 1f, enabled = !locked) {
                             Session.changeSpeed(speeds[(speeds.indexOf(Session.speed) + 1) % speeds.size])
                         }
                         Action(Icons.Rounded.Tune, "Game settings", Modifier.weight(1f)) { panel = Panel.Settings }
@@ -537,7 +540,12 @@ private fun PauseCard(game: Game) {
                     ActionRow {
                         if (Session.canRewind) Action(Icons.Rounded.FastRewind, "Rewind", Modifier.weight(1f)) { Session.openRewind() }
                         if (Session.canOpenTimeline) Action(Icons.Rounded.Timeline, "Timeline", Modifier.weight(1f)) { Session.openTimeline() }
-                        if (room) Action(Icons.Rounded.Close, "Leave the room", Modifier.weight(1f)) { Session.endOnline() }
+                        // The host closes the room for everyone; a friend leaves it.
+                        if (room) Action(Icons.Rounded.Close, if (Session.online?.host == true) "Close the room" else "Leave the room", Modifier.weight(1f)) { Session.endOnline() }
+                        // A room is opened from the game's own start: the game is left where it is, and the room page opens for it.
+                        else if (game.system in com.samgoldsteinm.kestrellab.emulation.OnlinePlay.systems) Action(Icons.Outlined.Groups, "Play online with a friend", Modifier.weight(1f)) {
+                            Session.leave(); App.open(com.samgoldsteinm.kestrellab.Page.Online(game.id))
+                        }
                         if (Manuals.of(game) != null) Action(Icons.AutoMirrored.Rounded.MenuBook, "Manual", Modifier.weight(1f)) { App.reading = game }
                         // A stray press on a controller can't end the game: it asks first. A tap is meant.
                         Action(Icons.Rounded.Close, "Exit game", Modifier.weight(1f), destructive = true) { if (App.controller) asking = Question.Exit else Session.leave() }

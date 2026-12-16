@@ -203,6 +203,11 @@ fun SettingsScreen() {
                 Card("Emulator cores", "A second emulator for some consoles, for games the first gets wrong.") {
                     LinkRow("Emulator cores", "NES, Super NES, Game Boy, DS, PlayStation, Saturn, PS2 and more") { App.open(Page.EmulatorCores) }
                 }
+                Card("Online", "Online play is off until you turn it on. It uses servers run by volunteers, never Nintendo's or Sony's.") {
+                    LinkRow("Online", "Dreamcast, PSP, GameCube, DS and Wii through community servers") { App.open(Page.OnlineSettings) }
+                    LinkRow("Play with a friend by room code", "Join a friend's room, or open one from a game's page") { App.open(Page.Online()) }
+                    LinkRow("How to play online", "A short animation of each way, step by step") { App.open(Page.OnlineGuide("friend")) }
+                }
                 AchievementsCard()
                 AchievementConsolesCard()
                 Card("Kestrel Labs", "Experiments, each off until you turn it on.") {

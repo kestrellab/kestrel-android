@@ -250,6 +250,8 @@ private fun Root() {
                         Page.AddFiles -> AddFilesScreen()
                         Page.Storage -> StorageScreen()
                         is Page.Online -> OnlineScreen(page.id)
+                        Page.OnlineSettings -> com.samgoldsteinm.kestrellab.ui.OnlineSettingsScreen()
+                        is Page.OnlineGuide -> com.samgoldsteinm.kestrellab.ui.OnlineGuideScreen(page.id)
                         is Page.GameSettings -> GameSettingsScreen(page.id)
                         is Page.Mapping -> MappingScreen(page.system?.let(GameSystem::of), page.mapping)
                         Page.SystemFiles -> SystemFilesScreen()

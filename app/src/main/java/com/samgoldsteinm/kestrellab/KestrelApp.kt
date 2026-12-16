@@ -101,6 +101,10 @@ sealed interface Page {
     data object Storage : Page
     /** Playing with friends; from a game's page, with that game. */
     data class Online(val id: String? = null) : Page
+    /** Settings › Playing › Online: Dreamcast, PSP, GameCube, DS and Wii through community servers. */
+    data object OnlineSettings : Page
+    /** How to play online, opened at one guide (ui/OnlineGuide.kt). */
+    data class OnlineGuide(val id: String) : Page
     data object Licences : Page
     data object Help : Page
     /** The welcome tour: by itself on a first start, and from Help. */
