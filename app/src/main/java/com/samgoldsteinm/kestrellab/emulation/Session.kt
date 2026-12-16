@@ -351,7 +351,9 @@ object Session {
                     val battery = if (elsewhere && game.system == GameSystem.Ds) File(own, "${game.id}.sav").path else "${saves.path}/${game.id}.sav"
                     begin(own.path, if (guest) "" else battery, emptyArray())?.let { return@withContext it }
                     // A place kept by the usual emulator can't be opened by another.
+                    // Nor is the place where a game was left on another core (Emulator cores, Game settings): it starts afresh.
                     val state = from ?: if (fresh || guest || !Prefs.resumeGames || elsewhere) null else SaveStates.automatic(game.id)
+                        ?.takeIf { it.core == null || SaveStates.sameCore(it.core, Native.coreName()) }
                     if (state != null) {
                         val automatic = from == null
                         if (automatic) SaveStates.opening(game.id)
@@ -400,7 +402,9 @@ object Session {
     private fun open(state: SaveState): String? {
         val core = state.core
         if (core != null && !SaveStates.sameCore(core, Native.coreName())) {
-            return "That save state was made by another version of this console's emulator, so it can't be opened. Your in-game saves are fine."
+            // Another core chosen in Emulator cores or Game settings, or another version of the same one.
+            return "That save state was made with $core, and this game is now on ${Native.coreName()}, so it can't be opened. " +
+                "Your in-game saves are fine."
         }
         return if (Native.load(unpacked(state.file).path)) null else "That save state couldn't be opened. Your in-game saves are fine."
     }
