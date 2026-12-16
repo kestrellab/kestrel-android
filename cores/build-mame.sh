@@ -119,7 +119,7 @@ cp "$src/COPYING" "$out/${core}_libretro.LICENSE.txt"
 echo "$url/tree/$rev" > "$out/${core}_libretro.SOURCE.txt"
 
 # The library must be arm64, aligned for 16 KB pages, export the libretro calls (and the patch's NVRAM flush), and need
-# nothing but Android's own libraries.
+# nothing but Android's own libraries (MAME's libretro port also links EGL and GLES, which every Android device has).
 "$tools/llvm-readelf" -h "$library" | grep AArch64 > /dev/null
 "$tools/llvm-readelf" -l "$library" | awk '$1=="LOAD" && $NF!="0x4000" {bad=1} END {exit bad}' \
   || { echo "error: not aligned for 16 KB pages" >&2; "$tools/llvm-readelf" -l "$library" >&2; exit 1; }
@@ -128,7 +128,7 @@ echo "$url/tree/$rev" > "$out/${core}_libretro.SOURCE.txt"
 needed=$("$tools/llvm-readelf" -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
 echo "Needs: $needed"
 for lib in $needed; do
-  case $lib in libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so) ;;
+  case $lib in libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so|libEGL.so|libGLESv1_CM.so|libGLESv2.so) ;;
     *) echo "error: needs $lib" >&2; exit 1 ;; esac
 done
 ls -la "$out"
