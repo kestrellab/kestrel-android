@@ -112,6 +112,9 @@ The screen effects (app/src/main/cpp/effects.h) come from the libretro shader co
 RetroAchievements: rcheevos v12.5.0 by RetroAchievements.org (https://github.com/RetroAchievements/rcheevos), MIT,
 built from its source at the tag; app/src/main/cpp/ra/kestrel_ra.c is Kestrel Lab's own layer over it, from the iPhone
 and Windows apps.
+3DS decryption: n3ds-crypto from the iPhone app (Tools/n3ds-crypto at 83b9303), GPL-3.0-or-later, its sources unchanged in
+app/src/main/cpp/n3ds-crypto with their own NOTICE.md (GodMode9, Azahar, 3dbrew, ctrtool); port/ is Kestrel Lab's stand-in
+for Apple's CommonCrypto (AES-128 and SHA-256 from FIPS-197 and FIPS 180-4). It holds no keys: the player's aes_keys.txt.
 The QR code is drawn with ZXing core, by the ZXing authors, under the Apache License 2.0.
 Archives (7z, tar, gzip, bzip2, xz) are opened with Apache Commons Compress 1.28.0 (https://commons.apache.org/proper/commons-compress/),
 with Apache Commons IO 2.20.0 and Apache Commons Lang 3.18.0, all by The Apache Software Foundation under the Apache License 2.0,

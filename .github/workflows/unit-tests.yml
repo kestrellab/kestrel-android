@@ -4,7 +4,7 @@ name: unit tests
 on:
   push:
     branches: [iphone/netplay, more-consoles]
-    paths: ['app/src/**', 'app/build.gradle.kts', 'tools/netplay-windows/**', '.github/workflows/unit-tests.yml']
+    paths: ['app/src/**', 'app/build.gradle.kts', 'tools/netplay-windows/**', 'tools/test-n3ds-crypto.sh', '.github/workflows/unit-tests.yml']
   workflow_dispatch:
 
 permissions:
@@ -56,6 +56,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # The 3DS decryption library and its CommonCrypto stand-in: published test vectors, then synthetic games made
+      # with made-up keys, encrypted and decrypted again.
+      - run: bash tools/test-n3ds-crypto.sh "$RUNNER_TEMP/n3ds"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
