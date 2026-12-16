@@ -664,7 +664,6 @@ object SelfTest {
         saves()
         consoleExtras()
         music(Library.games.first { it.fileName == "selftest.nes" })
-        fullView("wide")
         val all = Art.All
         all.start()
         check("all missing covers are looked for", wait(60) { all.total > 0 && all.done > 0 }, "${all.done} of ${all.total}, ${all.found} found")
@@ -2012,6 +2011,8 @@ object SelfTest {
         App.open(Page.AddingGames); delay(1500)
         check("Adding games explains the three ways", wait(8) { shown("Add the games you own in one of three ways") }, seen("Add the games"))
         App.back(); delay(700)
+        // Full view sideways here, where there is time for it; upright it is in the phone part.
+        fullView("wide")
         val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("the NES test program is there", false)
         nesFeatures(nes)
         exports(nes)
