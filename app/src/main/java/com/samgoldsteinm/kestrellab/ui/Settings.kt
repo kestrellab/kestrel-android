@@ -79,6 +79,7 @@ import com.samgoldsteinm.kestrellab.sync.Drive
 import com.samgoldsteinm.kestrellab.sync.Share
 import com.samgoldsteinm.kestrellab.sync.Updates
 import androidx.compose.material3.LinearProgressIndicator
+import com.samgoldsteinm.kestrellab.emulation.StartupScreens
 import com.samgoldsteinm.kestrellab.library.SystemFile
 import com.samgoldsteinm.kestrellab.library.SystemFiles
 import com.samgoldsteinm.kestrellab.library.VitaSystem
@@ -427,11 +428,13 @@ fun SystemFilesScreen() {
                         Column(Modifier.weight(1f)) {
                             Txt(file.name.substringAfterLast('/'), 15f, weight = 600)
                             Txt(file.about, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+                            fileLine(file)?.let { Txt(it, 12f, weight = 500, colour = Wafer.copy(alpha = 0.45f)) }
                         }
                         if (file in have) Pill("Remove") { removing = file }
                         else Txt(if (file.needed) "Needed" else "Optional", 13f, weight = 600, colour = if (file.needed) colours.rose else Wafer.copy(alpha = 0.6f))
                     }
                 }
+                StartupSwitch(system, have)
             }
         }
         // The player's own Wii's Miis, saves and channels (ui/WiiBackupScreen).
@@ -459,6 +462,21 @@ fun SystemFilesScreen() {
     }
     removing?.let { file ->
         Ask("Remove ${file.name.substringAfterLast('/')}?", "Kestrel Lab's copy is deleted. Your own file stays where it is.", "Remove", { removing = null }) { SystemFiles.remove(file) }
+    }
+}
+
+/** A system file's size and the other names it is taken under, or null when there is neither. */
+private fun fileLine(file: SystemFile): String? =
+    listOfNotNull(file.size.ifEmpty { null }, file.alsoCalled.takeIf { it.isNotEmpty() }?.joinToString(", ", "also ")).joinToString(" · ").ifEmpty { null }
+
+/** A console's "Show the start-up screen", once its files are there (StartupScreens). */
+@Composable
+private fun StartupSwitch(system: GameSystem, have: Set<SystemFile>) {
+    if (system !in StartupScreens.switchable) return
+    val ready = remember(have) { StartupScreens.ready(system) }
+    if (!ready) return
+    SwitchRow("Show the start-up screen", "Before each game, from your own file, as the console did. Not in online rooms.", StartupScreens.shown(system)) {
+        StartupScreens.show(system, it)
     }
 }
 

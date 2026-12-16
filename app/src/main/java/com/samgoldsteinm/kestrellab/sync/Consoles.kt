@@ -35,7 +35,7 @@ object Consoles {
     /** By name, with what fits nowhere last. */
     val order: Comparator<String> = compareBy<String> { it == OTHER }.thenBy(String.CASE_INSENSITIVE_ORDER) { label(it) }
 
-    private val folders = mapOf("pcsx2" to "ps2", "Azahar" to "n3ds", "vita" to "vita", "Cemu" to "wiiu", "Switch" to "nintendoSwitch")
+    private val folders = mapOf("pcsx2" to "ps2", "dc" to "dreamcast", "GC" to "gamecube", "Azahar" to "n3ds", "vita" to "vita", "Cemu" to "wiiu", "Switch" to "nintendoSwitch")
     /** The start of a file's name, in small letters. The first that fits counts. */
     private val names = listOf(
         "scph" to "ps1", "sega_101" to "saturn", "mpr-17933" to "saturn", "dc_" to "dreamcast", "gba_bios" to "gba", "syscard" to "pcEngine",

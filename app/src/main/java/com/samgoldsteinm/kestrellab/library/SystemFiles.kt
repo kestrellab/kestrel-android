@@ -6,49 +6,70 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.samgoldsteinm.kestrellab.KestrelApp
+import com.samgoldsteinm.kestrellab.emulation.StartupScreens
 import java.io.ByteArrayOutputStream
 import java.io.File
 
 /** A file from a console itself, which only the player can supply. Kestrel Lab never includes, finds or fetches one. */
-class SystemFile(val name: String, val system: GameSystem, val needed: Boolean, val about: String, vararg val alsoCalled: String)
+class SystemFile(val name: String, val system: GameSystem, val needed: Boolean, val about: String, vararg val alsoCalled: String) {
+    /** How big the console's own file is, in words ("16 KB"); empty when it varies. */
+    var size = ""
+        private set
+    fun size(words: String) = apply { size = words }
+}
 
 object SystemFiles {
     private const val MOST = 32 shl 20
+    /** What the files that only show the console's start-up screen say (StartupScreens). */
+    private const val START = "Optional: shows the console's start-up screen"
 
     val all = listOf(
-        SystemFile("sl31253.bin", GameSystem.ChannelF, true, "The console's first chip"),
-        SystemFile("sl31254.bin", GameSystem.ChannelF, true, "The console's second chip"),
-        SystemFile("o2rom.bin", GameSystem.Odyssey2, true, "The console's startup program"),
-        SystemFile("exec.bin", GameSystem.Intellivision, true, "The Executive"),
-        SystemFile("grom.bin", GameSystem.Intellivision, true, "The graphics chip"),
-        SystemFile("bioscv.rom", GameSystem.CreatiVision, true, "The console's startup program"),
-        SystemFile("colecovision.rom", GameSystem.ColecoVision, true, "The console's startup program", "coleco.rom"),
+        SystemFile("sl31253.bin", GameSystem.ChannelF, true, "The console's first chip").size("1 KB"),
+        SystemFile("sl31254.bin", GameSystem.ChannelF, true, "The console's second chip").size("1 KB"),
+        SystemFile("o2rom.bin", GameSystem.Odyssey2, true, "The console's startup program").size("1 KB"),
+        SystemFile("exec.bin", GameSystem.Intellivision, true, "The Executive").size("8 KB"),
+        SystemFile("grom.bin", GameSystem.Intellivision, true, "The graphics chip").size("2 KB"),
+        SystemFile("bioscv.rom", GameSystem.CreatiVision, true, "The console's startup program").size("2 KB"),
+        SystemFile("colecovision.rom", GameSystem.ColecoVision, true, "The console's startup program", "coleco.rom").size("8 KB"),
         // Famicom Disk System games (.fds) start on the Disk System's own program; cartridges don't need it.
-        SystemFile("disksys.rom", GameSystem.Nes, false, "The Famicom Disk System's startup program, for its games (.fds)"),
-        SystemFile("5200.rom", GameSystem.Atari5200, false, "A few games need it"),
-        SystemFile("upd7801g.s01", GameSystem.SuperCassetteVision, true, "The console's startup program"),
-        SystemFile("bios.sms", GameSystem.MasterSystem, false, "Shows the console's startup screen"),
-        SystemFile("7800 BIOS (U).rom", GameSystem.Atari7800, false, "Shows the console's startup screen"),
-        SystemFile("sega_101.bin", GameSystem.Saturn, false, "For Japanese games. Either this or mpr-17933.bin is needed"),
-        SystemFile("mpr-17933.bin", GameSystem.Saturn, false, "For American and European games. Either this or sega_101.bin is needed"),
-        SystemFile("scph5500.bin", GameSystem.Ps1, false, "For Japanese games. A few games need it"),
-        SystemFile("scph5501.bin", GameSystem.Ps1, false, "For American games. A few games need it", "scph1001.bin", "scph7001.bin"),
-        SystemFile("scph5502.bin", GameSystem.Ps1, false, "For European games. A few games need it"),
-        SystemFile("dc_boot.bin", GameSystem.Dreamcast, false, "Shows the startup screen. Goes with dc_flash.bin"),
-        SystemFile("dc_flash.bin", GameSystem.Dreamcast, false, "Goes with dc_boot.bin"),
-        SystemFile("lynxboot.img", GameSystem.Lynx, false, "A few games need it"),
-        SystemFile("bios.gg", GameSystem.GameGear, false, "Shows the console's startup screen"),
+        SystemFile("disksys.rom", GameSystem.Nes, false, "The Famicom Disk System's startup program, for its games (.fds)").size("8 KB"),
+        SystemFile("5200.rom", GameSystem.Atari5200, false, "A few games need it").size("2 KB"),
+        SystemFile("upd7801g.s01", GameSystem.SuperCassetteVision, true, "The console's startup program").size("4 KB"),
+        SystemFile("bios.sms", GameSystem.MasterSystem, false, START).size("8 KB to 256 KB"),
+        // The 7800's, Saturn's, Neo Geo's and Pokémon Mini's emulators show the start-up screen whenever the file is there.
+        SystemFile("7800 BIOS (U).rom", GameSystem.Atari7800, false, "$START, for American games, whenever it is here").size("4 KB"),
+        SystemFile("7800 BIOS (E).rom", GameSystem.Atari7800, false, "$START, for European games, whenever it is here").size("16 KB"),
+        SystemFile("sega_101.bin", GameSystem.Saturn, false, "For Japanese games. Either this or mpr-17933.bin is needed. Shows the start-up screen").size("512 KB"),
+        SystemFile("mpr-17933.bin", GameSystem.Saturn, false, "For American and European games. Either this or sega_101.bin is needed. Shows the start-up screen").size("512 KB"),
+        SystemFile("scph5500.bin", GameSystem.Ps1, false, "For Japanese games. A few games need it, and it shows the console's start-up screen", "scph7000.bin").size("512 KB"),
+        SystemFile("scph5501.bin", GameSystem.Ps1, false, "For American games. A few games need it, and it shows the console's start-up screen", "scph1001.bin", "scph7001.bin", "scph101.bin").size("512 KB"),
+        SystemFile("scph5502.bin", GameSystem.Ps1, false, "For European games. A few games need it, and it shows the console's start-up screen", "scph7002.bin").size("512 KB"),
+        // Where Flycast looks: the dc folder. Its flash (the console's settings) is dc_nvmem.bin, made by Flycast when there is none.
+        SystemFile(StartupScreens.DC_BOOT, GameSystem.Dreamcast, false, "$START, and helps a few games", "dc_boot.bin", "dc_bios.bin").size("2 MB"),
+        SystemFile("dc/dc_nvmem.bin", GameSystem.Dreamcast, false, "The console's settings memory, with dc_boot.bin. Optional: the emulator keeps its own here otherwise",
+            "dc_flash.bin", "dc_nvmem.bin").size("128 KB"),
+        SystemFile("lynxboot.img", GameSystem.Lynx, false, "A few games need it").size("512 bytes"),
+        SystemFile("bios.gg", GameSystem.GameGear, false, START).size("1 KB"),
         SystemFile("aes.zip", GameSystem.NeoGeo, false, "The home console. Either this or neogeo.zip is needed"),
         SystemFile("neogeo.zip", GameSystem.NeoGeo, false, "The arcade machine. Either this or aes.zip is needed"),
         // Played as the CDZ, which needs only this; the first models' neocd.zip would need it as well.
         SystemFile("neocdz.zip", GameSystem.NeoGeoCd, true, "The CDZ's startup program"),
-        SystemFile("bios.min", GameSystem.PokemonMini, false, "Shows the startup screen"),
-        SystemFile("bios7.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),
-        SystemFile("bios9.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),
-        SystemFile("firmware.bin", GameSystem.Ds, false, "All three together, for the few games that need them"),
-        SystemFile("MSX2P.rom", GameSystem.Msx, false, "Your MSX2+'s own startup program, for disks and tapes"),
-        SystemFile("MSX2PEXT.rom", GameSystem.Msx, false, "Its extension, with the one above"),
-        SystemFile("PANASONICDISK.rom", GameSystem.Msx, false, "Its disk drive's, with the two above"),
+        SystemFile("bios.min", GameSystem.PokemonMini, false, "$START whenever it is here").size("4 KB"),
+        SystemFile("bios7.bin", GameSystem.Ds, false, "Optional, all three together: they show the DS's start-up screen and menu, and help the few games that need them", "biosnds7.rom").size("16 KB"),
+        SystemFile("bios9.bin", GameSystem.Ds, false, "Optional, all three together: they show the DS's start-up screen and menu, and help the few games that need them", "biosnds9.rom").size("4 KB"),
+        SystemFile("firmware.bin", GameSystem.Ds, false, "Optional, all three together: they show the DS's start-up screen and menu, and help the few games that need them").size("256 KB (128 KB to 512 KB)"),
+        // mGBA's names; SameBoy's and others' are taken too, and kept under these.
+        SystemFile("gb_bios.bin", GameSystem.GameBoy, false, "$START. The Game Boy's own", "dmg_boot.bin", "dmg_rom.bin", "gb_boot.bin").size("256 bytes"),
+        SystemFile("sgb_bios.bin", GameSystem.GameBoy, false, "$START. The Super Game Boy's, for its games", "sgb_boot.bin", "sgb_rom.bin").size("256 bytes"),
+        SystemFile("gbc_bios.bin", GameSystem.GameBoyColor, false, "$START. The Game Boy Color's, for its games and the Game Boy games made for it",
+            "cgb_boot.bin", "cgb_bios.bin", "gbc_boot.bin").size("2.25 KB"),
+        SystemFile("gba_bios.bin", GameSystem.GameBoyAdvance, false, "$START, and helps a few games", "gba_bios.rom", "gba.bin").size("16 KB"),
+        // Any name: Kestrel Lab knows an IPL by its contents (StartupScreens.ipl), and which of the two it is.
+        SystemFile("GC/USA/IPL.bin", GameSystem.GameCube, false, "NTSC, for American and Japanese games. $START. Any name").size("2 MB"),
+        SystemFile("GC/EUR/IPL.bin", GameSystem.GameCube, false, "PAL, for European games. $START. Any name").size("2 MB"),
+        SystemFile("MSX2P.rom", GameSystem.Msx, false, "Your MSX2+'s own startup program, for disks and tapes").size("32 KB"),
+        SystemFile("MSX2PEXT.rom", GameSystem.Msx, false, "Its extension, with the one above").size("16 KB"),
+        SystemFile("PANASONICDISK.rom", GameSystem.Msx, false, "Its disk drive's, with the two above").size("16 KB"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),
@@ -61,11 +82,23 @@ object SystemFiles {
     /** The MSX2+ machine's ROMs, for disks and tapes; cartridges start with C-BIOS, which comes with the app. */
     val MSX = listOf("MSX2P.rom", "MSX2PEXT.rom", "PANASONICDISK.rom")
     private const val PS2_SIZE = 4L shl 20
-    private fun ps2File(path: String) = SystemFile(path, GameSystem.Ps2, true, "The console's startup program. A 4 MB file from your own console, whatever its name")
+    private fun ps2File(path: String) = SystemFile(path, GameSystem.Ps2, true, "The console's startup program, which shows its start-up screen too. A 4 MB file from your own console, whatever its name").size("4 MB")
     private fun ps2() = File(folder, PS2).listFiles { file -> file.isFile && file.length() == PS2_SIZE }.orEmpty().map { "$PS2/${it.name}" }.sorted()
 
     /** Every file a console here can use, and each PlayStation 2 BIOS there is. Off the main thread where it matters. */
-    fun listed() = all + ps2().map(::ps2File).ifEmpty { listOf(ps2File("PS2 BIOS")) }
+    fun listed(): List<SystemFile> {
+        settle()
+        return all + ps2().map(::ps2File).ifEmpty { listOf(ps2File("PS2 BIOS")) }
+    }
+
+    /** The Dreamcast's files from before they went where its emulator looks (the dc folder). */
+    fun settle() {
+        for ((old, new) in listOf("dc_boot.bin" to StartupScreens.DC_BOOT, "dc_flash.bin" to "dc/dc_nvmem.bin")) {
+            val was = File(folder, old)
+            val now = File(folder, new)
+            if (was.isFile && !now.exists()) { now.parentFile?.mkdirs(); was.renameTo(now) }
+        }
+    }
 
     /** Worth opening to see whether it is a PlayStation 2 BIOS. */
     fun mayBePs2(name: String, size: Long) = size == PS2_SIZE && name.substringAfterLast('.', "").lowercase() in setOf("bin", "rom0")
@@ -137,7 +170,7 @@ object SystemFiles {
             }
             out.toByteArray().takeIf { it.isNotEmpty() && it.size <= MOST }
         } ?: return false
-        val path = file?.name ?: if (isPs2(data)) "$PS2/${name.substringAfterLast('/')}" else return false
+        val path = file?.name ?: StartupScreens.ipl(data) ?: if (isPs2(data)) "$PS2/${name.substringAfterLast('/')}" else return false
         val part = File(folder, "$path.part").apply { parentFile?.mkdirs() }
         part.writeBytes(data)
         return part.renameTo(File(folder, path)).also { changed++ }

@@ -291,7 +291,9 @@ object Session {
                     if (community.on) AppLog.write("online", "${game.system.label} online through community servers, on lib${community.core}_libretro.so")
                     val chosen = if (guest) online!!.options else game.system.options() + GameLanguage.options(game.system, GameSettings[game].language) +
                         Resolution.options(game.system, GameSettings[game].resolution, GameSettings[game].performance()) + GameSettings[game].patches(game.system) + GameSettings[game].view(game.system) +
-                        CoreChoice.options(core) + listOfNotNull(CoreChoice.controller(core, game.system)?.let { "kestrel_device" to it.toString() }) +
+                        CoreChoice.options(core) +
+                        // The console's start-up screen, from the player's own file, unless its switch is off; never in a room.
+                        StartupScreens.options(game.system, core, online != null) + listOfNotNull(CoreChoice.controller(core, game.system)?.let { "kestrel_device" to it.toString() }) +
                         // The Wii's pointer: the right stick of a controller, or a finger on the picture or an iPhone that is turned.
                         (if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected && !PhonePads.aims) "1" else "2")) +
                         // A room's host: what every device of a room has to play with (joiners take the host's options). A
@@ -318,6 +320,8 @@ object Session {
                         val there = File(system, "bluemsx/Machines/Shared Roms/$name")
                         if (mine.isFile) mine.copyTo(there, overwrite = true) else there.delete()
                     }
+                    // The GameCube's IPL where Dolphin looks for it, while its start-up screen is to be shown.
+                    StartupScreens.prepare(game.system, core, online != null, system)
                     if (game.system == GameSystem.Ps2) Native.env("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path)
                     // This emulator opens the disc's own file, not the .cue that names it.
                     val file = if (core == "armsx2" && game.extension == "cue") Discs.firstTrack(Uri.parse(game.uri)) ?: game.fileName
