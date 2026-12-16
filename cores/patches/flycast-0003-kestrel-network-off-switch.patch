@@ -1,0 +1,60 @@
+Kestrel Lab: online play only when the player turns it on (KESTREL_DC_NETWORK=off keeps the modem and
+broadband adapter offline: no DCNet and no direct connection).
+
+diff --git a/core/network/netservice.cpp b/core/network/netservice.cpp
+index 889688b..88ae031 100644
+--- a/core/network/netservice.cpp
++++ b/core/network/netservice.cpp
+@@ -21,23 +21,50 @@
+ #include "dcnet.h"
+ #include "emulator.h"
+ #include "cfg/option.h"
++#include <cstdlib>
++#include <cstring>
+ 
+ namespace net::modbba
+ {
+ 
++// Kestrel Lab: with KESTREL_DC_NETWORK=off (the frontend sets it when the player hasn't turned online play on for
++// the game) the modem and the broadband adapter reach nothing: no DCNet, and no direct connection either. A game that
++// dials hears no answer, as on a console with no phone line plugged in.
++class OfflineService : public Service
++{
++public:
++	bool start() override { return false; }
++	void stop() override {}
++	void writeModem(u8 b) override {}
++	int readModem() override { return -1; }
++	int modemAvailable() override { return 0; }
++	void receiveEthFrame(const u8 *frame, u32 size) override {}
++};
++
++static bool networkOff()
++{
++	const char *value = std::getenv("KESTREL_DC_NETWORK");
++	return value != nullptr && std::strcmp(value, "off") == 0;
++}
++
+ static Service *service;
+ static bool usingDCNet;
++static bool usingOffline;
+ 
+ bool start()
+ {
+-	if (service == nullptr || usingDCNet != config::UseDCNet)
++	const bool offline = networkOff();
++	if (service == nullptr || usingDCNet != config::UseDCNet || usingOffline != offline)
+ 	{
+ 		delete service;
+-		if (config::UseDCNet)
++		if (offline)
++			service = new OfflineService();
++		else if (config::UseDCNet)
+ 			service = new DCNetService();
+ 		else
+ 			service = new PicoTcpService();
+ 		usingDCNet = config::UseDCNet;
++		usingOffline = offline;
+ 	}
+ 	return service->start();
+ }
