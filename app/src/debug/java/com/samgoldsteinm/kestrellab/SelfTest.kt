@@ -635,6 +635,7 @@ object SelfTest {
         App.open(Page.AddingGames); shot("09-adding-games"); App.back()
         archives()
         libraryDepth()
+        startupScreens()
         App.quickMenu = true; shot("08-quick-menu"); App.quickMenu = false
 
         // What an emulator says along the way, kept in the log. The PlayStation 2 last: it is the newest, and a crash there
@@ -682,6 +683,44 @@ object SelfTest {
      * Games recognised by what is in their files, collections, the shelf's filters, choosing several games, the system
      * picker and a game's details. Our test program is in no list, so for a while the list is given one line for it.
      */
+    /**
+     * The consoles' start-up screens: System files lists the optional files, and with a made-up gba_bios.bin (zeros, ours,
+     * not a BIOS) a GBA game would be started with the start-up screen, or without it once the switch is off, and never so
+     * in a room. Nothing is run with the made-up file: it is gone again before any game starts.
+     */
+    private suspend fun startupScreens() {
+        val fake = File(SystemFiles.folder, "gba_bios.bin")
+        if (fake.exists()) { say("startup screens were not tried: a gba_bios.bin is already here"); return }
+        val was = com.samgoldsteinm.kestrellab.emulation.StartupScreens.shown(GameSystem.GameBoyAdvance)
+        try {
+            com.samgoldsteinm.kestrellab.ui.SystemFilesSearch.query = "gamecube"
+            App.open(Page.SystemFiles); delay(2000)
+            check("System files lists the GameCube's IPL as optional", shown("IPL.bin") && shown("NTSC, for American and Japanese games") && shown("2 MB"), seen("IPL"))
+            shot("81-system-files-gamecube-ipl")
+            App.back(); delay(700)
+            fake.writeBytes(ByteArray(16 shl 10))
+            SystemFiles.arrived()
+            com.samgoldsteinm.kestrellab.emulation.StartupScreens.show(GameSystem.GameBoyAdvance, true)
+            com.samgoldsteinm.kestrellab.ui.SystemFilesSearch.query = "advance"
+            App.open(Page.SystemFiles); delay(2000)
+            check("a console with its file has the start-up switch", shown("gba_bios.bin") && shown("Show the start-up screen") && shown("16 KB"), seen("start-up"))
+            shot("82-system-files-start-up-switch")
+            App.back(); delay(700)
+            fun options(room: Boolean) = com.samgoldsteinm.kestrellab.emulation.StartupScreens.options(GameSystem.GameBoyAdvance, "mgba", room)
+            check("with the file and the switch on, mGBA shows the start-up screen", options(false) == mapOf("mgba_use_bios" to "ON", "mgba_skip_bios" to "OFF"), options(false))
+            check("never in a room", options(true).isEmpty(), options(true))
+            com.samgoldsteinm.kestrellab.emulation.StartupScreens.show(GameSystem.GameBoyAdvance, false)
+            check("with the switch off, mGBA skips it", options(false) == mapOf("mgba_skip_bios" to "ON"), options(false))
+            fake.delete()
+            check("without the file nothing changes", options(false).isEmpty(), options(false))
+        } finally {
+            fake.delete()
+            SystemFiles.arrived()
+            com.samgoldsteinm.kestrellab.emulation.StartupScreens.show(GameSystem.GameBoyAdvance, was)
+            com.samgoldsteinm.kestrellab.ui.SystemFilesSearch.query = ""
+        }
+    }
+
     private suspend fun libraryDepth() {
         val index = com.samgoldsteinm.kestrellab.library.GameIndex
         val listed = withContext(Dispatchers.IO) { index.list(GameSystem.Snes).size }
