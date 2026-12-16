@@ -105,6 +105,8 @@ sealed interface Page {
     data object AddFiles : Page
     /** What Kestrel Lab keeps, and where the games it downloads go. */
     data object Storage : Page
+    /** Settings › Controls › Controller skins: imported .deltaskin files, opened at one console. */
+    data class Skins(val system: String? = null) : Page
     /** Playing with friends; from a game's page, with that game. */
     data class Online(val id: String? = null) : Page
     /** Settings › Playing › Online: Dreamcast, PSP, GameCube, DS and Wii through community servers. */

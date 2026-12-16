@@ -872,6 +872,8 @@ object Session {
         // The DS's and 3DS's two screens as the player chose; by itself, upright one 3DS screen is above the other and
         // sideways the touch screen is beside the top one.
         DualScreens.options(game.system, own.screens, own.swapScreens, area.width() > area.height()).forEach { (key, value) -> Native.option(key, value) }
+        // An imported skin that places the DS's two screens itself: melonDS stacks them, and the host draws each where it says.
+        SkinScreens.apply(game.system)
         val sideways = KestrelApp.context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val placed = PictureAdjust.placement(game, sideways)
         PictureAdjust.space(area.width(), area.height())

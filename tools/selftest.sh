@@ -69,6 +69,8 @@ fi
 run all 2500
 # Timeline, cheats, the shortcuts, Pass Player 1, save export, discs, layouts, profiles and a game that stops responding.
 run features 900
+# Imported controller skins, our own (tools/make_test_skin.py): upright, sideways, the DS's two screens.
+run skins 600
 # The online test's recordings: lines starting NET, for docs/online-cores.md.
 run netplay 900
 take_dumps

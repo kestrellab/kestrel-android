@@ -102,6 +102,7 @@ fun GameSettingsRows(game: Game) {
     val own = GameSettings[game]
     val system = game.system
     CoreRow(game)
+    GameSkinRow(game)
     PickRow("Aspect ratio", PictureShape.entries.map { Option(it, it.label, it.detail) }, own.shape) { GameSettings.change(game) { copy(shape = it) } }
     if (TouchPicture.supports(system)) PickRow("Picture with touch buttons", following(Prefs.touchPicture, touchPictureOptions()), own.touchPicture,
         if (Pads.connected) "No effect while a controller is connected" else "") { GameSettings.change(game) { copy(touchPicture = it) } }

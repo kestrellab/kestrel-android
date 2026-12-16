@@ -251,6 +251,7 @@ fun SettingsScreen() {
                 PhonePadsCard()
                 PadClientCard()
                 Card("Touch buttons") {
+                LinkRow("Controller skins", "Delta skins you import, for each console") { App.open(Page.Skins()) }
                 val shown = remember { previewSystem() }
                 PickRow("Look", lookOptions(null), Prefs.padLook.lowercase(), "Every console's housing; a game's settings has its console's own colours too",
                     preview = { LookPreview(shown, it) }) { Prefs.padLook = it }

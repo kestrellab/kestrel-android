@@ -33,7 +33,39 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection|locale|colorMode"
             android:exported="true"
             android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize">
+            <!-- A controller skin (.deltaskin, or a .manicskin made the same way) the player opens or shares from another app
+                 (emulation/DeltaSkins.kt). Files apps rarely give it a type of its own, so plain data and zips are taken
+                 too; anything that isn't a skin is refused with a sentence saying so. Nothing is ever downloaded. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.deltaskin" />
+                <data android:pathPattern=".*\\..*\\.deltaskin" />
+                <data android:pathPattern=".*\\.manicskin" />
+                <data android:pathPattern=".*\\..*\\.manicskin" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+            </intent-filter>
+        </activity>
 
         <!-- The app's log, when the player shares it from Help (emulation/AppLog.kt), and a save state shared from a game's page
              (a copy SaveStates.shareCopy makes): those copies and nothing else. -->

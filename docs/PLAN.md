@@ -47,7 +47,7 @@ and how far the work is. It is kept up to date with each build.
 | iPhone | Android |
 | --- | --- |
 | Pause card | Sound, save, load, saves, speed, restart, exit and a few settings written. The rest comes with each feature |
-| Touch buttons, skins, moving buttons | One built-in set with size and opacity. Editing and skins: to do |
+| Touch buttons, skins, moving buttons | Console skins, Full view and Move overlay buttons written. Imported Delta skins written (2026-12-16): `emulation/DeltaSkin.kt` reads .deltaskin files as the iPhone's DeltaSkin.swift does (and .manicskin files made the same way), `ui/DeltaSkinPad.kt` draws and feels them (PDFs drawn once by PdfRenderer at the size shown), the host draws a DS skin's two screens apart (Native.pieces); picker in Settings › Controls › Controller skins, per game in Game settings. The self-test's skins part uses skins of our own (tools/make_test_skin.py). Not tried on a real device |
 | Controllers, remapping, several players | Standard Android controllers, with mappings for a console or a game, rumble and held touch buttons |
 | Save states, resume | Written. Each records its core; another core refuses it with a sentence |
 | Run-ahead, screen effects, sound delay, language, per-game settings, clock, frame rate | Written. The offer to turn one off when a game slows, with Keep per game: written. The effects' live preview in their list (the same shader, on a sample or the game's picture): written |

@@ -109,6 +109,8 @@ import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.R
 import com.samgoldsteinm.kestrellab.emulation.Pads
+import com.samgoldsteinm.kestrellab.emulation.DeltaSkins
+import com.samgoldsteinm.kestrellab.emulation.SkinScreens
 import com.samgoldsteinm.kestrellab.emulation.GameSettings
 import com.samgoldsteinm.kestrellab.emulation.Mappings
 import com.samgoldsteinm.kestrellab.emulation.PadSource
@@ -159,12 +161,15 @@ fun Player(game: Game) {
         // The console's own housing around the picture, unless the player chose the glass buttons.
         val shape = GameSettings[game].shape.ratio
         val look = lookFor(game.system)
+        // An imported skin (DeltaSkinPad.kt), the game's own or its console's, when it has a layout for this orientation.
+        val deltaSkin = if (touch && tv == null) DeltaSkins.active(game, TouchControls.fullView(game.system)) else null
+        val delta = remember(deltaSkin, size) { DeltaPlaced.of(deltaSkin, size.width, size.height) }
         // Full view: the picture as large as it fits, the console's buttons over it (FullView.kt).
-        val full = touch && tv == null && TouchControls.offered(game.system) && TouchControls.fullView(game.system)
+        val full = touch && tv == null && TouchControls.offered(game.system) && TouchControls.fullView(game.system) && delta == null
         // Where Android's own bars still are while they show (they are hidden while playing), so nothing goes under them.
         val statusTop = WindowInsets.statusBars.getTop(density)
-        val skin = remember(game.system, size, left, right, top, touch, tv == null, look, shape, Session.wii, full) {
-            if (touch && tv == null && !full) skinPlacement(game.system, look, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()),
+        val skin = remember(game.system, size, left, right, top, touch, tv == null, look, shape, Session.wii, full, delta) {
+            if (touch && tv == null && !full && delta == null) skinPlacement(game.system, look, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()),
                 left.toFloat(), right.toFloat(), if (upright) top.toFloat() else 0f, shape.takeIf { it > 0f }, Session.wii) else null
         }
         val skinArt by produceState<SkinArt?>(null, skin) {
@@ -181,11 +186,14 @@ fun Player(game: Game) {
         val overlayArt = rememberOverlayArt(plan, game.system, Session.wii)
         val editing = TouchControls.editing && Session.paused && room != null
         // Upright, the picture takes the top and the buttons the rest. Sideways it has the whole height.
-        val picture = if (skin != null) skin.picture else if (plan != null) plan.picture else if (upright && touch) Rect(left, top, size.width - right, top +
+        val picture = if (delta != null) delta.picture else if (skin != null) skin.picture else if (plan != null) plan.picture else if (upright && touch) Rect(left, top, size.width - right, top +
             // Two screens, one above the other, get more of the height.
             if (game.system.twoScreens) minOf((size.height - top) * 3 / 5, if (game.system == GameSystem.N3ds) size.width * 6 / 5 else size.width * 3 / 2) else minOf((size.height - top) * 11 / 20, size.width * 9 / 10))
         else Rect(left, if (upright) top else 0, size.width - right, size.height)
-        SideEffect { if (tv == null) Session.area(picture, touch) }
+        SideEffect {
+            SkinScreens.set(if (tv == null) delta?.pieces else null)
+            if (tv == null) Session.area(picture, touch)
+        }
 
         if (tv != null) {
             TvPicture(tv)
@@ -210,7 +218,8 @@ fun Player(game: Game) {
         }
         if (Session.stage == Session.Stage.Playing) {
             val bottom = size.height - with(density) { 12.dp.roundToPx() }
-            if (touch && !editing) {
+            if (touch && delta != null) DeltaSkinPad(delta, game)
+            else if (touch && !editing) {
                 val layout = remember(game.system, Session.wii, size, left, right, picture, Prefs.padSize, tv, skin, strip, plan) {
                     plan?.touch ?: skin?.touchLayout() ?: touchLayout(game.system, size, left.toFloat(), right.toFloat(),
                         if (upright && tv == null) picture.bottom.toFloat() + if (strip) stripRoom else 0f else 0f, bottom.toFloat(),
@@ -235,6 +244,12 @@ fun Player(game: Game) {
                     val slots = com.samgoldsteinm.kestrellab.emulation.Shortcut.read(Prefs.shortcutSlots)
                     val tint = if (TouchControls.look(game.system) == OverlayLook.Tinted) Color(TouchControls.tint(game.system)) else null
                     for (quick in plan.quick) OverlayShortcut(game, quick, slots[quick.slot], opacity, tint)
+                }
+            } else if (touch && delta != null) {
+                // A skin without a menu button of its own: a faint one in the top corner (the back gesture opens it too).
+                if (!delta.layout.hasMenu) Box(with(density) { Modifier.offset(x = left.toDp() + 14.dp, y = 12.dp + maxOf(top, statusTop).toDp()) }
+                    .fading { alpha = 0.6f }.size(40.dp).tap(20.dp, reachable = false) { Session.pause() }.glass(20.dp, 0.3f), Alignment.Center) {
+                    Icon(Icons.Rounded.Menu, "Menu", Modifier.size(20.dp), Color.White)
                 }
             } else if (touch && skin != null && menu != null) {
                 // The skin's own MENU key.

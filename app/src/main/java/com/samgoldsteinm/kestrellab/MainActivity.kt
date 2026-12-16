@@ -123,7 +123,18 @@ class MainActivity : ComponentActivity() {
             if (!com.samgoldsteinm.kestrellab.ui.Welcome.atStart()) com.samgoldsteinm.kestrellab.ui.WhatsNew.atStart()
         }
         KestrelApp.scope.launch { com.samgoldsteinm.kestrellab.sync.Updates.start(applicationContext) }
+        // The imported skins, and a .deltaskin the app was opened with (not again when Android makes the window again).
+        KestrelApp.scope.launch {
+            com.samgoldsteinm.kestrellab.emulation.DeltaSkins.load()
+            if (state == null) com.samgoldsteinm.kestrellab.emulation.DeltaSkins.received(intent)
+        }
         setContent { KestrelTheme { Root() } }
+    }
+
+    /** A .deltaskin opened or shared while the app is open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        com.samgoldsteinm.kestrellab.emulation.DeltaSkins.received(intent)
     }
 
     override fun onStart() {
@@ -253,6 +264,7 @@ private fun Root() {
                         Page.SaveImport -> SaveImportScreen()
                         Page.AddFiles -> AddFilesScreen()
                         Page.Storage -> StorageScreen()
+                        is Page.Skins -> com.samgoldsteinm.kestrellab.ui.DeltaSkinsScreen(page.system)
                         is Page.Online -> OnlineScreen(page.id)
                         Page.OnlineSettings -> com.samgoldsteinm.kestrellab.ui.OnlineSettingsScreen()
                         is Page.OnlineGuide -> com.samgoldsteinm.kestrellab.ui.OnlineGuideScreen(page.id)

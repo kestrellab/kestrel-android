@@ -485,55 +485,73 @@ public:
             // The game's own colours, blurred and dimmed, in the space the picture leaves.
             // Only in the picture's own space: around it are a skin's housing or the touch buttons, over which no glow
             // would show or be wanted.
-            const bool glowing = glow && (px > l || py > t || px + pw < l + w || py + ph < t + h);
+            const bool glowing = glow && pieceCount == 0 && (px > l || py > t || px + pw < l + w || py + ph < t + h);
             if (glowing) makeGlow(frame, shown, changed);
             clear();
             if (glowing) {
                 showGlow(sw, sh, l, t, w, h, px, py, pw, ph);
                 glBindTexture(GL_TEXTURE_2D, shown);
             }
-            placed[0] = px;
-            placed[1] = py;
-            placed[2] = pw;
-            placed[3] = ph;
-            glViewport(px, sh - py - ph, pw, ph);
-            if (adjusted) glScissor(0, 0, sw, sh); else glScissor(l, sh - t - h, w, h);
-            glEnable(GL_SCISSOR_TEST);
-            const float across = float(turn & 1 ? ph : pw), down = float(turn & 1 ? pw : ph);
-            const float partX = frame.drawn3d ? float(frame.width) / float(targetWidth) : 1.0f;
-            const float partY = frame.drawn3d ? float(frame.height) / float(targetHeight) : 1.0f;
-            if (effect > 0 && effect <= 6) {
-                const Look &look = ready(effect);
-                glUseProgram(look.program);
-                // The frame before, for the soft LCD; the same frame until there is one of the same size.
-                glActiveTexture(GL_TEXTURE1);
-                glBindTexture(GL_TEXTURE_2D, trail && before && beforeWidth == texWidth && beforeHeight == texHeight && beforeWide == texWide
-                    ? before : frame.drawn3d ? targetColour : texture);
-                glActiveTexture(GL_TEXTURE0);
-                glUniform1i(look.picture, 0);
-                glUniform1i(look.before, 1);
-                // Pictures of 480 lines or more are drawn on a grid of half as many, or a quarter, so the lines stay the
-                // size of the console's own.
-                float part = 1.0f;
-                while (!twoScreens && frame.height * part > 300) part *= 0.5f;
-                glUniform2f(look.grid, frame.width * part, frame.height * part);
-                glUniform2f(look.output, across, down);
-                glUniform1i(look.turn, turn);
-                glUniform1i(look.swapped, frame.wide && !frame.drawn3d);
-                glUniform1i(look.unlit, unlit);
-                glUniform1i(look.flipped, frame.drawn3d && upward);
-                glUniform2f(look.part, partX, partY);
-            } else {
-                glUseProgram(program);
-                glUniform2f(sizeSlot, float(frame.width), float(frame.height));
-                glUniform2f(scaleSlot, std::max(1.0f, across / float(frame.width)), std::max(1.0f, down / float(frame.height)));
-                glUniform1i(turnSlot, turn);
-                glUniform1i(swapSlot, frame.wide && !frame.drawn3d);
-                glUniform1i(smoothSlot, smooth || frame.drawn3d);
-                glUniform1i(flipSlot, frame.drawn3d && upward);
-                glUniform2f(partSlot, partX, partY);
+            // Where it goes: the whole picture once, or pieces of it in places of their own (an imported skin's two DS
+            // screens). A piece is drawn as the whole picture made so large that the piece lands on its place, cut to it.
+            struct Place { int x, y, w, h, cutX, cutY, cutW, cutH; };
+            Place places[2];
+            int count = 0;
+            for (int i = 0; i < pieceCount && i < 2; i++) {
+                const float *piece = pieces + i * 8;
+                if (piece[2] <= 0 || piece[3] <= 0 || piece[6] <= 0 || piece[7] <= 0) continue;
+                const int vw = int(std::lround(piece[6] / piece[2])), vh = int(std::lround(piece[7] / piece[3]));
+                places[count++] = {int(std::lround(piece[4] - piece[0] * vw)), int(std::lround(piece[5] - piece[1] * vh)), vw, vh,
+                                   int(piece[4]), int(piece[5]), int(piece[6]), int(piece[7])};
             }
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            if (count == 0) places[count++] = adjusted ? Place{px, py, pw, ph, 0, 0, sw, sh} : Place{px, py, pw, ph, l, t, w, h};
+            // A finger is read on the last: the touch screen.
+            placed[0] = places[count - 1].x;
+            placed[1] = places[count - 1].y;
+            placed[2] = places[count - 1].w;
+            placed[3] = places[count - 1].h;
+            for (int i = 0; i < count; i++) {
+                const Place &at = places[i];
+                const int vw = at.w, vh = at.h;
+                glViewport(at.x, sh - at.y - vh, vw, vh);
+                glScissor(at.cutX, sh - at.cutY - at.cutH, at.cutW, at.cutH);
+                glEnable(GL_SCISSOR_TEST);
+                const float across = float(turn & 1 ? vh : vw), down = float(turn & 1 ? vw : vh);
+                const float partX = frame.drawn3d ? float(frame.width) / float(targetWidth) : 1.0f;
+                const float partY = frame.drawn3d ? float(frame.height) / float(targetHeight) : 1.0f;
+                if (effect > 0 && effect <= 6) {
+                    const Look &look = ready(effect);
+                    glUseProgram(look.program);
+                    // The frame before, for the soft LCD; the same frame until there is one of the same size.
+                    glActiveTexture(GL_TEXTURE1);
+                    glBindTexture(GL_TEXTURE_2D, trail && before && beforeWidth == texWidth && beforeHeight == texHeight && beforeWide == texWide
+                        ? before : frame.drawn3d ? targetColour : texture);
+                    glActiveTexture(GL_TEXTURE0);
+                    glUniform1i(look.picture, 0);
+                    glUniform1i(look.before, 1);
+                    // Pictures of 480 lines or more are drawn on a grid of half as many, or a quarter, so the lines stay the
+                    // size of the console's own.
+                    float part = 1.0f;
+                    while (!twoScreens && frame.height * part > 300) part *= 0.5f;
+                    glUniform2f(look.grid, frame.width * part, frame.height * part);
+                    glUniform2f(look.output, across, down);
+                    glUniform1i(look.turn, turn);
+                    glUniform1i(look.swapped, frame.wide && !frame.drawn3d);
+                    glUniform1i(look.unlit, unlit);
+                    glUniform1i(look.flipped, frame.drawn3d && upward);
+                    glUniform2f(look.part, partX, partY);
+                } else {
+                    glUseProgram(program);
+                    glUniform2f(sizeSlot, float(frame.width), float(frame.height));
+                    glUniform2f(scaleSlot, std::max(1.0f, across / float(frame.width)), std::max(1.0f, down / float(frame.height)));
+                    glUniform1i(turnSlot, turn);
+                    glUniform1i(swapSlot, frame.wide && !frame.drawn3d);
+                    glUniform1i(smoothSlot, smooth || frame.drawn3d);
+                    glUniform1i(flipSlot, frame.drawn3d && upward);
+                    glUniform2f(partSlot, partX, partY);
+                }
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            }
             glDisable(GL_SCISSOR_TEST);
         }
         eglSwapBuffers(display, surface);
@@ -553,6 +571,8 @@ public:
     float zoom = 1, dx = 0, dy = 0; // Adjust picture: the picture's size times this, moved by shares of its space
     bool glow = false;              // ambient glow around the picture
     std::atomic<int> placed[4]{};   // where the picture was last drawn: left, top, width, height
+    float pieces[16]{};             // up to two pieces: their part of the picture (shares) and their place (pixels), 8 each
+    int pieceCount = 0;
 
 private:
     void prepare() {
@@ -2498,6 +2518,22 @@ JNI(void, surface)(JNIEnv *env, jobject, jobject surface) {
         if (!window) return;
         host->picture.rate(host->fps);
         host->present(true);
+    });
+}
+
+// Pieces of the picture in places of their own, eight numbers each: the piece's left, top, width and height in shares of
+// the picture, then its place's in pixels. None: the whole picture, as `viewport` places it.
+JNI(void, pieces)(JNIEnv *env, jobject, jfloatArray values) {
+    auto host = game();
+    if (!host) return;
+    float read[16]{};
+    const int count = values ? std::min(2, int(env->GetArrayLength(values)) / 8) : 0;
+    if (count > 0) env->GetFloatArrayRegion(values, 0, count * 8, read);
+    host->call([=, &host] {
+        Picture &p = host->picture;
+        std::copy(read, read + 16, p.pieces);
+        p.pieceCount = count;
+        host->present(false);
     });
 }
 

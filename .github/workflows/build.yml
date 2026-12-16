@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       only:
-        description: Run only this part of the self-test (features, netplay, netplay-large, phone, quick-close, match-boots, match-shaders); the build is not released
+        description: Run only this part of the self-test (features, skins, netplay, netplay-large, phone, quick-close, match-boots, match-shaders); the build is not released
         type: string
         default: ''
 
@@ -217,6 +217,7 @@ jobs:
           cp cores-built/vita3k_openssl.LICENSE.txt app/src/main/assets/licenses/OpenSSL.txt
           python3 tools/make_test_roms.py app/src/debug/assets/selftest
           python3 tools/make_test_roms.py --netplay app/src/debug/assets/netplay
+          python3 tools/make_test_skin.py app/src/debug/assets/skins
       - name: Make the list of games the app recognises
         # The No-Intro and Redump lists of the libretro database at a fixed revision, made into one small table per
         # console by tools/make_game_index.py. Names, checksums and serials only: no game is in it.

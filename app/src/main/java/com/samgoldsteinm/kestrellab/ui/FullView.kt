@@ -504,6 +504,7 @@ fun TouchControlsContent(game: Game, edit: () -> Unit) {
     } else {
         PickRow("Skin", lookOptions(system), lookFor(system), preview = { LookPreview(system, it) }) { Prefs.setConsoleLook(system, it) }
     }
+    ConsoleSkinRow(system)
     SwitchRow("Touch control haptics", "", Prefs.vibration) { Prefs.vibration = it }
     Txt("Shortcuts", 14f, weight = 600, colour = faint, modifier = Modifier.padding(top = 10.dp))
     SwitchRow("Shortcuts under the screen", "", Prefs.shortcutsShown) { Prefs.shortcutsShown = it }

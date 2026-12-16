@@ -15,6 +15,8 @@ object Native {
     external fun viewport(left: Int, top: Int, right: Int, bottom: Int, smooth: Boolean,
                           shape: Float, cover: Boolean, effect: Int, unlit: Boolean, twoScreens: Boolean,
                           zoom: Float, dx: Float, dy: Float, glow: Boolean)
+    /** Pieces of the picture in places of their own (an imported skin's two DS screens), eight numbers each; null for none. */
+    external fun pieces(values: FloatArray?)
     /** Milliseconds of sound kept ready; 0 is automatic. */
     external fun latency(value: Int)
     /** Frames played ahead out of sight. */
