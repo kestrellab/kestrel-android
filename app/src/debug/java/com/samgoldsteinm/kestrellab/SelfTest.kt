@@ -2141,7 +2141,7 @@ object SelfTest {
         check("the session's speed was measured", record != null && record.typical > 0f, record)
         App.open(Page.GameDetails(game.id)); delay(2500)
         check("the game's page says how it ran here", wait(10) { shown("Usually ") && shown("fps") }, seen("Usually") ?: seen("Play it for"))
-        check("with a verdict", shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Well.words) || shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Slow.words), seen("here"))
+        check("with a verdict", shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Well.words) || shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Slow.words), seen(" here"))
         shot("68-how-it-runs"); App.back(); delay(700)
     }
 
@@ -2291,7 +2291,7 @@ object SelfTest {
         Session.pause(); delay(1200)
         shot("70-switch-disc")
         check("the pause menu shows which disc is in", shown("1 of 2"), seen(" of "))
-        val switched = press("Disc")
+        val switched = press("Disc 1 of 2")
         check("its Disc button is pressed", switched)
         if (!switched) com.samgoldsteinm.kestrellab.emulation.DiscSwitch.next()
         check("Switch disc puts the second in", wait(10) { com.samgoldsteinm.kestrellab.emulation.DiscSwitch.discs == (2 to 2) }, com.samgoldsteinm.kestrellab.emulation.DiscSwitch.discs)
@@ -2428,7 +2428,7 @@ object SelfTest {
         }
         App.back(); delay(700)
         App.open(Page.GameDetails(nes.id)); delay(2500)
-        check("the game's page says it had problems here", shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Problems.words), seen("here"))
+        check("the game's page says it had problems here", shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Problems.words), seen(" here"))
         shot("76-how-it-runs-problems")
         App.back()
     }
