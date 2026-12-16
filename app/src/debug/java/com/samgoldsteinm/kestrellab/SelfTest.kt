@@ -653,6 +653,7 @@ object SelfTest {
             if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)
             game?.let { together(it) }
         }
+        secondCores()
         options(Library.games.first { it.fileName == "selftest.nes" })
         rooms(Library.games.first { it.fileName == "selftest.nes" })
         covers(Library.games.first { it.fileName == "selftest.nes" })
@@ -1702,6 +1703,63 @@ object SelfTest {
         check("then plays again", wait(10) { Music.sounding == "Glass" }, Music.sounding)
         Prefs.music = false
         check("until it is turned off", wait(5) { Music.sounding == null }, Music.sounding)
+    }
+
+    /**
+     * The second cores (CoreChoice, cores/build-alternates.sh): each starts our test program for its console as a game's
+     * own choice, runs it no faster than the console, and shows its picture, as `tryOut` does for the first cores. Then a
+     * room's core stays the console's own whatever is chosen, and the Emulator cores page and a game's Core row.
+     */
+    private suspend fun secondCores() {
+        val cores = com.samgoldsteinm.kestrellab.emulation.CoreChoice
+        val nes = Library.games.first { it.fileName == "selftest.nes" }
+        GameSettings.change(nes) { copy(core = "fceumm") }
+        cores.setDefault(GameSystem.Snes, "bsnes")
+        check("a game's own core is the one it starts on", cores.forGame(nes) == "fceumm", cores.forGame(nes))
+        check("online, the console's own core whatever is chosen", cores.forGame(nes, online = true) == GameSystem.Nes.core, cores.forGame(nes, online = true))
+        Library.games.firstOrNull { it.fileName == "selftest.sfc" }?.let { snes ->
+            check("a console's default core is the one its games start on", cores.forGame(snes) == "bsnes", cores.forGame(snes))
+            check("and online, the console's own", cores.forGame(snes, online = true) == GameSystem.Snes.core, cores.forGame(snes, online = true))
+        }
+        App.open(Page.EmulatorCores); shot("24-emulator-cores"); App.back()
+        App.open(Page.GameSettings(nes.id)); shot("24-game-core"); App.back()
+        GameSettings.change(nes) { copy(core = null) }
+        cores.setDefault(GameSystem.Snes, null)
+        val translated = android.os.Build.SUPPORTED_ABIS.firstOrNull()?.startsWith("x86") == true
+        for (system in cores.consoles) {
+            val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") }
+            if (game == null) { say("the second cores for ${system.label} were not tried: there is no program of ours for it"); continue }
+            for (option in cores.options(system).drop(1)) {
+                val name = "${option.name} (${system.label})"
+                // As for ARMSX2: the translation of ARM code on the CI's emulator can't run a PS2 emulator's code generator.
+                if (option.core == "play" && translated) { say("$name was not tried: this emulator translates ARM code, and the translation can't run it"); continue }
+                if (!cores.canRun(option.core, game)) { say("$name was not tried: it needs a file of the console's own that the test has no stand-in for"); continue }
+                GameSettings.change(game) { copy(core = option.core) }
+                Session.play(game, fresh = true)
+                wait(if (option.core == "play") 90 else 30) { Session.stage != Session.Stage.Loading }
+                check("$name starts", Session.stage == Session.Stage.Playing && Session.core == option.core,
+                    if (Session.stage == Session.Stage.Failed) Session.problem else "${Session.core}: ${Native.coreName()}")
+                if (Session.stage != Session.Stage.Playing) { leave(); continue }
+                // DeSmuME, Yabause and Play! interpret or translate a heavy machine: here only that they go on says anything.
+                val slow = option.core in setOf("desmume", "yabause", "play", "mednafen_psx_hw") && translated
+                if (slow) check("$name goes on", wait(90) { Native.frames() > 10 }, "${Native.frames()} frames")
+                delay(2500)
+                val from = Native.frames()
+                val began = System.nanoTime()
+                delay(5000)
+                val rate = (Native.frames() - from) / ((System.nanoTime() - began) / 1e9)
+                check("$name runs, no faster than it should", rate > (if (slow) 0 else 4) && rate < Native.rate() * 1.06,
+                    "%.1f of %.1f frames a second".format(rate, Native.rate()))
+                val colour = middle()
+                if (system in turnsBlue || system in thorough && system != GameSystem.GameBoy && system != GameSystem.GameBoyColor)
+                    check("$name shows its blue", blue(colour), "#%06X".format(colour))
+                else say("$name shows #%06X".format(colour))
+                say("SHOT 24-core-${option.core}-${system.id}")
+                delay(2500)
+                leave()
+            }
+            GameSettings.change(game) { copy(core = null) }
+        }
     }
 
     private suspend fun leave() {
