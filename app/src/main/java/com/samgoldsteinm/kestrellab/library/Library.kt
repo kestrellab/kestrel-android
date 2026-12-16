@@ -490,6 +490,8 @@ object Library {
      */
     private suspend fun take(files: List<Found>, tally: Tally, quiet: Boolean, restoring: Boolean, trees: List<String> = emptyList()) {
         val here = data.games.mapTo(mutableSetOf()) { it.uri }
+        // A zip that is a game as a whole (an arcade set) holds no other games: it isn't looked at again either.
+        val whole = data.games.filter { it.entry == null }.mapTo(mutableSetOf()) { it.uri }
         val skip = if (restoring) emptySet() else data.removed
         val opened = if (restoring) emptySet() else data.opened
         // Opening a file on the device is quick, so a zip there is looked at again: it may have a new game in it.
@@ -497,7 +499,7 @@ object Library {
         val discFolders = files.filter { it.name.substringAfterLast('.', "").lowercase() in setOf("cue", "gdi", "m3u", "ccd") }.mapTo(HashSet()) { it.folders }
         val rest = files.filter { found ->
             val uri = found.uri.toString()
-            !(uri in here && (found.cloud || !found.name.endsWith(".zip", true))) && !(found.cloud && markOf(found) in opened) && idOf("$uri|") !in skip
+            !(uri in here && (found.cloud || !found.name.endsWith(".zip", true) || uri in whole)) && !(found.cloud && markOf(found) in opened) && idOf("$uri|") !in skip
         }.map { if (it.folders in discFolders) Found(it.uri, it.name, it.size, it.folders, it.cloud, disc = true) else it }
         val added = mutableListOf<Game>()
         val ready = mutableListOf<Game>()
