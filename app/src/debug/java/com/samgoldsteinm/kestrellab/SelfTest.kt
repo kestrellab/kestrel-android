@@ -1827,9 +1827,12 @@ object SelfTest {
                 val name = "${option.name} (${system.label})"
                 // As for ARMSX2: the translation of ARM code on the CI's emulator can't run a PS2 emulator's code generator.
                 if (option.core == "play" && translated) { say("$name was not tried: this emulator translates ARM code, and the translation can't run it"); continue }
-                // Here it draws only its BIOS's screen at a quarter speed, and the next core to start after it aborts inside the
-                // translation (a siglongjmp in libndk_translation, "setjmp cookie mismatch"), which would end this part.
-                if (option.core == "swanstation" && translated) { say("$name was not tried: after it, this emulator's ARM translation stops the next core"); continue }
+                // Translated, SwanStation draws only its BIOS's screen at a quarter speed. Beetle SuperGrafx with a PC Engine card
+                // aborts here a moment in, inside the translation (a siglongjmp in libndk_translation, "setjmp cookie mismatch",
+                // when neither the core nor the host uses setjmp), which would end this part; it passes with its own console's card.
+                if (translated && (option.core == "swanstation" || (option.core == "mednafen_supergrafx" && system == GameSystem.PcEngine))) {
+                    say("$name was not tried: this emulator's ARM translation can't run it here"); continue
+                }
                 if (!cores.canRun(option.core, game)) { say("$name was not tried: it needs a file of the console's own that the test has no stand-in for"); continue }
                 GameSettings.change(game) { copy(core = option.core) }
                 Session.play(game, fresh = true)
