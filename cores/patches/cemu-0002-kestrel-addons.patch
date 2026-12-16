@@ -1,0 +1,38 @@
+Kestrel Lab: a Wii U game's update and DLC, added on its page, from <mlc>/kestrel-addons/<base title ID>/ (one .wua or
+title folder each, as the iPhone's core patch reads them): added to the title list before the game is prepared, so it
+mounts them. Nothing else changes for games without any.
+
+diff --git a/src/libretro/libretro.cpp b/src/libretro/libretro.cpp
+--- a/src/libretro/libretro.cpp
++++ b/src/libretro/libretro.cpp
+@@ -38,6 +38,7 @@
+ #include <boost/algorithm/string.hpp>
+ #include <fmt/ostream.h>
+ 
++#include <algorithm>
+ #include <atomic>
+ #include <fstream>
+ #include <set>
+@@ -582,6 +583,22 @@ bool prepare(const fs::path& path)
+ 			shut_down("This is an update or DLC: open the game itself (its base files)");
+ 			return false;
+ 		}
++		// The game's update and DLC the player added on its page: <mlc>/kestrel-addons/<base title ID>/, one entry per
++		// title as it was added (a .wua, or a title folder), as the iPhone keeps them. The title list reads each the
++		// same way it reads the game, and preparing the game mounts its update and DLC from there.
++		{
++			std::error_code error;
++			std::vector<fs::path> addOns;
++			for (const auto& entry : fs::directory_iterator(ActiveSettings::GetMlcPath() / "kestrel-addons" / fmt::format("{:016x}", (uint64)base), error))
++			{
++				const std::string name = entry.path().filename().string();
++				if (!name.empty() && name[0] != '.')
++					addOns.push_back(entry.path());
++			}
++			std::sort(addOns.begin(), addOns.end());
++			for (const auto& addOn : addOns)
++				CafeTitleList::AddTitleFromPath(addOn);
++		}
+ 		if (const auto status = CafeSystem::PrepareForegroundTitle(base); status != CafeSystem::PREPARE_STATUS_CODE::SUCCESS)
+ 		{
+ 			shut_down(mount_problem(status));

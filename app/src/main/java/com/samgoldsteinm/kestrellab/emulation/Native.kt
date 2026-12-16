@@ -108,6 +108,8 @@ object Native {
     external fun options(): Array<String>
     /** The PlayStation Vita emulator installs one of the player's own update files (.PUP) into its folder: 0 when done. */
     external fun installVitaPup(pup: String, system: String): Int
+    /** The 3DS emulator installs a decrypted .cia (a game's update or DLC) into a game's folder: its status, 0 when done. */
+    external fun installAzaharCia(user: String, cia: String, progress: com.samgoldsteinm.kestrellab.library.N3dsCrypto.Progress?): Int
 }
 
 /** Asked on the game's own thread, so nothing here may wait. Only there may it use Native's state, takeState and runQuietly. */

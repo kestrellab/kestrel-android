@@ -1,0 +1,62 @@
+Kestrel Lab: a game's 3DS updates and DLC (the iPhone's azahar-0012, renamed): kestrel_azahar_install_cia installs a
+decrypted .cia into a game's own SD card with Azahar's own installer, without a game loaded. And every game gets its own
+folders: SetUserPath fills the sub-folders only once per process, so a second game used the first one's SD card and NAND.
+
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -1037,3 +1037,32 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code) {
+     if (Core::System::GetInstance().IsPoweredOn())
+         Core::System::GetInstance().CheatEngine().AddCheat(slot);
+ }
++
++// Kestrel: install a decrypted .cia (a game's update or DLC) into a game's virtual SD card without loading a game,
++// the way Azahar's own "Install CIA" menu does, as the iPhone app does. `user_dir` is the game's Azahar folder. Returns
++// Service::AM::InstallStatus as an int: 0 success, 1 can't open, 2 not found, 3 aborted, 4 invalid, 5 encrypted.
++// `progress` (may be null) gets bytes written and total bytes. The next game sets its own folders again (core_settings).
++#include "core/hle/service/am/am.h"
++extern "C" RETRO_API int kestrel_azahar_install_cia(const char* user_dir, const char* cia_path,
++                                                    void (*progress)(void* context, uint64_t done, uint64_t total),
++                                                    void* context) {
++    if (!user_dir || !cia_path)
++        return static_cast<int>(Service::AM::InstallStatus::ErrorFileNotFound);
++    std::string dir = user_dir;
++    if (!dir.ends_with("/"))
++        dir += "/";
++    FileUtil::CreateFullPath(dir);
++    FileUtil::SetUserPath(dir);
++    for (const auto& [kind, name] : {std::pair{FileUtil::UserPath::SDMCDir, "sdmc"},
++                                     std::pair{FileUtil::UserPath::NANDDir, "nand"},
++                                     std::pair{FileUtil::UserPath::SysDataDir, "sysdata"}}) {
++        FileUtil::CreateFullPath(dir + name + "/");
++        FileUtil::UpdateUserPath(kind, dir + name);
++    }
++    std::function<Service::AM::ProgressCallback> callback;
++    if (progress)
++        callback = [progress, context](std::size_t done, std::size_t total) {
++            progress(context, static_cast<uint64_t>(done), static_cast<uint64_t>(total));
++        };
++    return static_cast<int>(Service::AM::InstallCIA(cia_path, std::move(callback)));
++}
+diff --git a/src/citra_libretro/core_settings.cpp b/src/citra_libretro/core_settings.cpp
+--- a/src/citra_libretro/core_settings.cpp
++++ b/src/citra_libretro/core_settings.cpp
+@@ -1102,6 +1102,18 @@ static void ParseStorageOptions(void) {
+                           target_dir);
+             } else {
+                 FileUtil::SetUserPath(target_dir);
++                // Kestrel: SetUserPath fills the sub-folders only the first time it runs in a process, and every
++                // game has a user folder of its own, so a second game would use the first one's SD card and NAND.
++                for (const auto& [kind, name] :
++                     {std::pair{FileUtil::UserPath::SDMCDir, "sdmc"}, std::pair{FileUtil::UserPath::NANDDir, "nand"},
++                      std::pair{FileUtil::UserPath::SysDataDir, "sysdata"}, std::pair{FileUtil::UserPath::ConfigDir, "config"},
++                      std::pair{FileUtil::UserPath::CacheDir, "cache"}, std::pair{FileUtil::UserPath::LogDir, "log"},
++                      std::pair{FileUtil::UserPath::CheatsDir, "cheats"}, std::pair{FileUtil::UserPath::ShaderDir, "shaders"},
++                      std::pair{FileUtil::UserPath::DumpDir, "dump"}, std::pair{FileUtil::UserPath::LoadDir, "load"},
++                      std::pair{FileUtil::UserPath::StatesDir, "states"}, std::pair{FileUtil::UserPath::IconsDir, "icons"}}) {
++                    if (FileUtil::CreateFullPath(target_dir + name + "/"))
++                        FileUtil::UpdateUserPath(kind, target_dir + name);
++                }
+                 const auto& target_dir_result = FileUtil::GetUserPath(FileUtil::UserPath::UserDir);
+                 LOG_INFO(Frontend, "User dir set to \"{}\".", target_dir_result);
+             }

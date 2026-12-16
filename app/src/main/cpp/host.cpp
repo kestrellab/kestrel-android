@@ -2435,6 +2435,26 @@ JNI(jint, installVitaPup)(JNIEnv *env, jobject, jstring pup, jstring system) {
     return done;
 }
 
+// A 3DS game's update or DLC: Azahar's own installer puts a decrypted .cia into the game's SD card (cores/patches/
+// azahar-0007). -1 when the emulator can't be opened; otherwise its InstallStatus (0 done, 4 not one, 5 encrypted).
+// The library stays loaded, as every core does once opened. `progress` gets step(done, total).
+JNI(jint, installAzaharCia)(JNIEnv *env, jobject, jstring user, jstring cia, jobject progress) {
+    void *core = dlopen("libazahar_libretro.so", RTLD_NOW | RTLD_LOCAL);
+    if (!core) {
+        LOG("dlopen libazahar_libretro.so: %s", dlerror());
+        return -1;
+    }
+    using Install = int (*)(const char *, const char *, void (*)(void *, uint64_t, uint64_t), void *);
+    const auto install = reinterpret_cast<Install>(dlsym(core, "kestrel_azahar_install_cia"));
+    if (!install) return -1;
+    struct Report { JNIEnv *env; jobject target; jmethodID step; } report{env, progress, nullptr};
+    if (progress) report.step = env->GetMethodID(env->GetObjectClass(progress), "step", "(JJ)Z");
+    return install(text(env, user).c_str(), text(env, cia).c_str(), [](void *context, uint64_t done, uint64_t total) {
+        auto *r = static_cast<Report *>(context);
+        if (r->step) r->env->CallBooleanMethod(r->target, r->step, (jlong)done, (jlong)total);
+    }, &report);
+}
+
 JNI(jstring, start)(JNIEnv *env, jobject, jstring core, jbyteArray data, jstring path, jstring system, jstring saves,
                     jstring battery, jstring content, jobjectArray options, jboolean room) {
     if (auto old = swap(nullptr)) old->stop();
