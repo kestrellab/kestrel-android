@@ -59,6 +59,8 @@ import com.samgoldsteinm.kestrellab.ui.openManual
 import com.samgoldsteinm.kestrellab.ui.DeckStyle
 import com.samgoldsteinm.kestrellab.ui.Palette
 import com.samgoldsteinm.kestrellab.ui.TileStyle
+import com.samgoldsteinm.kestrellab.ui.TouchControls
+import com.samgoldsteinm.kestrellab.ui.OverlayLook
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -650,6 +652,7 @@ object SelfTest {
         manuals(known)
         saves()
         music(Library.games.first { it.fileName == "selftest.nes" })
+        fullView("wide")
         val all = Art.All
         all.start()
         check("all missing covers are looked for", wait(60) { all.total > 0 && all.done > 0 }, "${all.done} of ${all.total}, ${all.found} found")
@@ -1616,6 +1619,34 @@ object SelfTest {
     private fun blue(colour: Int) = (colour and 255) > 150 && (colour shr 16) < 100
     private fun red(colour: Int) = (colour shr 16) > 120 && (colour and 255) < 100
 
+    /**
+     * Full view with the console's own buttons, as on the iPhone, for a few consoles of different shapes: the picture as
+     * large as it fits and the buttons over it, with the shortcuts beside L and R or above the controls. Then the Touch
+     * controls sheet, and Move overlay buttons. The buttons must be there and tappable: tapping the overlay's MENU pauses.
+     */
+    private suspend fun fullView(side: String) {
+        for (system in listOf(GameSystem.Nes, GameSystem.Snes, GameSystem.GameCube, GameSystem.Ps1, GameSystem.GameBoyAdvance)) {
+            val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") } ?: continue
+            TouchControls.setFullView(system, true)
+            TouchControls.setLook(system, OverlayLook.Console)
+            Session.play(game)
+            if (!wait(60) { Session.stage != Session.Stage.Loading } || Session.stage != Session.Stage.Playing) {
+                say("${system.label} didn't start for Full view: ${Session.problem}")
+                leave(); Prefs.setConsoleChoice("display", system, null); continue
+            }
+            delay(2500)
+            shot("50-full-$side-${system.id}")
+            if (system == GameSystem.Snes) {
+                Session.pause(); TouchControls.sheet = true; delay(600); shot("51-touch-controls-$side")
+                TouchControls.editing = true; shot("52-move-overlay-$side"); TouchControls.editing = false
+                Session.resume()
+            }
+            leave()
+            Prefs.setConsoleChoice("display", system, null)
+            Prefs.setConsoleChoice("overlayLook", system, null)
+        }
+    }
+
     /** The screen turned upright, as on a phone. */
     private suspend fun upright() {
         wait(20) { Library.games.isNotEmpty() }
@@ -1637,6 +1668,7 @@ object SelfTest {
             if (system == GameSystem.Snes) { Session.pause(); shot("34-phone-pause") }
             leave()
         }
+        fullView("tall")
     }
 }
 
