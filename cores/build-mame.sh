@@ -123,8 +123,8 @@ echo "$url/tree/$rev" > "$out/${core}_libretro.SOURCE.txt"
 "$tools/llvm-readelf" -h "$library" | grep AArch64 > /dev/null
 "$tools/llvm-readelf" -l "$library" | awk '$1=="LOAD" && $NF!="0x4000" {bad=1} END {exit bad}' \
   || { echo "error: not aligned for 16 KB pages" >&2; "$tools/llvm-readelf" -l "$library" >&2; exit 1; }
-"$tools/llvm-nm" -D --defined-only "$library" | grep -q ' retro_run$'
-"$tools/llvm-nm" -D --defined-only "$library" | grep -q ' retro_kestrel_nvram_flush$'
+"$tools/llvm-nm" -D --defined-only "$library" | grep ' retro_run$' > /dev/null
+"$tools/llvm-nm" -D --defined-only "$library" | grep ' retro_kestrel_nvram_flush$' > /dev/null
 needed=$("$tools/llvm-readelf" -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
 echo "Needs: $needed"
 for lib in $needed; do

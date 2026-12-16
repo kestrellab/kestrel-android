@@ -35,6 +35,6 @@ git -C "$src" checkout -q --force FETCH_HEAD
 cp "$src/LICENSE" "$out/lithogen.LICENSE.txt"
 echo "$url/tree/$rev" > "$out/SOURCE.txt"
 
-"$tools/llvm-readelf" -h "$out/liblithogen.so" | grep -q AArch64
-"$tools/llvm-nm" -D --defined-only "$out/liblithogen.so" | grep -q Java_com_samgoldsteinm_kestrellab_library_NeoGeoSets_convert
+"$tools/llvm-readelf" -h "$out/liblithogen.so" | grep AArch64 > /dev/null
+"$tools/llvm-nm" -D --defined-only "$out/liblithogen.so" | grep Java_com_samgoldsteinm_kestrellab_library_NeoGeoSets_convert > /dev/null
 echo "lithogen: $(stat -c %s "$out/liblithogen.so") bytes"
