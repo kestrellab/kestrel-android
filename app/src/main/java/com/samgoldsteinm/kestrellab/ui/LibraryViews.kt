@@ -244,6 +244,25 @@ private fun LetterStrip(letters: List<String>, jump: (Int) -> Unit) {
     }
 }
 
+/**
+ * A search field in a page's own list: it filters as it is typed in. Reached by the controller like any row (A opens the
+ * keyboard); B clears it, then leaves.
+ */
+@Composable
+fun SearchBox(query: String, hint: String, modifier: Modifier = Modifier, change: (String) -> Unit) {
+    BackHandler(query.isNotEmpty()) { change("") }
+    Row(modifier.fillMaxWidth().height(44.dp).glass(22.dp, 0.25f, lifted = false).padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Search, null, Modifier.size(19.dp), Color.White.copy(alpha = 0.7f))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Txt(hint, 15f, weight = 600, colour = Color.White.copy(alpha = 0.5f), lines = 1)
+            BasicTextField(query, change, Modifier.fillMaxWidth(), singleLine = true,
+                textStyle = TextStyle(Color.White, 15.sp, FontWeight(600), fontFamily = Rounded), cursorBrush = SolidColor(colours.v),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false))
+        }
+        if (query.isNotEmpty()) Icon(Icons.Rounded.Close, "Clear search", Modifier.size(22.dp).tap(11.dp) { change("") }, Color.White)
+    }
+}
+
 // ---- Details ---------------------------------------------------------------------------------------------------------
 
 /** A game's release year, genre and players, by hand. Empty ones are cleared. */

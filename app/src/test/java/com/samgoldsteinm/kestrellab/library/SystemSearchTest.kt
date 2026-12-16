@@ -29,6 +29,18 @@ class SystemSearchTest {
         if ("#" in letters) assertEquals("#", letters.last())
     }
 
+    @Test fun systemFilesAreFoundByConsoleFileOrMaker() {
+        fun shown(query: String) = SystemFiles.all.filter { SystemSearch.fileScore(it.system, listOf(it.name.substringAfterLast('/')) + it.alsoCalled, query) > 0 }.map { it.system }.toSet()
+        assertEquals(setOf(GameSystem.Ps1), shown("psx"))
+        assertEquals(setOf(GameSystem.Ps1), shown("scph1001"))
+        assertEquals(setOf(GameSystem.Dreamcast), shown("dc_boot"))
+        assertTrue(GameSystem.Saturn in shown("sega") && GameSystem.Dreamcast in shown("sega"))
+        assertTrue(shown("zzqq").isEmpty())
+        assertEquals(SystemFiles.all.map { it.system }.toSet(), shown(""))
+        // The console's own name ranks above a file that only contains the words.
+        assertTrue(SystemSearch.fileScore(GameSystem.Ps1, emptyList(), "playstation") > SystemSearch.fileScore(GameSystem.Ps1, listOf("x"), "station"))
+    }
+
     @Test fun suggestionsStartWithTheConsoleItIsFor() {
         val suggested = SystemSearch.suggested(GameSystem.Atari2600, "Kestrel.bin", GameSystem.Genesis)
         assertEquals(listOf(GameSystem.Atari2600, GameSystem.Genesis), suggested.take(2))

@@ -398,11 +398,29 @@ fun SystemFilesScreen() {
     }
     val listed = remember(SystemFiles.changed) { SystemFiles.listed() }
     val have = remember(listed) { listed.filter { SystemFiles.has(it.name) }.toSet() }
+    var query by remember { mutableStateOf(SystemFilesSearch.query) }
+    var missing by remember { mutableStateOf(false) }
+    // The sections that match, the best first while searching; the Vita's firmware and fonts are a section of their own.
+    val vitaNames = listOf("Firmware", "Fonts", "PUP")
+    val sections = remember(listed, have, query, missing) {
+        listed.filter { !missing || it !in have }.groupBy { it.system }.mapNotNull { (system, files) ->
+            val whole = com.samgoldsteinm.kestrellab.library.SystemSearch.fileScore(system, emptyList(), query)
+            val shown = if (whole > 1) files else files.filter { com.samgoldsteinm.kestrellab.library.SystemSearch.fileScore(system, listOf(it.name.substringAfterLast('/')) + it.alsoCalled, query) > 0 }
+            if (shown.isEmpty()) null else Triple(system, shown, maxOf(whole, if (shown.isEmpty()) 0 else 1))
+        }.sortedByDescending { if (query.isBlank()) 0 else it.third }
+    }
+    val vitaShown = com.samgoldsteinm.kestrellab.library.SystemSearch.fileScore(GameSystem.Vita, vitaNames, query) > 0 && (!missing || !(vita.first && vita.second))
     SettingsPage("System files", { Pill("Add files") { pick.launch(arrayOf("*/*")) } }) {
         Txt("Some consoles had a small program of their own inside, and their games won't run without it. Kestrel Lab doesn't include or look for these " +
             "files: they have to come from your own console. Any that sit in your games folders are picked up when the folder is added.",
             14f, weight = 500, colour = Color.White.copy(alpha = 0.75f))
-        listed.groupBy { it.system }.forEach { (system, files) ->
+        SearchBox(query, "Search consoles or files") { query = it; SystemFilesSearch.query = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Choice("Missing only", missing, height = 34.dp) { missing = !missing } }
+        if (sections.isEmpty() && !vitaShown) Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+            Txt(if (query.isNotBlank()) "No system files match “${query.trim()}”" else "None missing", 15f, weight = 600, colour = Color.White.copy(alpha = 0.65f))
+            Pill(if (query.isNotBlank()) "Clear search" else "Show all") { query = ""; SystemFilesSearch.query = ""; missing = false }
+        }
+        sections.forEach { (system, files, _) ->
             Card(system.label) {
                 files.forEach { file ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
@@ -416,7 +434,7 @@ fun SystemFilesScreen() {
                 }
             }
         }
-        Card(GameSystem.Vita.label) {
+        if (vitaShown) Card(GameSystem.Vita.label) {
             listOf(false to ("Firmware" to "The console's system update, a .PUP file of your own. Some games need its parts"),
                 true to ("Fonts" to "The font package, also a .PUP file. Games that show text in the console's fonts need it")).forEach { (fonts, words) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
@@ -437,6 +455,11 @@ fun SystemFilesScreen() {
     removing?.let { file ->
         Ask("Remove ${file.name.substringAfterLast('/')}?", "Kestrel Lab's copy is deleted. Your own file stays where it is.", "Remove", { removing = null }) { SystemFiles.remove(file) }
     }
+}
+
+/** What System files is searched for, kept while it is away (and set by the self-test). */
+object SystemFilesSearch {
+    var query by mutableStateOf("")
 }
 
 /**

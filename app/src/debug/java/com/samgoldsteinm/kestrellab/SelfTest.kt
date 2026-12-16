@@ -759,6 +759,14 @@ object SelfTest {
         Library.remove(added)
         newest.parentFile?.deleteRecursively()
 
+        // System files searched: "psx" leaves the PlayStation's section alone.
+        com.samgoldsteinm.kestrellab.ui.SystemFilesSearch.query = "psx"
+        App.open(Page.SystemFiles); delay(2000)
+        check("System files can be searched by another name", shown("scph5501.bin") && !shown("dc_boot.bin") && !shown("sl31253.bin"), seen("scph"))
+        shot("80-system-files-search")
+        App.back(); delay(700)
+        com.samgoldsteinm.kestrellab.ui.SystemFilesSearch.query = ""
+
         made?.let { collections.delete(it) }
         index.source = real
         index.forget()

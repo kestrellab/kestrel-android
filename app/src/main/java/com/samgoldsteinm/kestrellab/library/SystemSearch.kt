@@ -128,6 +128,17 @@ object SystemSearch {
         return 0
     }
 
+    /**
+     * How well a system file matches what was typed: by its console (any of its names, or its maker), or by its file's
+     * name and the other names it goes by ("scph", "dc_boot"). 0 is not at all; anything matches an empty search.
+     */
+    fun fileScore(system: GameSystem, names: List<String>, query: String): Int {
+        val qc = compact(query)
+        if (qc.isEmpty()) return 1
+        val byName = names.map(::compact).maxOfOrNull { name -> if (name.startsWith(qc)) 70 else if (qc.length >= 2 && qc in name) 50 else 0 } ?: 0
+        return maxOf(score(system, query), byName)
+    }
+
     /** The consoles matching what was typed, the best first, then A to Z. */
     fun results(query: String): List<GameSystem> =
         alphabetical.map { it to score(it, query) }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
