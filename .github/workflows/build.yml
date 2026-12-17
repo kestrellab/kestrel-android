@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       only:
-        description: Run only this part of the self-test (features, access, touch-editor, controllers, skins, sync, netplay, netplay-large, link, phone, tv, quick-close, match-boots, match-shaders); the build is not released
+        description: Run only this part of the self-test (features, computers, access, touch-editor, controllers, skins, sync, netplay, netplay-large, link, phone, tv, quick-close, match-boots, match-shaders); the build is not released
         type: string
         default: ''
 
@@ -98,6 +98,40 @@ jobs:
           path: build/cores/${{ matrix.core }}/
           if-no-files-found: error
 
+  # The home computers and the machines the iPhone added with them (cores/build-computers.sh). Apart from the other cores,
+  # so its script's changes rebuild only these.
+  computers:
+    name: core ${{ matrix.core }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [mednafen_pcfx]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built core
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/${{ matrix.core }}
+          key: core-${{ matrix.core }}-${{ env.NDK_VERSION }}-${{ hashFiles('cores/build-computers.sh', format('cores/{0}', matrix.core == 'mednafen_pcfx' && 'files.c' || 'none'), format('cores/patches/{0}-*.patch', startsWith(matrix.core, 'vice_') && 'vice' || matrix.core)) }}
+      - name: Build from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          for try in 1 2 3; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null || true
+            [ -x "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" ] && break
+            rm -rf "$ANDROID_HOME/ndk/$NDK_VERSION"
+          done
+          command -v ninja || sudo apt-get install -y ninja-build
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          bash cores/build-computers.sh ${{ matrix.core }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-${{ matrix.core }}
+          path: build/cores/${{ matrix.core }}/
+          if-no-files-found: error
+
   # PokeDaisy's companion core (cores/build-pokedaisy.sh), a second core for Game Boy, Color and GBA Pokémon games only.
   # Apart from the other second cores, so its script's changes rebuild only this one.
   pokedaisy:
@@ -164,7 +198,7 @@ jobs:
 
   app:
     name: app
-    needs: [cores, alternates, pokedaisy, touchhle]
+    needs: [cores, alternates, computers, pokedaisy, touchhle]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

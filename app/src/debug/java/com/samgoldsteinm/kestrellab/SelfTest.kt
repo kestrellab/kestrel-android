@@ -162,7 +162,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> { recordings(); lobbies(large = false) }; "netplay-large" -> { recordings(large = true); lobbies(large = true) }; "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "access" -> access(); "touch-editor" -> touchEditor(); "controllers" -> controllers(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; "sync" -> { library(); failures += SyncTest.run(activity) }; else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> { recordings(); lobbies(large = false) }; "netplay-large" -> { recordings(large = true); lobbies(large = true) }; "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "computers" -> computers(); "access" -> access(); "touch-editor" -> touchEditor(); "controllers" -> controllers(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; "sync" -> { library(); failures += SyncTest.run(activity) }; else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -682,6 +682,7 @@ object SelfTest {
             // Played on 64-bit ARM only, and only in builds that have their emulators: the features part checks what they say.
             if (system.experimental) { say("${system.label} was not tried: its emulator runs on 64-bit ARM only, with the player's own keys"); continue }
             if (system == GameSystem.Xbox) { say("Xbox was not tried: its emulator needs Vulkan, which this emulator lacks, and there is no program of our own for it"); continue }
+            if (system == GameSystem.PcFx) { say("${system.label} is tried in the computers part"); continue }
             // An arcade game is found by MAME's name for its set: ours is a program for the Space Invaders board.
             val game = Library.games.firstOrNull { it.system == system && (it.fileName.startsWith("selftest") || system == GameSystem.Arcade && it.fileName == "invaders.zip") }
             if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)
@@ -1271,7 +1272,7 @@ object SelfTest {
         check("$name runs, no faster than it should", rate > (if (slow) 0 else 4) && rate < Native.rate() * 1.06, "%.1f of %.1f frames a second".format(rate, Native.rate()))
         exact(game)
         val colour = middle()
-        if (game.system in turnsBlue) check("$name shows its blue", blue(colour), "#%06X".format(colour)) else say("$name shows #%06X".format(colour))
+        if (game.system in turnsBlue || game.system in computersBlue) check("$name shows its blue", blue(colour), "#%06X".format(colour)) else say("$name shows #%06X".format(colour))
         say("SHOT 12-play-${game.system.id}")
         delay(2500)
         if (game.system == GameSystem.GameBoy) {
@@ -1308,6 +1309,63 @@ object SelfTest {
         }
         leave()
         if (game.system == GameSystem.Ps2) again(game)
+    }
+
+    /** The computers' programs of ours that turn the screen blue (tools/make_test_roms.py). */
+    private val computersBlue = emptySet<GameSystem>()
+
+    /**
+     * The home computers and the PC-FX ("computers"): each is found, by its ending or, for the endings several share, by
+     * what the file says of itself. Those with their ROMs in their emulator play our programs; the others say which of
+     * the player's files they need. Then a computer's keyboard, upright and sideways.
+     */
+    private suspend fun computers() {
+        library()
+        // A fresh install's window can be made again in its first seconds; the first game waits for that to pass.
+        delay(8000)
+        val systems = listOf(GameSystem.PcFx)
+        for (system in systems) {
+            val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") }
+            check("${system.label}: our test file is found as one of its games", game != null, Library.games.filter { it.fileName.startsWith("selftest") }
+                .filter { it.system in systems }.joinToString { "${it.fileName}=${it.system.id}" })
+            game ?: continue
+            if (SystemFiles.missing(game) == null) {
+                tryOut(game)
+                continue
+            }
+            App.notice = null
+            Session.play(game, fresh = true)
+            wait(20) { Session.stage != Session.Stage.Loading }
+            val first = SystemFiles.all.first { it.system == system && it.needed }.name.substringAfterLast('/')
+            check("${system.label}: Play says which of the player's files it needs", Session.stage == Session.Stage.Failed &&
+                Session.problem?.contains(first) == true && Session.problem?.contains("System files") == true, "${Session.stage}: ${Session.problem}")
+            shot("95-needs-${system.id}")
+            leave()
+        }
+        // Each that plays starts a second time, as a player's next game does: its emulator stays loaded, and starts again.
+        val played = Library.games.filter { it.system.computer && it.system != GameSystem.Msx && it.fileName.startsWith("selftest") &&
+            it.system in systems && SystemFiles.missing(it) == null }
+        for (game in played) {
+            Session.play(game, fresh = true)
+            check("${game.system.label} starts a second time", wait(30) { Session.stage == Session.Stage.Playing }, "${Session.stage}: ${Session.problem}")
+            delay(2000)
+            leave()
+            // Memory it spoiled would show here, by the game that spoiled it, rather than in the next.
+            Runtime.getRuntime().gc(); delay(1500)
+        }
+        // A computer's keyboard, on the first that plays our program: over the game, upright and sideways.
+        val keyed = played.firstOrNull() ?: return
+        Session.play(keyed, fresh = true)
+        if (!wait(20) { Session.stage == Session.Stage.Playing }) return check("${keyed.system.label} starts for its keyboard", false, Session.problem)
+        com.samgoldsteinm.kestrellab.ui.ComputerKeyboard.toggle()
+        delay(1200)
+        check("the keyboard opens over a computer's game", com.samgoldsteinm.kestrellab.ui.ComputerKeyboard.open)
+        shot("96-computer-keyboard")
+        screen?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE; delay(2500)
+        shot("96-computer-keyboard-sideways")
+        screen?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; delay(1500)
+        com.samgoldsteinm.kestrellab.ui.ComputerKeyboard.close()
+        leave()
     }
 
     /** The PlayStation 2 a second time: it goes on from where it was left while it is still starting, at twice the size. */

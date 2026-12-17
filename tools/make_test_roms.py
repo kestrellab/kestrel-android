@@ -768,6 +768,22 @@ def nro() -> bytes:
     return bytes(head)
 
 
+# The home computers and the PC-FX (SelfTest's "computers" part). Where a computer has its ROMs built into its emulator, a
+# program that turns the screen blue; where the player's own ROMs are needed, an empty disk, cartridge or program of the
+# right shape, which shows that the game is found and that the app says which file it needs.
+
+def pcfx_track() -> bytes:
+    """The start of a PC-FX disc's data track, which names it; enough to be known as one. It needs the player's BIOS."""
+    return padded(b"PC-FX:Hu_CD-ROM " + bytes(0x7F0), 2048 * 64)
+
+
+# The computers' test files, by name.
+COMPUTERS = {
+    "PC-FX/selftest.cue": lambda: cue("fx.bin", "MODE1/2048"),
+    "PC-FX/fx.bin": pcfx_track,
+}
+
+
 # Programs by file name. Those in a folder have an ending several consoles share: the folder says which it is.
 MORE = {
     # An arcade game is a zip named as MAME names the set: found by that name, as the player's would be.
@@ -1485,7 +1501,7 @@ if __name__ == "__main__":
     for name, make in (("nes", nes), ("sfc", snes), ("gb", gb), ("gba", gba), ("md", genesis)):
         with open(os.path.join(out, "selftest." + name), "wb") as f:
             f.write(make())
-    for name, make in MORE.items():
+    for name, make in {**MORE, **COMPUTERS}.items():
         path = os.path.join(out, name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:

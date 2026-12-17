@@ -159,6 +159,8 @@ internal fun faces(system: GameSystem, wii: WiiController? = null): Faces =
     GameSystem.Genesis, GameSystem.SegaCd -> Faces(listOf(Pad.Y to "A", Pad.B to "B", Pad.A to "C", Pad.L to "X", Pad.X to "Y", Pad.R to "Z"), select = "MODE")
     // blueMSX: the joystick's two triggers are A and B. Select would open its own keyboard; the app draws its own.
     GameSystem.Msx -> Faces(listOf(Pad.B to "2", Pad.A to "1"), select = null, start = null)
+    // Its pad's six buttons, III II I below and IV V VI above, as Beetle PC-FX reads them.
+    GameSystem.PcFx -> Faces(listOf(Pad.X to "III", Pad.B to "II", Pad.A to "I", Pad.Y to "IV", Pad.L to "V", Pad.R to "VI"), start = "RUN")
     GameSystem.Sg1000 -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null, start = "PAUSE")
     GameSystem.MasterSystem -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = "RESET", start = "PAUSE")
     GameSystem.GameGear -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null)

@@ -134,6 +134,8 @@ enum class GameSystem(
     // Arcade boards, on MAME (cores/build-mame.sh) with the iPhone's list of drivers: the player's own MAME 0.289 ROM sets,
     // known by their name and their ROMs' checksums (library/ArcadeSets.kt). Not a console, so after them, as on the iPhone.
     Arcade("arcade", "Arcade", "ARCADE", "mame", emptySet(), 0.71f, arc(17.5f), "MAME", 1978),
+    // NEC's last console: its discs, read where they are, with the player's own pcfx.rom.
+    PcFx("pcfx", "PC-FX", "PC-FX", "mednafen_pcfx", emptySet(), 1f, arc(5.25f), "NEC_-_PC-FX", 1994),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),

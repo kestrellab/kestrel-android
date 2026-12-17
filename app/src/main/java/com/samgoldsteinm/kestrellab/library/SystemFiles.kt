@@ -80,6 +80,7 @@ object SystemFiles {
         SystemFile("MSX2P.rom", GameSystem.Msx, false, "Your MSX2+'s own startup program, for disks and tapes").size("32 KB"),
         SystemFile("MSX2PEXT.rom", GameSystem.Msx, false, "Its extension, with the one above").size("16 KB"),
         SystemFile("PANASONICDISK.rom", GameSystem.Msx, false, "Its disk drive's, with the two above").size("16 KB"),
+        SystemFile("pcfx.rom", GameSystem.PcFx, true, "The console's startup program").size("1 MB"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),

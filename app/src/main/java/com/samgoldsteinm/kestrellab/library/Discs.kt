@@ -13,7 +13,7 @@ object Discs {
     val extensions = setOf("cue", "iso", "chd", "gdi", "cdi", "pbp", "cso", "gcm", "rvz", "wia", "wbfs", "ciso", "gcz", "wad", "dol", "zso", "xiso") + cards
 
     /** The consoles whose games are read where they are, and that this version plays. */
-    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita, GameSystem.SegaCd, GameSystem.WiiU, GameSystem.Xbox, GameSystem.NeoGeoCd,
+    val systems = setOf(GameSystem.Ps1, GameSystem.Saturn, GameSystem.Dreamcast, GameSystem.Psp, GameSystem.GameCube, GameSystem.Wii, GameSystem.N3ds, GameSystem.Ps2, GameSystem.Vita, GameSystem.SegaCd, GameSystem.WiiU, GameSystem.Xbox, GameSystem.NeoGeoCd, GameSystem.PcFx,
         // Not discs, but as big, and their emulators open them by name (cores/files.c), so they are read where they are too.
         GameSystem.Switch, GameSystem.Switch2)
 
@@ -120,6 +120,7 @@ object Discs {
     fun forFolder(folder: String): Kind? {
         val plain = folder.lowercase().filter { it.isLetterOrDigit() }
         return when {
+            "pcfx" in plain -> Plays(GameSystem.PcFx)
             "playstation2" in plain || "ps2" in plain -> Plays(GameSystem.Ps2)
             "segacd" in plain || "megacd" in plain -> Plays(GameSystem.SegaCd)
             "neogeocd" in plain || "neocd" in plain -> Plays(GameSystem.NeoGeoCd)
@@ -210,6 +211,8 @@ object Discs {
         // after the video part of a whole one (each of the three kinds of disc starts its game part elsewhere).
         for (start in longArrayOf(0, 0x18300000, 0xFD90000, 0x2080000))
             if (file.size() > start + 0x10014 && file.part(start + 0x10000, 20).text(0, 20) == "MICROSOFT*XBOX*MEDIA") return Plays(GameSystem.Xbox)
+        // A PC-FX disc names itself at the start of its data track, which has no ISO 9660 volume.
+        for (data in longArrayOf(0, 16, 24)) if (file.part(data, 16).text(0, 16) == "PC-FX:Hu_CD-ROM ") return Plays(GameSystem.PcFx)
         // Sectors as plain data, or whole: the data then starts 24 (or, on a computer's disc, 16) bytes in.
         for ((size, data) in listOf(2048 to 0, 2352 to 24, 2352 to 16)) {
             fun sector(number: Long) = file.part(number * size + data, 2048)

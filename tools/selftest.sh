@@ -98,6 +98,8 @@ run all 3000
 run features 900
 # The Mii Channel button, game menus, seats, a game page's Achievements, Add BIOS… and Controls, touch as Player 1, CHD discs.
 run finishing 600
+# The home computers and the PC-FX: found, played where their ROMs are built in, and saying what they need where not.
+run computers 600
 # Menu sounds, Remove animations, what TalkBack is told, and the pause card with large text.
 run access 600
 # The touch-control editor: tour, drag, size, a combo, lock, this game's own layout, a controller, Reset.
@@ -119,4 +121,4 @@ run link 600
 # The same library on an upright phone.
 device shell wm size 1080x2340; device shell wm density 420; sleep 4
 run phone 600
-grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/features.txt" && grep -q '^DONE 0' "$out/finishing.txt" && grep -q '^DONE 0' "$out/access.txt" && grep -q '^DONE 0' "$out/touch-editor.txt" && grep -q '^DONE 0' "$out/sync.txt" && grep -q '^DONE 0' "$out/controllers.txt" && grep -q '^DONE 0' "$out/phone.txt"
+grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/features.txt" && grep -q '^DONE 0' "$out/finishing.txt" && grep -q '^DONE 0' "$out/computers.txt" && grep -q '^DONE 0' "$out/access.txt" && grep -q '^DONE 0' "$out/touch-editor.txt" && grep -q '^DONE 0' "$out/sync.txt" && grep -q '^DONE 0' "$out/controllers.txt" && grep -q '^DONE 0' "$out/phone.txt"

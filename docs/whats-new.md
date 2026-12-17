@@ -1,3 +1,4 @@
+- PC-FX: NEC's last console, its discs read where they are (.cue, .chd), with your own pcfx.rom in System files.
 - Cloud Sync and Wi-Fi sync now carry PSP, Wii, Wii U, Vita and GameCube saves and each PS2 game's own memory card, save by save as the iPhone does, so a save made on one device turns up on the others.
 - Dropbox for Cloud Sync, in Settings › Data › Cloud Sync: sign in on Dropbox's own page and your saves, states and chosen games sync through the same Dropbox app folder as Kestrel Lab on iPhone.
 - Games from Google Drive, in Settings › Library: browse any folder of your Drive or what is shared with you, choose folders or files, and the games found in them are downloaded and added. Kestrel Lab only reads your Drive.

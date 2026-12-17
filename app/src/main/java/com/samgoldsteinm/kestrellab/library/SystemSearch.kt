@@ -74,6 +74,7 @@ object SystemSearch {
         GameSystem.Wasm4 -> Facts(null, listOf("wasm"))
         GameSystem.MicroW8 -> Facts(null, listOf("micro w8"))
         GameSystem.GameTank -> Facts(null)
+        GameSystem.PcFx -> Facts("NEC", listOf("pc fx", "pcfx"))
         // A console added later, until it has its own line here.
         else -> Facts(null)
     }
