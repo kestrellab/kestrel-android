@@ -2,6 +2,7 @@ package com.samgoldsteinm.kestrellab.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -150,7 +151,7 @@ fun OnlineGuideScreen(start: String) {
         val current = guide.steps[step]
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(min = 250.dp).glass(20.dp, 0.45f).padding(horizontal = 28.dp, vertical = 14.dp), Alignment.Center) {
-                AnimatedContent(guide.id to step, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "guide") { (_, at) ->
+                AnimatedContent(guide.id to step, transitionSpec = { fadeIn(moving(spring())) togetherWith fadeOut(moving(spring())) }, label = "guide") { (_, at) ->
                     GuideScreen(guide.steps.getOrNull(at) ?: current, if (at == step) phase else 2)
                 }
             }
@@ -191,7 +192,7 @@ private fun GuideScreen(step: GuideStep, phase: Int) {
                 else -> {
                     val target = index == step.target
                     val chosen = target && phase == 2
-                    val ring by animateFloatAsState(if (target && phase > 0) 1f else 0f, label = "ring")
+                    val ring by animateFloatAsState(if (target && phase > 0) 1f else 0f, moving(spring()), label = "ring")
                     val shown = if (chosen && step.after != null) step.after else row.value
                     Row(Modifier.fillMaxWidth().height(36.dp).background(Color.White.copy(alpha = if (chosen) 0.2f else 0.08f), RoundedCornerShape(10.dp))
                         .border(2.dp, colours.v.copy(alpha = ring), RoundedCornerShape(10.dp)).padding(horizontal = 12.dp),

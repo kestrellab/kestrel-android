@@ -164,8 +164,17 @@ fun SettingsScreen() {
                     LinkRow("App icon", "Nine kestrels to choose from") { App.open(Page.Icons) }
                     SwitchRow("Hide game names", "Covers only in the library.", Prefs.hideNames) { Prefs.hideNames = it }
                 }
-                Card("Music") {
+                Card("Music and sounds", "Sounds: a soft click as a controller or a remote moves through the menus. Quiet while a game plays and on silent.") {
                     LinkRow("Menu music", if (Prefs.music) "On" else "Off. Built-in tracks, or songs of your own") { App.open(Page.MenuMusic) }
+                    SliderRow("Menu sounds", if (Prefs.soundLevel <= 0f) "Off" else "${(Prefs.soundLevel * 100).toInt()}%", Prefs.soundLevel, 0f..1f) {
+                        Prefs.soundLevel = if (it < 0.03f) 0f else it
+                    }
+                }
+                Card("Accessibility") {
+                    SwitchRow("Remove animations", if (Motion.systemStill) "On while Android's own Remove animations is on." else
+                        "Pages, menus and the game shelf change at once, and the cards stand flat.", Prefs.removeAnimations || Motion.systemStill) {
+                        Prefs.removeAnimations = it
+                    }
                 }
                 Card("Layout", "Each can have its own. The controller works in both.") {
                     SwitchRow("Console grid by touch", "", Prefs.touchGrid) { Prefs.touchGrid = it }

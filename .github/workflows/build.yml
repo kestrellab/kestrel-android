@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       only:
-        description: Run only this part of the self-test (features, skins, netplay, netplay-large, link, phone, tv, quick-close, match-boots, match-shaders); the build is not released
+        description: Run only this part of the self-test (features, access, skins, netplay, netplay-large, link, phone, tv, quick-close, match-boots, match-shaders); the build is not released
         type: string
         default: ''
 

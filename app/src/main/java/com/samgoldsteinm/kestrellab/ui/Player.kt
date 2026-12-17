@@ -97,6 +97,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -210,7 +220,8 @@ fun Player(game: Game) {
                     override fun surfaceDestroyed(holder: SurfaceHolder) = Session.drop(holder.surface)
                 })
             }
-        }, Modifier.fillMaxSize())
+        // What TalkBack says of the picture: the game that is playing, and how to reach its menu.
+        }, Modifier.fillMaxSize().semantics { contentDescription = "${game.title}, ${game.system.label}, playing. The menu button pauses it." })
 
         // The shortcuts strip (ui/Shortcuts.kt): upright under the picture, where the glass buttons make room for it or a
         // housing has room under its screen; sideways with the glass buttons, beside the menu button at the top.
@@ -238,9 +249,9 @@ fun Player(game: Game) {
                 // The overlay's MENU and the Wii U's swap key, where they are drawn.
                 with(density) {
                     plan.menu?.let { m -> Box(Modifier.offset(x = m.left.toDp() - 6.dp, y = m.top.toDp() - 6.dp).size(m.width.toDp() + 12.dp, m.height.toDp() + 12.dp)
-                        .clickable(null, null) { Session.pause() }) }
+                        .clickable(null, null, onClickLabel = "Pause") { Session.pause() }.semantics { contentDescription = "Menu" }) }
                     plan.swap?.let { m -> Box(Modifier.offset(x = m.left.toDp() - 4.dp, y = m.top.toDp() - 4.dp).size(m.width.toDp() + 8.dp, m.height.toDp() + 8.dp)
-                        .clickable(null, null) { Session.swapScreens() }) }
+                        .clickable(null, null) { Session.swapScreens() }.semantics { contentDescription = "Swap screens" }) }
                 }
                 // The shortcuts float over the picture, beside L and R sideways and above the controls upright.
                 if (!Session.paused) {
@@ -258,13 +269,13 @@ fun Player(game: Game) {
                 // The skin's own MENU key.
                 with(density) {
                     Box(Modifier.offset(x = menu.left.toDp() - 6.dp, y = menu.top.toDp() - 6.dp).size(menu.width.toDp() + 12.dp, menu.height.toDp() + 12.dp)
-                        .clickable(null, null) { Session.pause() })
+                        .clickable(null, null, onClickLabel = "Pause") { Session.pause() }.semantics { contentDescription = "Menu" })
                 }
                 // The Wii U's swap key: the GamePad's screen in place of the TV's, or back.
                 skin.swap?.let { swap ->
                     with(density) {
                         Box(Modifier.offset(x = swap.left.toDp() - 4.dp, y = swap.top.toDp() - 4.dp).size(swap.width.toDp() + 8.dp, swap.height.toDp() + 8.dp)
-                            .clickable(null, null) { Session.swapScreens() })
+                            .clickable(null, null) { Session.swapScreens() }.semantics { contentDescription = "Swap screens" })
                     }
                 }
             } else if (touch) {
@@ -325,18 +336,18 @@ fun Player(game: Game) {
         if (Session.stage == Session.Stage.Playing && !Session.paused) InGameNotes(game, Modifier.align(Alignment.TopCenter).offset(y = with(density) { top.toDp() } + 10.dp))
         // The room's lobby, over the waiting game, until the host's Start (docs/online-cores.md, section 7).
         if (inLobby && Session.stage == Session.Stage.Playing && !Session.paused) com.samgoldsteinm.kestrellab.emulation.OnlinePlay.status?.let { RoomLobby(it) }
-        AnimatedVisibility(Session.stage == Session.Stage.Loading, enter = fadeIn(tween(0)), exit = fadeOut(tween(220))) { Loading(game) }
+        AnimatedVisibility(Session.stage == Session.Stage.Loading, enter = fadeIn(tween(0)), exit = fadeOut(moving(tween(220)))) { Loading(game) }
         if (Session.stage == Session.Stage.Failed) GameProblem(game)
         // A game that stops making pictures: the watchdog's question, over everything but the menus.
         GameWatch(game)
-        AnimatedVisibility(Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) { RewindView(game) }
-        AnimatedVisibility(Session.timeline && Session.stage == Session.Stage.Playing, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) { RewindTimeline(game) }
+        AnimatedVisibility(Session.rewinding && Session.stage == Session.Stage.Playing, enter = fadeIn(moving(tween(160))), exit = fadeOut(moving(tween(160)))) { RewindView(game) }
+        AnimatedVisibility(Session.timeline && Session.stage == Session.Stage.Playing, enter = fadeIn(moving(tween(160))), exit = fadeOut(moving(tween(160)))) { RewindTimeline(game) }
         if (Session.liningUp != null && Session.stage == Session.Stage.Playing && !Session.paused) LiningUp()
         if (Session.paused && Session.stage == Session.Stage.Playing && com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing != null) PictureAdjustOverlay()
         // Move overlay buttons, over the paused game.
         if (editing && Session.stage == Session.Stage.Playing && room != null) OverlayEditor(game, room)
         AnimatedVisibility(Session.paused && !Session.rewinding && !Session.timeline && Session.stage == Session.Stage.Playing && !editing &&
-            com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing == null, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
+            com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing == null, enter = fadeIn(moving(tween(120))), exit = fadeOut(moving(tween(120)))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { Session.resume() }, Alignment.Center) {
                 PauseCard(game)
             }
@@ -398,13 +409,14 @@ private fun Loading(game: Game) {
     val field = Art.field(game)
     val ground = colours.graphite
     val breath by rememberInfiniteTransition(label = "loading").animateFloat(0.94f, 1.04f, infiniteRepeatable(tween(700), RepeatMode.Reverse), "breath")
-    Box(Modifier.fillMaxSize(), Alignment.Center) {
+    // TalkBack says the game is opening, once, as the screen comes.
+    Box(Modifier.fillMaxSize().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite; contentDescription = "Opening ${game.title}" }, Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             drawRect(ground)
             field?.let { drawPicture(it, fill = true, alpha = 0.5f) }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Image(painterResource(R.drawable.kestrel_mark), null, Modifier.size(96.dp).graphicsLayer { scaleX = breath; scaleY = breath })
+            Image(painterResource(R.drawable.kestrel_mark), null, Modifier.size(96.dp).graphicsLayer { if (!Motion.still) { scaleX = breath; scaleY = breath } })
             Txt(game.title, 18f, weight = 800, lines = 2)
         }
     }
@@ -456,8 +468,10 @@ private fun PauseCard(game: Game) {
         null -> {}
     }
 
-    BoxWithConstraints(Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(14.dp)) {
-        val wide = maxWidth >= 585.dp
+    // Large text (Android's font size at 130% or more): one column, as on the iPhone, so nothing is squeezed beside the game.
+    val large = LocalDensity.current.fontScale >= 1.3f
+    BoxWithConstraints(Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(14.dp).semantics { paneTitle = "Paused" }) {
+        val wide = maxWidth >= 585.dp && !large
         val shape = RoundedCornerShape(24.dp)
         val card = Modifier.widthIn(max = 724.dp).heightIn(max = if (wide) 420.dp else 640.dp).clickable(null, null) {}
             .glow(p.violet.copy(alpha = 0.35f), 24.dp, 30.dp).glow(Color.Black.copy(alpha = 0.6f), 24.dp, 18.dp, 10.dp).clip(shape).background(p.graphite)
@@ -488,7 +502,7 @@ private fun PauseCard(game: Game) {
                     Spacer(Modifier.weight(1f))
                     Txt("${(Prefs.volume * 100).toInt()}%", 11f, colour = Wafer.copy(alpha = 0.6f))
                 }
-                KestrelSlider(Prefs.volume) { Session.changeVolume(it) }
+                KestrelSlider(Prefs.volume, label = "Game sound") { Session.changeVolume(it) }
             }
             LevelRow(Icons.Rounded.BrightnessMedium, "Brightness", SystemControls.shownBrightness()) { SystemControls.brightness = it.coerceAtLeast(0.02f) }
             if (Session.online == null) SeatsBadge()
@@ -656,12 +670,12 @@ internal fun Action(icon: ImageVector, label: String, modifier: Modifier, value:
                    destructive: Boolean = false, action: () -> Unit) {
     val p = colours
     val shape = RoundedCornerShape(14.dp)
-    Column(modifier.fading { alpha = if (enabled) 1f else 0.45f }.tap(14.dp, lift = 1.03f, enabled = enabled, action = action)
+    Column(modifier.fading { alpha = if (enabled) 1f else 0.45f }.semantics { if (lit) stateDescription = "On" }.tap(14.dp, lift = 1.03f, enabled = enabled, action = action)
         .glass(14.dp, if (destructive || lit) 0f else 0.12f, lifted = false).heightIn(min = 64.dp)
         .background(if (destructive) p.rose.copy(alpha = 0.22f) else if (lit) p.u.copy(alpha = 0.40f) else Color.Transparent, shape).padding(horizontal = 4.dp, vertical = 8.dp),
         Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Icon(icon, null, Modifier.size(22.dp), if (destructive) p.rose else p.v)
-        Txt(if (value == null) label else "$label $value", 12f, lines = 1)
+        Txt(if (value == null) label else "$label $value", 12f, lines = if (LocalDensity.current.fontScale >= 1.3f) 2 else 1)
     }
 }
 
@@ -740,7 +754,9 @@ private fun ButtonsPanel(game: Game, back: () -> Unit) {
 
 @Composable
 fun SwitchRow(title: String, detail: String, on: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f) { change(!on) }.padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    // TalkBack hears a switch, on or off, under its name.
+    Row(Modifier.fillMaxWidth().semantics { role = Role.Switch; toggleableState = ToggleableState(on) }.tap(12.dp, lift = 1.01f) { change(!on) }
+        .padding(vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Txt(title, 15f, weight = 600)
             if (detail.isNotEmpty()) Txt(detail, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
@@ -756,6 +772,6 @@ fun SliderRow(title: String, value: String, at: Float, range: ClosedFloatingPoin
             Txt(title, 15f, weight = 600, modifier = Modifier.weight(1f))
             Txt(value, 13f, weight = 600, colour = Wafer.copy(alpha = 0.6f))
         }
-        KestrelSlider(at, range, change)
+        KestrelSlider(at, range, title, change)
     }
 }

@@ -122,7 +122,7 @@ fun ConsoleGrid(state: GridState) {
             Box(modifier) {
                 GameArt(game, Modifier.fillMaxSize().then(if (start) Modifier.focusRequester(first) else Modifier)
                     .onFocusChanged { if (it.isFocused) state.focused = game.id }
-                    .tap(12.dp, lift = 1.07f, onLong = { menu = true }) {
+                    .tap(12.dp, lift = 1.07f, onLong = { menu = true }, label = spoken(game), hint = if (App.controller || game.id == focused?.id) "Open the game" else "Choose the game") {
                         if (App.controller || game.id == focused?.id) App.open(Page.GameDetails(game.id)) else state.focused = game.id
                     }
                     .ring(!App.controller && game.id == focused?.id, 12.dp, 3.dp)

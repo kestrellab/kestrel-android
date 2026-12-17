@@ -1,5 +1,8 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalView
@@ -454,15 +457,15 @@ fun Backdrop(games: List<Game>, position: () -> Float, cinema: Boolean, wide: Bo
     // The cover as it is shows at once; the picture made or found for a whole screen fades in over it when it is ready.
     val covers = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1) Art.cover(game, 900) else null } else emptyList()
     val heroes = if (cinema) games.mapIndexed { i, game -> if (abs(i - near) <= 1) key(game.id) { Art.hero(game) } else null } else emptyList()
-    val ready = heroes.mapIndexed { i, hero -> key(games[i].id) { animateFloatAsState(if (hero != null) 1f else 0f, tween(300), label = "hero") } }
-    val coverReady = covers.mapIndexed { i, cover -> key(games[i].id) { animateFloatAsState(if (cover != null) 1f else 0f, tween(200), label = "cover") } }
+    val ready = heroes.mapIndexed { i, hero -> key(games[i].id) { animateFloatAsState(if (hero != null) 1f else 0f, moving(tween(300)), label = "hero") } }
+    val coverReady = covers.mapIndexed { i, cover -> key(games[i].id) { animateFloatAsState(if (cover != null) 1f else 0f, moving(tween(200)), label = "cover") } }
     // Another row of games, such as another console's: its colours fade in over those that were there.
     val last = remember { Washes() }
     val row = games.map { it.id }
     val before = remember(row, cinema) { last.parts }
     val fade = remember(row, cinema) { Animatable(if (before.isEmpty()) 1f else 0f) }
     val coloured = fields.getOrNull(near) != null
-    LaunchedEffect(fade, coloured) { if (coloured) fade.animateTo(1f, tween(380)) }
+    LaunchedEffect(fade, coloured) { if (coloured) fade.animateTo(1f, moving(tween(380))) }
     Canvas(Modifier.fillMaxSize()) {
         drawRect(p.graphite)
         val at = position().coerceIn(0f, max(0f, games.size - 1f))
@@ -624,7 +627,7 @@ private fun Modifier.leaving(scroll: ScrollState, inset: Dp): Modifier = compose
 @Composable
 private fun DockTile(title: String, count: Int, selected: Boolean, compact: Boolean, modifier: Modifier, action: () -> Unit) {
     val radius = if (compact) 11.dp else 15.dp
-    val grown by animateFloatAsState(if (selected && !compact) 1.06f else 1f, spring(0.7f, 500f), label = "chosen")
+    val grown by animateFloatAsState(if (selected && !compact) 1.06f else 1f, moving(spring(0.7f, 500f)), label = "chosen")
     val base = modifier.graphicsLayer { scaleX = grown; scaleY = grown }.tap(radius, action = action)
     val face = if (selected) base.raised(radius, if (compact) 8.dp else 12.dp) else base.glass(radius, dark = 0.3f, lit = true)
     val number = Color.White.copy(alpha = if (selected) 0.85f else 0.7f)
@@ -671,8 +674,9 @@ private fun RowHeading(state: HomeState, picks: List<Game>, wide: Boolean, selec
             val brand = colours.brand
             picks.forEach { game ->
                 val on = game.id == front?.id
-                val width by animateDpAsState(if (on) 18.dp else 6.dp, label = "dot")
-                Canvas(Modifier.size(width, 6.dp).clickable(null, null) { select(game) }) {
+                val width by animateDpAsState(if (on) 18.dp else 6.dp, moving(spring()), label = "dot")
+                Canvas(Modifier.size(width, 6.dp).clickable(null, null, onClickLabel = "Bring the game to the front") { select(game) }
+                    .semantics { contentDescription = spoken(game); if (on) stateDescription = "In front" }) {
                     val round = CornerRadius(size.height / 2)
                     if (on) drawRoundRect(brand, cornerRadius = round) else drawRoundRect(Color.White.copy(alpha = 0.28f), cornerRadius = round)
                 }
@@ -768,13 +772,13 @@ private fun Stage(picks: List<Game>, state: HomeState) {
     // The finger moves the pager, and the pager moves the backdrop and the game in front.
     LaunchedEffect(pager, picks.map { it.id }) {
         val index = picks.indexOfFirst { it.id == state.front }
-        if (index >= 0 && index != pager.currentPage) pager.animateScrollToPage(index)
+        if (index >= 0 && index != pager.currentPage) { if (Motion.still) pager.scrollToPage(index) else pager.animateScrollToPage(index) }
         launch { snapshotFlow { pager.currentPage + pager.currentPageOffsetFraction }.collect { if (pager.isScrollInProgress) state.position.snapTo(it.coerceIn(0f, picks.size - 1f)) } }
         snapshotFlow { pager.settledPage }.collect { page -> if (!pager.isScrollInProgress) picks.getOrNull(page)?.let { state.front = it.id } }
     }
     LaunchedEffect(state.front) {
         val index = picks.indexOfFirst { it.id == state.front }
-        if (index >= 0 && index != pager.targetPage) pager.animateScrollToPage(index)
+        if (index >= 0 && index != pager.targetPage) { if (Motion.still) pager.scrollToPage(index) else pager.animateScrollToPage(index) }
     }
     // A wheel too: a fast swipe runs past several games, a gentle one moves to the next.
     val wheel = PagerDefaults.flingBehavior(pager, remember {
@@ -792,14 +796,14 @@ private fun Stage(picks: List<Game>, state: HomeState) {
         Row(Modifier.fillMaxWidth().fading {
             val away = abs(pager.currentPage + pager.currentPageOffsetFraction - page).coerceAtMost(1f)
             alpha = 1 - 0.75f * away
-            scaleX = 1 - 0.06f * away
+            scaleX = if (Motion.still) 1f else 1 - 0.06f * away
             scaleY = scaleX
         }.padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) {
             Box(Modifier.width(136.dp).aspectRatio(PORTRAIT).graphicsLayer {
-                rotationY = 5f
+                rotationY = if (Motion.still) 0f else 5f
                 transformOrigin = TransformOrigin(0f, 0.5f)
                 cameraDistance = size.width / 0.7f / 72
-            }.tap(14.dp, reachable = false) { App.open(Page.GameDetails(game.id)) }
+            }.tap(14.dp, reachable = false, label = spoken(game), hint = "Open the game") { App.open(Page.GameDetails(game.id)) }
                 .glow(colours.violet.copy(alpha = 0.5f), 14.dp, 26.dp, 12.dp).glow(Color.Black.copy(alpha = 0.45f), 14.dp, 10.dp, 8.dp)) {
                 GameArt(game, Modifier.fillMaxSize().clip(shape).drawWithContent {
                     drawContent()
@@ -834,7 +838,7 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
     val grid = if (live) state.shelf else remember { LazyGridState() }
     // Another console's games fade in together, their glow with them.
     val shown = remember(system) { Animatable(0f) }
-    LaunchedEffect(shown) { shown.animateTo(1f, tween(180)) }
+    LaunchedEffect(shown) { shown.animateTo(1f, moving(tween(180))) }
     LazyVerticalGrid(GridCells.Adaptive(smallest), Modifier.fillMaxSize().drawBehind {
         // Dark shelf: one raised panel behind every row of games, worked out from the rows on screen.
         if (style != TileStyle.Shelf) return@drawBehind
@@ -877,11 +881,12 @@ private fun Shelf(state: HomeState, games: List<Game>, picks: List<Game>, wide: 
                 val above = ((-place.offset.y - info.beforeContentPadding) / tall * 2.5f).coerceIn(0f, 1f)
                 val below = ((place.offset.y + tall - (info.viewportEndOffset - info.afterContentPadding)) / tall).coerceIn(0f, 1f)
                 alpha = (1 - max(0.65f * above, 0.35f * below)) * shown.value
-                scaleX = 1 - 0.08f * max(above, below)
+                scaleX = if (Motion.still) 1f else 1 - 0.08f * max(above, below)
                 scaleY = scaleX
             }) {
                 GameTile(game, style, aspect, mixed = system == null, showsName = !Prefs.hideNames, lit = lit && !App.controller && !state.selecting,
-                    modifier = Modifier.tap(14.dp, onLong = { if (state.selecting) state.toggle(game.id) else menu = true }) {
+                    modifier = Modifier.tap(14.dp, onLong = { if (state.selecting) state.toggle(game.id) else menu = true }, label = spoken(game),
+                        hint = if (state.selecting) "Select" else if (lit || App.controller) "Open the game" else "Show the game in the spotlight") {
                         // A touch shows the game in the spotlight first; a second one, or a controller, opens its page.
                         if (state.selecting) state.toggle(game.id)
                         else if (lit || App.controller) App.open(Page.GameDetails(game.id)) else select(game)

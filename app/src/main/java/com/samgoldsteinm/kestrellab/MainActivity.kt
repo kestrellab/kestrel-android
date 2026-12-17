@@ -47,6 +47,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.samgoldsteinm.kestrellab.emulation.ComputerKeys
 import com.samgoldsteinm.kestrellab.ui.ComputerKeyboard
@@ -58,6 +62,7 @@ import com.samgoldsteinm.kestrellab.library.GameSystem
 import com.samgoldsteinm.kestrellab.library.Art
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.library.Manuals
+import com.samgoldsteinm.kestrellab.music.MenuSounds
 import com.samgoldsteinm.kestrellab.music.Music
 import com.samgoldsteinm.kestrellab.sync.Cloud
 import com.samgoldsteinm.kestrellab.sync.Drive
@@ -115,6 +120,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(state)
         Pads.watch()
+        com.samgoldsteinm.kestrellab.ui.Motion.watch(this)
         // A TV has no touch screen: the menus start as they are for a controller, with the first place lit.
         if (!Pads.touchScreen) App.controller = true
         KestrelApp.scope.launch {
@@ -190,6 +196,7 @@ class MainActivity : ComponentActivity() {
         if (!Pads.isPadKey(event)) return super.dispatchKeyEvent(event)
         App.controller = true
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        if (event.action == KeyEvent.ACTION_DOWN) menuSound(event.keyCode, pressed)
         fun menu(key: PadKey): Boolean { if (pressed) PadMenus.send(key); return true }
         return when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_A -> super.dispatchKeyEvent(KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_DPAD_CENTER,
@@ -206,6 +213,19 @@ class MainActivity : ComponentActivity() {
             }
             else -> super.dispatchKeyEvent(event)
         }
+    }
+
+    /** The menus' click for a controller's or a remote's key, as on the iPhone (MenuSounds): moving repeats while held, the rest once. */
+    private fun menuSound(code: Int, first: Boolean) {
+        val cue = when (code) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1 -> MenuSounds.Cue.Move
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y,
+            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_MODE, KeyEvent.KEYCODE_MENU -> MenuSounds.Cue.Confirm.takeIf { first }
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> MenuSounds.Cue.Back.takeIf { first }
+            else -> null
+        } ?: return
+        MenuSounds.play(cue)
     }
 
     /** A button of a phone's, in the menus: the same as a controller's. */
@@ -248,7 +268,7 @@ private fun Root() {
             Box(Modifier.fillMaxSize().showTouches(com.samgoldsteinm.kestrellab.ui.Labs.showTouches)) { Player(playing) }
         } else {
             // Only the screen in front is there at all, so a controller can't wander into one behind it.
-            Crossfade(App.pages.lastOrNull(), animationSpec = tween(180), label = "page") { page ->
+            Crossfade(App.pages.lastOrNull(), animationSpec = com.samgoldsteinm.kestrellab.ui.moving(tween(180)), label = "page") { page ->
                 Box(Modifier.fillMaxSize()) {
                     when (page) {
                         null -> if (App.grid) ConsoleGrid(grid) else Home(home)
@@ -296,7 +316,7 @@ private fun Root() {
                 }
             }
             BackHandler(App.pages.isNotEmpty()) { App.back() }
-            AnimatedVisibility(App.quickMenu, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) { QuickMenu() }
+            AnimatedVisibility(App.quickMenu, enter = fadeIn(com.samgoldsteinm.kestrellab.ui.moving(tween(140))), exit = fadeOut(com.samgoldsteinm.kestrellab.ui.moving(tween(140)))) { QuickMenu() }
             // Choosing a game's console, its details, a collection's name: over whichever screen asked.
             com.samgoldsteinm.kestrellab.ui.LibraryOverlays()
             // An encrypted 3DS game being decrypted before it starts.
@@ -328,14 +348,14 @@ private fun QuickMenu() {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { App.quickMenu = false }) {
         Column(Modifier.align(Alignment.TopEnd).windowInsetsPadding(barInsets()).padding(12.dp).widthIn(max = 380.dp)
             .glow(colours.violet.copy(alpha = 0.3f), 24.dp, 26.dp).glow(Color.Black.copy(alpha = 0.55f), 24.dp, 20.dp, 10.dp).clip(RoundedCornerShape(24.dp)).background(colours.substrate).glass(24.dp, lifted = false)
-            .clickable(null, null) {}.verticalScroll(rememberScrollState()).padding(18.dp), Arrangement.spacedBy(12.dp)) {
+            .clickable(null, null) {}.semantics { paneTitle = "Quick menu" }.verticalScroll(rememberScrollState()).padding(18.dp), Arrangement.spacedBy(12.dp)) {
             Txt("Quick menu", 20f, weight = 800)
             StatusRow(large = true)
             com.samgoldsteinm.kestrellab.ui.SeatsBadge()
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 Palette.entries.forEachIndexed { index, palette ->
                     val size = if (Prefs.palette == palette) 40.dp else 34.dp
-                    Box(Modifier.weight(1f).then(if (index == 0) Modifier.focusRequester(start) else Modifier).tap(20.dp) { Prefs.palette = palette }, Alignment.Center) {
+                    Box(Modifier.weight(1f).then(if (index == 0) Modifier.focusRequester(start) else Modifier).tap(20.dp, label = "${palette.name} theme") { Prefs.palette = palette }, Alignment.Center) {
                         Box(Modifier.size(size).raised(20.dp, if (Prefs.palette == palette) 9.dp else 3.dp, palette.brand, palette.u))
                     }
                 }
@@ -374,7 +394,9 @@ private fun Notices(modifier: Modifier) {
         delay(2500L + shown.length * 45L)
         if (App.notice == shown) App.notice = null
     }
-    if (text != null) Row(modifier.windowInsetsPadding(barInsets()).padding(20.dp).widthIn(max = 560.dp).clip(RoundedCornerShape(18.dp))
+    // TalkBack reads each notice as it comes, without moving from where the player is.
+    if (text != null) Row(modifier.windowInsetsPadding(barInsets()).padding(20.dp).widthIn(max = 560.dp)
+        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.clip(RoundedCornerShape(18.dp))
         .background(colours.substrate).glass(18.dp, lifted = false).padding(horizontal = 18.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         if (Library.progress != null) CircularProgressIndicator(Modifier.size(18.dp), color = colours.v, strokeWidth = 2.dp)
         Txt(text, 14f, weight = 600)

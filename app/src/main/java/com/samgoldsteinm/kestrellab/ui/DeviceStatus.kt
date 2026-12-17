@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.runtime.LaunchedEffect
 import com.samgoldsteinm.kestrellab.App
@@ -253,7 +254,7 @@ fun LevelRow(icon: ImageVector, title: String, value: Float, range: ClosedFloati
             Spacer(Modifier.weight(1f))
             Txt("${Math.round(value * 100)}%", 11f, colour = Wafer.copy(alpha = 0.6f))
         }
-        KestrelSlider(value, range, change)
+        KestrelSlider(value, range, title, change)
     }
 }
 
@@ -275,7 +276,7 @@ fun MusicControls() {
     }
 }
 
-/** The quick menu's levels and switches: brightness, the device's volume, the games' sound, the music and Keep awake. */
+/** The quick menu's levels and switches: brightness, the device's volume, the games' sound, the music, the menus' sounds and Keep awake. */
 @Composable
 fun QuickControls() {
     LaunchedEffect(Unit) {
@@ -290,6 +291,8 @@ fun QuickControls() {
     LevelRow(Icons.AutoMirrored.Rounded.VolumeUp, "Volume", SystemControls.volume) { SystemControls.changeVolume(it) }
     LevelRow(Icons.Rounded.SportsEsports, "Game sound", Prefs.volume) { Prefs.volume = it }
     MusicControls()
+    // The menus' clicks as a controller moves through them (MenuSounds); 0 is off.
+    LevelRow(Icons.Rounded.GraphicEq, "Sounds", Prefs.soundLevel) { Prefs.soundLevel = if (it < 0.03f) 0f else it }
     SwitchRow("Keep awake", "The screen stays on until Kestrel Lab is closed.", SystemControls.keepAwake) { SystemControls.keepAwake = it }
 }
 

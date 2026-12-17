@@ -1,7 +1,6 @@
 package com.samgoldsteinm.kestrellab.ui
 
 import android.content.Context
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -110,7 +109,7 @@ fun WelcomeScreen() {
     var at by remember { mutableIntStateOf(0) }
     val last = at == pages.lastIndex
     val first = remember { FocusRequester() }
-    val still = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+    val still = Motion.still
     fun finish() { Welcome.done(); App.pages.removeAll { it == Page.Welcome } }
     fun go(to: Int) { at = to.coerceIn(0, pages.lastIndex) }
     BackHandler { if (at > 0) go(at - 1) else finish() }

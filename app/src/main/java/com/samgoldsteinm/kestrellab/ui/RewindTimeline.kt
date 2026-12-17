@@ -89,7 +89,7 @@ fun RewindTimeline(game: Game) {
             else -> false
         }
     }
-    LaunchedEffect(index, saves != null) { if (saves != null) row.animateScrollToItem((index - 1).coerceAtLeast(0)) }
+    LaunchedEffect(index, saves != null) { if (saves != null) (index - 1).coerceAtLeast(0).let { if (Motion.still) row.scrollToItem(it) else row.animateScrollToItem(it) } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.displayCutout)) {
         // The chosen moment, faint behind everything, to show where the game would land.
@@ -123,7 +123,7 @@ fun RewindTimeline(game: Game) {
                     else "No saves yet. Each save state you make shows here.", 13f, weight = 500, colour = Wafer.copy(alpha = 0.7f),
                     modifier = Modifier.padding(horizontal = 20.dp))
                 if (count > 1) Box(Modifier.widthIn(max = 460.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-                    KestrelSlider(index / (count - 1f)) { selected = Math.round(it * (count - 1)) }
+                    KestrelSlider(index / (count - 1f), label = "Save to go back to") { selected = Math.round(it * (count - 1)) }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {

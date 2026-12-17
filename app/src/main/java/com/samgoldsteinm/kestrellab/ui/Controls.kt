@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** The line icons Material has no match for, drawn to sit beside its outlined ones. */
@@ -79,7 +81,7 @@ fun BarButton(icon: ImageVector, label: String, action: () -> Unit) {
 @Composable
 fun KestrelSwitch(on: Boolean) {
     val p = colours
-    val at by animateFloatAsState(if (on) 1f else 0f, spring(0.8f, 600f), label = "switch")
+    val at by animateFloatAsState(if (on) 1f else 0f, moving(spring(0.8f, 600f)), label = "switch")
     Box(Modifier.size(51.dp, 31.dp)) {
         Canvas(Modifier.matchParentSize()) {
             val round = CornerRadius(size.height / 2)
@@ -95,13 +97,15 @@ fun KestrelSwitch(on: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun KestrelSlider(value: Float, range: ClosedFloatingPointRange<Float> = 0f..1f, change: (Float) -> Unit) {
+fun KestrelSlider(value: Float, range: ClosedFloatingPointRange<Float> = 0f..1f, label: String? = null, change: (Float) -> Unit) {
     val p = colours
     // With a controller or a remote the knob it moves is ringed and larger, as every other place is lit.
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val knob = if (focused) 28.dp else 22.dp
-    Slider(value, change, Modifier.fillMaxWidth().height(34.dp), valueRange = range, interactionSource = source,
+    // TalkBack says what the slider is for, then its value.
+    Slider(value, change, Modifier.fillMaxWidth().height(34.dp).then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
+        valueRange = range, interactionSource = source,
         thumb = { Box(Modifier.size(knob).glow(Color.Black.copy(alpha = 0.45f), knob / 2, 4.dp, 2.dp)) {
             Canvas(Modifier.matchParentSize()) {
                 drawCircle(Color.White)

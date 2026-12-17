@@ -24,7 +24,7 @@ run() { # <what> <seconds>
     device shell am force-stop $package
     device shell am start -n $package/com.samgoldsteinm.kestrellab.MainActivity --es selftest "$1"
     timeout "$2" adb logcat > "$out/$1-full-log.txt" &
-    local log=$! taken=0 sized=0 end=$((SECONDS + $2)) began=$SECONDS
+    local log=$! taken=0 sized=0 fonted=0 end=$((SECONDS + $2)) began=$SECONDS
     while [ $SECONDS -lt $end ]; do
         sed -n 's/.*KESTREL_TEST: //p' "$out/$1-full-log.txt" | tr -d '\r' > "$out/$1.txt"
         while read -r name; do
@@ -39,6 +39,10 @@ run() { # <what> <seconds>
         while read -r size; do
             device shell wm size "$size"; sized=$((sized + 1))
         done < <(grep '^SIZE' "$out/$1.txt" | tail -n +$((sized + 1)) | cut -d' ' -f2)
+        # Android's font size, as a player who wants large text sets it: "FONT 1.5", "FONT 1.0".
+        while read -r scale; do
+            device shell settings put system font_scale "$scale"; fonted=$((fonted + 1))
+        done < <(grep '^FONT' "$out/$1.txt" | tail -n +$((fonted + 1)) | cut -d' ' -f2)
         grep -q '^DONE' "$out/$1.txt" && break
         if [ "$(device get-state 2>/dev/null)" != device ]; then
             echo "FAIL the emulator itself stopped" >> "$out/$1.txt"
@@ -88,6 +92,8 @@ run all 3000
 run features 900
 # The Mii Channel button, game menus, seats, a game page's Achievements, Add BIOS… and Controls, touch as Player 1, CHD discs.
 run finishing 600
+# Menu sounds, Remove animations, what TalkBack is told, and the pause card with large text.
+run access 600
 # Imported controller skins, our own (tools/make_test_skin.py): upright, sideways, the DS's two screens.
 run skins 600
 # The online test's recordings: lines starting NET, for docs/online-cores.md.
@@ -101,4 +107,4 @@ run link 600
 # The same library on an upright phone.
 device shell wm size 1080x2340; device shell wm density 420; sleep 4
 run phone 600
-grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/features.txt" && grep -q '^DONE 0' "$out/finishing.txt" && grep -q '^DONE 0' "$out/phone.txt"
+grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/features.txt" && grep -q '^DONE 0' "$out/finishing.txt" && grep -q '^DONE 0' "$out/access.txt" && grep -q '^DONE 0' "$out/phone.txt"

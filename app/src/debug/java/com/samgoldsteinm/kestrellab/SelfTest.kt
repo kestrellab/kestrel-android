@@ -162,7 +162,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> { recordings(); lobbies(large = false) }; "netplay-large" -> { recordings(large = true); lobbies(large = true) }; "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> { recordings(); lobbies(large = false) }; "netplay-large" -> { recordings(large = true); lobbies(large = true) }; "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "access" -> access(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -2409,15 +2409,29 @@ object SelfTest {
 
     private const val NEXT = "selftest-next.txt"
 
-    /** Every node of what Compose shows in the app's window, the way the test tools see it. */
+    /** The window each node of the last nodes() is in: a dialog's or a menu's is its own, apart from the app's. */
+    private val owners = java.util.IdentityHashMap<androidx.compose.ui.semantics.SemanticsNode, android.view.View>()
+
+    /** Every window the app shows: its own first, then the dialogs and menus over it, as Android lists them. */
+    private fun windows(): List<android.view.View> {
+        val main = screen?.window?.decorView
+        val all = runCatching { android.view.inspector.WindowInspector.getGlobalWindowViews() }.getOrDefault(emptyList())
+            .filter { it !== main && it.isAttachedToWindow && it.isShown }
+        return listOfNotNull(main) + all
+    }
+
+    /** Every node of what Compose shows in the app's windows, dialogs' own included, the way the test tools see it. */
     private fun nodes(): List<androidx.compose.ui.semantics.SemanticsNode> {
         val found = mutableListOf<androidx.compose.ui.semantics.SemanticsNode>()
-        fun add(node: androidx.compose.ui.semantics.SemanticsNode) { found += node; node.children.forEach(::add) }
-        fun walk(view: android.view.View) {
-            if (view is androidx.compose.ui.node.RootForTest) add(view.semanticsOwner.unmergedRootSemanticsNode)
-            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+        owners.clear()
+        for (root in windows()) {
+            fun add(node: androidx.compose.ui.semantics.SemanticsNode) { found += node; owners[node] = root; node.children.forEach(::add) }
+            fun walk(view: android.view.View) {
+                if (view is androidx.compose.ui.node.RootForTest) add(view.semanticsOwner.unmergedRootSemanticsNode)
+                if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            }
+            walk(root)
         }
-        screen?.window?.decorView?.let(::walk)
         return found
     }
 
@@ -2437,7 +2451,8 @@ object SelfTest {
         val node = nodes().lastOrNull { node -> wordsOf(node).any { it == label } } ?: return false
         val box = node.boundsInWindow
         if (box.width <= 0f || box.height <= 0f) return false
-        val view = screen?.window?.decorView ?: return false
+        // Into the window it is in: a dialog's own, or the app's.
+        val view = owners[node] ?: screen?.window?.decorView ?: return false
         val began = android.os.SystemClock.uptimeMillis()
         for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
             val event = android.view.MotionEvent.obtain(began, android.os.SystemClock.uptimeMillis(), action, box.center.x, box.center.y, 0)
@@ -2736,6 +2751,188 @@ object SelfTest {
         out.put(byteArrayOf(0) + ByteArray(10) { -1 } + byteArrayOf(0, 0, 2, 0, 1))
         out.put(header.toByteArray(Charsets.ISO_8859_1))
         return out.array()
+    }
+
+    // ---- The access part: menus and accessibility, as on the iPhone ------------------------------------------------------
+
+    /** Compose's next frames, drawn. */
+    private suspend fun frames(count: Int) = withContext(androidx.compose.ui.platform.AndroidUiDispatcher.Main) {
+        repeat(count) { androidx.compose.runtime.withFrameNanos { } }
+    }
+
+    /** What can be pressed but says nothing to TalkBack: no words of its own or under it. Each as where it is on the screen. */
+    private fun unlabeled(): List<String> {
+        val all = nodes()
+        fun words(n: androidx.compose.ui.semantics.SemanticsNode): Boolean = wordsOf(n).any { it.isNotBlank() } ||
+            n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.StateDescription)?.isNotBlank() == true || n.children.any(::words)
+        return all.filter { node ->
+            node.config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick) && node.boundsInWindow.width > 0f && node.boundsInWindow.height > 0f && !words(node)
+        }.map { node -> node.boundsInWindow.let { "at ${it.left.toInt()},${it.top.toInt()} ${it.width.toInt()}x${it.height.toInt()}" } }
+    }
+
+    /** Where the words `text` are on the screen, or null. */
+    private fun place(text: String) = nodes().lastOrNull { node -> wordsOf(node).any { it == text } }?.boundsInWindow
+
+    private suspend fun home() {
+        App.quickMenu = false
+        while (App.pages.isNotEmpty()) App.back()
+        delay(1200)
+    }
+
+    /**
+     * The access part ("access"): menu sounds (made here, quiet to begin with, only for a controller or a remote, none at
+     * level 0), Remove animations on and off (pages change at once, the cards stand flat), what TalkBack is told on the main
+     * screens and in a game (every button with words, games by title and console, the pause card named), the pause card in
+     * one column with large text, and the words of a dialog, which is a window of its own. No TalkBack is running here: it
+     * reads what TalkBack would be given.
+     */
+    private suspend fun access() {
+        library()
+        App.controller = false
+        App.useGrid(false)
+        val keptLevel = Prefs.soundLevel
+        val keptStill = Prefs.removeAnimations
+        val sounds = com.samgoldsteinm.kestrellab.music.MenuSounds
+        home()
+
+        // Menu sounds: ours, short, and played for a controller's moves in the menus.
+        check("menu sounds start quiet, as on the iPhone (40%)", Prefs.soundLevel == 0.4f, Prefs.soundLevel)
+        val blip = sounds.samples(com.samgoldsteinm.kestrellab.music.MenuSounds.Cue.Move)
+        val loudest = blip.maxOf { kotlin.math.abs(it.toInt()) }
+        check("a move's click is made here: short, soft, fading to nothing", blip.size in 1000..4000 && loudest in 3000..9000 &&
+            blip.takeLast(20).all { kotlin.math.abs(it.toInt()) < 40 }, "${blip.size} samples, peak $loudest")
+        val audio = KestrelApp.context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        Prefs.soundLevel = 0.4f
+        var count = sounds.played
+        remote(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        check("a controller's move in the menus clicks", sounds.played > count && sounds.last == com.samgoldsteinm.kestrellab.music.MenuSounds.Cue.Move,
+            "played ${sounds.played - count}, ${sounds.last}, ringer ${audio.ringerMode}")
+        App.open(Page.Help); delay(1200)
+        count = sounds.played
+        remote(android.view.KeyEvent.KEYCODE_BUTTON_B)
+        check("and Back clicks lower, going back", sounds.played > count && sounds.last == com.samgoldsteinm.kestrellab.music.MenuSounds.Cue.Back &&
+            wait(3) { App.pages.isEmpty() }, "${sounds.last}, ${App.pages}")
+        Prefs.soundLevel = 0f
+        count = sounds.played
+        remote(android.view.KeyEvent.KEYCODE_DPAD_UP)
+        check("at level 0 the menus are silent", sounds.played == count, sounds.played - count)
+        Prefs.soundLevel = 0.4f
+        App.controller = false
+        App.quickMenu = true; delay(1500)
+        check("the quick menu has the sounds level", shown("Sounds"), seen("Sound"))
+        shot("a1-quick-menu-sounds")
+        App.quickMenu = false; delay(800)
+
+        // Settings: the menu sounds level and Remove animations, under Display.
+        Prefs.settingsPart = com.samgoldsteinm.kestrellab.ui.SettingsPart.Display
+        App.open(Page.Settings); delay(1500)
+        check("Settings has Menu sounds and Remove animations", shown("Menu sounds") && shown("Remove animations"), seen("animations"))
+        swipe(0.4f); delay(800)
+        shot("a2-settings-sounds-and-animations")
+        // A dialog is a window of its own: its words are read there too, and a press reaches it.
+        swipe(-0.4f); delay(800)
+        check("a choice's dialog shows its words (read from the dialog's own window)",
+            press("Performance") && wait(5) { shown("Sharper picture") && shown("Balanced") }, seen("Sharper"))
+        shot("a3-dialog-words")
+        check("and a press inside the dialog closes it", press("Cancel") && wait(5) { !shown("Sharper picture") }, seen("Sharper"))
+
+        // Remove animations: on, a page changes at once; off, it fades across.
+        Prefs.removeAnimations = false; delay(300)
+        check("with Remove animations off, things move (unless Android's own is on)", com.samgoldsteinm.kestrellab.ui.Motion.still == com.samgoldsteinm.kestrellab.ui.Motion.systemStill)
+        if (!com.samgoldsteinm.kestrellab.ui.Motion.systemStill) {
+            App.open(Page.Help); frames(2)
+            val both = shown("Remove animations")
+            delay(1200)
+            check("a new page fades in over the last", both && !shown("Remove animations"), both)
+            App.back(); delay(1200)
+        }
+        run {
+            check("Remove animations is a switch TalkBack hears as off", switchState("Remove animations") == androidx.compose.ui.state.ToggleableState.Off, switchState("Remove animations"))
+            press("Remove animations"); delay(500)
+            check("pressing it turns it on", Prefs.removeAnimations && com.samgoldsteinm.kestrellab.ui.Motion.still, Prefs.removeAnimations)
+            check("and TalkBack hears it as on", switchState("Remove animations") == androidx.compose.ui.state.ToggleableState.On, switchState("Remove animations"))
+        }
+        App.open(Page.Help); frames(4); delay(100)
+        check("with it on, a new page is there at once", !shown("Remove animations"), seen("animations"))
+        check("and animations become changes at once", com.samgoldsteinm.kestrellab.ui.moving(androidx.compose.animation.core.tween<Float>(300)) is androidx.compose.animation.core.SnapSpec<*>)
+        home()
+        Prefs.deck = com.samgoldsteinm.kestrellab.ui.DeckStyle.Spotlight
+        delay(1500)
+        shot("a4-home-animations-removed")
+        Prefs.removeAnimations = false; delay(1500)
+        shot("a4-home-animations-on")
+
+        // TalkBack: every button on the main screens says something; games by their title and console.
+        val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("the NES test program is there", false)
+        val spoken = "${nes.title}, ${nes.system.label}"
+        home()
+        check("home: every button has words for TalkBack", unlabeled().isEmpty(), unlabeled())
+        check("home: a game is told by its title and console", shown(spoken), seen(nes.title))
+        Prefs.hideNames = true; delay(1000)
+        check("with names hidden, covers still tell TalkBack the game", shown(spoken), seen(nes.title))
+        check("and every button still has words", unlabeled().isEmpty(), unlabeled())
+        shot("a5-home-names-hidden")
+        Prefs.hideNames = false
+        App.useGrid(true); delay(2500)
+        check("console grid: every button has words", unlabeled().isEmpty(), unlabeled())
+        check("console grid: games by title and console", nodes().any { node -> wordsOf(node).any { it.endsWith(", ${nes.system.label}") } }, seen(", "))
+        shot("a6-console-grid")
+        App.useGrid(false); delay(1000)
+        App.quickMenu = true; delay(1200)
+        check("quick menu: every control has words (the theme colours too)", unlabeled().isEmpty() && shown("Neon theme"), unlabeled())
+        App.quickMenu = false; delay(800)
+        for (part in com.samgoldsteinm.kestrellab.ui.SettingsPart.entries) {
+            Prefs.settingsPart = part
+            App.open(Page.Settings); delay(1200)
+            check("Settings, ${part.name}: every control has words", unlabeled().isEmpty(), unlabeled())
+            App.back(); delay(600)
+        }
+        App.open(Page.GameDetails(nes.id)); delay(1800)
+        check("a game's page: every control has words", unlabeled().isEmpty(), unlabeled())
+        shot("a7-game-page")
+        App.back(); delay(800)
+
+        // In a game: the picture is named, the menu button says Menu, the pause card is a named pane.
+        Session.play(nes)
+        check("the NES test program plays", wait(30) { Session.stage == Session.Stage.Playing }, Session.stage)
+        delay(1500)
+        check("the game's picture tells TalkBack what is playing", shown("${nes.title}, ${nes.system.label}, playing"), seen("playing"))
+        check("in a game, every button has words", unlabeled().isEmpty(), unlabeled())
+        Session.pause(); delay(1200)
+        check("the pause card is a pane TalkBack announces as Paused",
+            nodes().any { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.PaneTitle) == "Paused" })
+        check("the pause card: every button has words", unlabeled().isEmpty(), unlabeled())
+        check("its Game sound slider is named", nodes().any { node -> wordsOf(node).contains("Game sound") &&
+            node.config.contains(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo) })
+        val resume = place("Resume")
+        val controls = place("Game controls")
+        check("sideways on a tablet the pause card has two columns", resume != null && controls != null && controls.left > resume.right, "$resume / $controls")
+        shot("a8-pause-card")
+        // Large text: Android's font size at 150%. The card becomes one column, as on the iPhone.
+        say("FONT 1.5"); delay(4000)
+        try {
+            check("the font size is larger here", (screen?.resources?.configuration?.fontScale ?: 1f) >= 1.3f, screen?.resources?.configuration?.fontScale)
+            val resumeLarge = place("Resume")
+            val controlsLarge = place("Game controls")
+            check("with large text the pause card is one column", resumeLarge != null && controlsLarge != null && controlsLarge.top > resumeLarge.bottom &&
+                controlsLarge.left < resumeLarge.right, "$resumeLarge / $controlsLarge")
+            shot("a9-pause-card-large-text")
+        } finally {
+            say("FONT 1.0"); delay(4000)
+        }
+        Session.resume(); delay(500)
+        leave()
+        Prefs.soundLevel = keptLevel
+        Prefs.removeAnimations = keptStill
+        home()
+    }
+
+    /** The on or off TalkBack hears for the switch row with these words, or null. */
+    private fun switchState(title: String): androidx.compose.ui.state.ToggleableState? {
+        val all = nodes()
+        fun holds(n: androidx.compose.ui.semantics.SemanticsNode): Boolean = wordsOf(n).contains(title) || n.children.any(::holds)
+        return all.lastOrNull { it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState) && holds(it) }
+            ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ToggleableState)
     }
 
     private suspend fun features() {

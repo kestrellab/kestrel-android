@@ -1,5 +1,7 @@
 package com.samgoldsteinm.kestrellab.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.spring
@@ -68,7 +70,7 @@ private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 
 /** Runs the deck to a game with the iPhone's spring. */
 suspend fun Animatable<Float, AnimationVector1D>.settle(target: Int) {
-    animateTo(target.toFloat(), spring(0.86f, 158f, 0.001f))
+    if (Motion.still) snapTo(target.toFloat()) else animateTo(target.toFloat(), spring(0.86f, 158f, 0.001f))
 }
 
 /** How many more games the wheel turns when let go at `speed` games a second: a gentle swipe hardly any, a fast one many. */
@@ -90,6 +92,7 @@ fun landing(from: Float, at: Float, speed: Float, count: Int): Int {
 
 /** Lets the wheel run on to a game from the speed the finger left it at, slowing evenly all the way. */
 private suspend fun Animatable<Float, AnimationVector1D>.spin(target: Int, speed: Float) {
+    if (Motion.still) return snapTo(target.toFloat())
     val way = target - value
     // A spring without bounce slows like a wheel does when its pull matches the speed it starts at.
     val pull = if (way * speed > 0) (speed / way).coerceIn(if (abs(way) < 1.5f) 5f else 2f, 12.5f) else 9f
@@ -167,7 +170,8 @@ private fun settled(position: Float, current: Int, quick: Float = 2.4f) =
 /** A card that a finger can press. A controller drives the deck as a whole, so the cards themselves are skipped. */
 @Composable
 private fun Modifier.card(index: Int, current: Int, game: Game, open: (Game) -> Unit, select: (Int) -> Unit) =
-    focusProperties { canFocus = false }.clickable(null, null, onClickLabel = game.title) { if (index == current) open(game) else select(index) }
+    focusProperties { canFocus = false }.semantics { contentDescription = spoken(game) }
+        .clickable(null, null, onClickLabel = if (index == current) "Open the game" else "Bring the game to the front") { if (index == current) open(game) else select(index) }
 
 // ---- Spotlight row ---------------------------------------------------------------------------------------------------
 
@@ -209,8 +213,9 @@ private fun SpotlightRow(games: List<Game>, position: () -> Float, current: Int,
                 val v = (d * 0.56f).coerceIn(-1f, 1f)
                 val x = w / 2 - cw / 2 + d * (cw + gap) - v * (gap + cw * 0.3f)
                 card.placeWithLayer(x.roundToInt(), ((h - ch) / 2).roundToInt(), zIndex = -abs(d)) {
-                    rotationY = -v * 36
-                    scaleX = 1 - abs(v) * 0.2f
+                    // Removed animations: the cards stand flat, side by side, as on the iPhone with Reduce Motion.
+                    rotationY = if (Motion.still) 0f else -v * 36
+                    scaleX = if (Motion.still) 1f else 1 - abs(v) * 0.2f
                     scaleY = scaleX
                     cameraDistance = 2 * cw / 72
                     compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -279,7 +284,7 @@ private fun Stacks(games: List<Game>, position: () -> Float, current: Int, scale
                     transformOrigin = TransformOrigin(0f, 0.5f)
                     scaleX = t.scale
                     scaleY = t.scale
-                    rotationY = t.angle
+                    rotationY = if (Motion.still) 0f else t.angle
                     cameraDistance = 2 * cw / 72
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                     alpha = t.opacity

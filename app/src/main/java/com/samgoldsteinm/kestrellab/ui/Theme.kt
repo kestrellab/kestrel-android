@@ -78,6 +78,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.Shapes
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.R
 
@@ -283,7 +285,7 @@ fun Modifier.ring(on: Boolean, radius: Dp, width: Dp = 4.dp): Modifier {
  */
 @Composable
 fun Modifier.chosen(on: Boolean, radius: Dp): Modifier {
-    val up = animateFloatAsState(if (on) 1f else 0f, spring(0.6f, 480f), label = "chosen")
+    val up = animateFloatAsState(if (on) 1f else 0f, moving(spring(0.6f, 480f)), label = "chosen")
     val grown = graphicsLayer {
         scaleX = 1 + 0.06f * up.value
         scaleY = scaleX
@@ -321,16 +323,17 @@ private fun MutableInteractionSource.held(): State<Boolean> {
 
 /**
  * Anything that can be pressed: it gives a little under the finger, and lifts with a ring when a controller is on it.
- * `reachable` is off for buttons a controller reaches another way.
+ * `reachable` is off for buttons a controller reaches another way. `label` is what TalkBack says for one with no words of its
+ * own (an icon, a colour, a cover), and `hint` what pressing it does ("Double-tap to …").
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.tap(radius: Dp = 12.dp, lift: Float = 1.06f, reachable: Boolean = true, enabled: Boolean = true, onLong: (() -> Unit)? = null,
-                 action: () -> Unit): Modifier {
+                 label: String? = null, hint: String? = null, action: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.held()
     val focused by source.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.95f else if (focused) lift else 1f, spring(0.72f, 500f), label = "press")
+    val scale by animateFloatAsState(if (pressed) 0.95f else if (focused) lift else 1f, moving(spring(0.72f, 500f)), label = "press")
     val base = graphicsLayer { scaleX = scale; scaleY = scale }.ring(focused, radius, 3.dp)
     // A mouse's right button does what holding does, as on a Chromebook or with a mouse on a tablet.
     val long by rememberUpdatedState(onLong)
@@ -346,7 +349,9 @@ fun Modifier.tap(radius: Dp = 12.dp, lift: Float = 1.06f, reachable: Boolean = t
         }
     }
     return (if (reachable) base else base.focusProperties { canFocus = false }).then(right)
-        .combinedClickable(source, indication = null, enabled = enabled, onLongClick = onLong, onClick = action)
+        .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
+        .combinedClickable(source, indication = null, enabled = enabled, onClickLabel = hint, onLongClick = onLong,
+            onLongClickLabel = if (onLong != null) "More choices" else null, onClick = action)
 }
 
 @Composable

@@ -254,7 +254,7 @@ private fun Pages(game: Game, reading: Reading, book: Book, focus: FocusRequeste
     fun middle() = Offset(room.width / 2, room.height / 2)
     fun turn(by: Int) {
         val to = (state.targetPage + by).coerceIn(0, book.pages - 1)
-        if (to != state.targetPage) scope.launch { state.animateScrollToPage(to) }
+        if (to != state.targetPage) scope.launch { if (Motion.still) state.scrollToPage(to) else state.animateScrollToPage(to) }
     }
     LaunchedEffect(state) {
         snapshotFlow { state.settledPage }.collect {

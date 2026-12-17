@@ -195,6 +195,10 @@ object Prefs {
     var musicLevel by number("music.level", 0.5f)
     /** A MenuTrack's name, or a Song's choice. */
     var musicTrack by word("music.track", "Glass")
+    /** The menus' clicks as a controller moves through them (music/MenuSounds.kt): 0 is off. Quiet to begin with, as on the iPhone. */
+    var soundLevel by number("sounds.level", 0.4f)
+    /** Remove animations: what moves in the menus changes at once instead (ui/Motion.kt). Android's own setting does the same. */
+    var removeAnimations by flag("motion.remove", false)
     var backupStates by flag("saveBackup.includeStates", false)
     var manualsOnMobile by flag("manuals.mobile", false)
 

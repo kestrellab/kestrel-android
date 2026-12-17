@@ -134,6 +134,9 @@ fun SystemTag(tag: String) {
 fun edge(top: Float, bottom: Float) =
     Brush.verticalGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom)))
 
+/** What TalkBack says for a game's cover: its title and its console, as on the iPhone. */
+fun spoken(game: Game) = "${game.title}, ${game.system.label}"
+
 /** One game in the home grid, in the chosen tile style. */
 @Composable
 fun GameTile(game: Game, style: TileStyle, aspect: Float, mixed: Boolean, showsName: Boolean, lit: Boolean, modifier: Modifier = Modifier) {
