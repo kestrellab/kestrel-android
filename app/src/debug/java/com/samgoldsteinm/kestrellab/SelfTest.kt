@@ -3370,9 +3370,11 @@ object SelfTest {
                 input.sendKeySync(event(android.view.KeyEvent.ACTION_DOWN, down))
                 if (hold > 0) Thread.sleep(hold)
                 input.sendKeySync(event(android.view.KeyEvent.ACTION_UP, down))
-            }.onFailure { if (!remoteSaid) { remoteSaid = true; say("keys can't go through Android's input here (${it.message}): handed to the window instead") } }.isSuccess
+            }.onFailure { if (!remoteSaid) { remoteSaid = true; say("keys can't go through Android's input from inside the app: handed to the window, as a real key reaches it") } }.isSuccess
         }
         if (!sent) screen?.let { window ->
+            // As Android does with a real key: out of thinking in touches, so the focus can be moved and shown.
+            if (window.window.decorView.isInTouchMode) window.window.decorView.requestFocusFromTouch()
             val down = android.os.SystemClock.uptimeMillis()
             window.dispatchKeyEvent(event(android.view.KeyEvent.ACTION_DOWN, down))
             window.dispatchKeyEvent(event(android.view.KeyEvent.ACTION_UP, down))
@@ -3435,27 +3437,52 @@ object SelfTest {
         val context = KestrelApp.context
         val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("the NES test program is there", false)
         val snes = Library.games.firstOrNull { it.fileName == "selftest.sfc" } ?: return check("the Super NES test program is there", false)
-        val titles = Library.games.map { it.title }.toSet()
         val size = windowSize()
         say("the window is ${size?.first}x${size?.second} at ${context.resources.displayMetrics.densityDpi} dpi; touch screen: " +
             context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN))
         check("the window is sideways, as a TV's", size != null && size.first > size.second, size)
+        // Only the NES test program played, so the controller layout opens on Recent with it first.
         Library.markPlayed(nes.id)
         App.pages.clear(); App.quickMenu = false
-        com.samgoldsteinm.kestrellab.ui.HomeState.open?.front = nes.id
         delay(2500)
         App.controller = false
         remote(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
         check("a remote's first press turns on the controller's layout", wait(3) { App.controller })
-        check("and lights a place on home", wait(3) { focused() != null }, focused()?.take(3))
+        check("and lights a game", wait(3) { focused()?.any { it == nes.title } == true }, focused()?.take(3))
         shot("80-tv-home")
+        // Up to the consoles and the bar, and back down to the games.
+        remote(android.view.KeyEvent.KEYCODE_DPAD_UP)
+        check("up from the games reaches the consoles", focused()?.any { it == "Recent" || it == "All" || it == "Recently added" } == true, focused()?.take(3))
+        shot("80-tv-tabs")
+        val settings = seek("Settings", listOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_RIGHT), 8)
+        check("the d-pad reaches Settings in the bar", settings, focused()?.take(3))
+        if (settings) {
+            remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            check("Settings opens", wait(3) { App.pages.lastOrNull() == Page.Settings }, App.pages.lastOrNull())
+            delay(1200)
+            repeat(3) { remote(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+            check("Settings has a place lit", focused() != null, focused()?.take(3))
+            shot("81-tv-settings")
+            remote(android.view.KeyEvent.KEYCODE_BACK)
+            check("Back closes Settings", wait(3) { App.pages.isEmpty() }, App.pages.lastOrNull())
+            delay(1500)
+        }
+        App.pages.clear()
+        val back = seek(nes.title, listOf(android.view.KeyEvent.KEYCODE_DPAD_DOWN), 4)
+        check("down again reaches the game", back, focused()?.take(3))
+        // Its page, and Play there.
         remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
-        check("the middle button plays the game in front", wait(20) { App.playing != null && Session.stage != Session.Stage.Loading } && App.playing?.id == nes.id,
-            App.playing?.title)
+        check("the middle button opens the game's page", wait(3) { App.pages.lastOrNull() == Page.GameDetails(nes.id) }, App.pages.lastOrNull())
+        delay(2000)
+        check("its Play button is lit", focused()?.any { it == "Play" || it == "Continue" } == true, focused()?.take(3))
+        shot("82-tv-game-page")
+        remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        check("and plays it", wait(20) { App.playing != null && Session.stage != Session.Stage.Loading } && App.playing?.id == nes.id &&
+            Session.stage == Session.Stage.Playing, App.playing?.title ?: Session.problem)
         if (App.playing == null) return
         delay(2000)
         check("the game shows on the TV, as large as fits", fits() && blue(middle()), "${placed()?.toList()} #%06X".format(middle()))
-        shot("81-tv-game")
+        shot("83-tv-game")
         // Chromebook windows: smaller, then upright, then the TV's size again, mid-game.
         for ((w, h) in listOf(1280 to 800, 1080 to 1920, 1920 to 1080)) {
             say("SIZE ${w}x$h")
@@ -3463,61 +3490,25 @@ object SelfTest {
             delay(2500)
             check("the game goes on at ${w}x$h, its picture inside the window", Session.stage == Session.Stage.Playing && fits() && blue(middle()),
                 "${placed()?.toList()} in ${windowSize()}")
-            shot("82-tv-window-${w}x$h")
+            shot("84-tv-window-${w}x$h")
         }
         remote(android.view.KeyEvent.KEYCODE_BACK)
         check("Back pauses the game", wait(5) { Session.paused })
         check("the pause menu has a place lit", focused() != null, focused()?.take(3))
-        shot("83-tv-pause")
+        shot("85-tv-pause")
         repeat(2) { remote(android.view.KeyEvent.KEYCODE_DPAD_DOWN); say("pause menu, down: ${focused()?.take(3)}") }
         check("the d-pad moves through the pause menu", focused() != null, focused()?.take(3))
-        shot("84-tv-pause-moved")
+        shot("86-tv-pause-moved")
         remote(android.view.KeyEvent.KEYCODE_BACK)
         check("Back again goes on with the game", wait(5) { !Session.paused })
         delay(1000)
-        exitByRemote("from home")
-        check("home again, with a place lit", App.pages.isEmpty() && wait(5) { focused() != null }, focused()?.take(3))
-        shot("85-tv-home-after")
-
-        // A game's page: down to the shelf, the middle button on a tile.
-        var page = false
-        for (i in 1..8) {
-            remote(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
-            val words = focused()
-            say("home, down $i: ${words?.take(3)}")
-            if (words != null && words.any { it in titles }) {
-                remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
-                delay(1500)
-                if (App.pages.lastOrNull() is Page.GameDetails) { page = true; break }
-                if (App.playing != null) leave()
-            }
-        }
-        check("a game's page opens from the shelf with the d-pad", page, App.pages.lastOrNull())
-        if (page) {
-            delay(1500)
-            shot("86-tv-game-page")
-            check("its Play button is lit", focused()?.any { it == "Play" || it == "Continue" } == true, focused()?.take(3))
-            remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
-            check("and plays it", wait(20) { App.playing != null && Session.stage == Session.Stage.Playing }, Session.problem)
-            if (App.playing != null) { delay(1500); exitByRemote("from its page") }
-            check("the game's page again after the game", App.pages.lastOrNull() is Page.GameDetails, App.pages.lastOrNull())
-            remote(android.view.KeyEvent.KEYCODE_BACK)
-            check("Back closes the game's page", wait(3) { App.pages.isEmpty() }, App.pages.lastOrNull())
-        }
-        App.pages.clear(); delay(1500)
-        // Settings, from home's bar.
-        val settings = seek("Settings", listOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_RIGHT), 6)
-        check("the d-pad reaches Settings on home", settings, focused()?.take(3))
-        if (settings) {
-            remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
-            check("Settings opens", wait(3) { App.pages.lastOrNull() == Page.Settings }, App.pages.lastOrNull())
-            delay(1200)
-            repeat(3) { remote(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
-            check("Settings has a place lit", focused() != null, focused()?.take(3))
-            shot("87-tv-settings")
-            remote(android.view.KeyEvent.KEYCODE_BACK)
-            check("Back closes Settings", wait(3) { App.pages.isEmpty() }, App.pages.lastOrNull())
-        }
+        exitByRemote("on the TV")
+        check("the game's page again after the game, with a place lit", App.pages.lastOrNull() == Page.GameDetails(nes.id) && wait(5) { focused() != null },
+            "${App.pages.lastOrNull()} ${focused()?.take(3)}")
+        shot("87-tv-page-after")
+        remote(android.view.KeyEvent.KEYCODE_BACK)
+        check("Back closes the game's page", wait(3) { App.pages.isEmpty() }, App.pages.lastOrNull())
+        check("and the game is lit again", wait(5) { focused()?.any { it == nes.title } == true }, focused()?.take(3))
         App.pages.clear()
 
         // Home screen shortcuts.

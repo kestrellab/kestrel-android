@@ -217,6 +217,12 @@ fun ConsoleGrid(state: GridState) {
 @Composable
 private fun Hints() {
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        // A TV's remote or a keyboard: no X, Y, L1, R1 or Start, so the consoles and the menu are up in the bar.
+        if (!com.samgoldsteinm.kestrellab.emulation.Pads.connected) {
+            Hint("OK", "Open")
+            Hint("▲", "Consoles, menu and settings")
+            return@Row
+        }
         Hint("A", "Open")
         Hint("X", "Play")
         Hint("Y", "Favorite")
