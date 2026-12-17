@@ -115,8 +115,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(state)
         Pads.watch()
+        // A TV has no touch screen: the menus start as they are for a controller, with the first place lit.
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) App.controller = true
         KestrelApp.scope.launch {
             Library.load()
+            // A game's home screen shortcut that started the app (not again when Android makes the window again).
+            if (state == null) com.samgoldsteinm.kestrellab.library.HomeShortcuts.received(intent)
+            com.samgoldsteinm.kestrellab.library.HomeShortcuts.keep(applicationContext)
             SelfTest.begin(this@MainActivity)
             com.samgoldsteinm.kestrellab.emulation.Achievements.start()
             // A first start opens the welcome tour, and What's New waits for another time.
@@ -131,9 +136,10 @@ class MainActivity : ComponentActivity() {
         setContent { KestrelTheme { Root() } }
     }
 
-    /** A .deltaskin opened or shared while the app is open. */
+    /** A game's home screen shortcut, or a .deltaskin opened or shared, while the app is open. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (com.samgoldsteinm.kestrellab.library.HomeShortcuts.received(intent)) return
         com.samgoldsteinm.kestrellab.emulation.DeltaSkins.received(intent)
     }
 
@@ -192,7 +198,8 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_BUTTON_R1 -> menu(PadKey.Right)
             KeyEvent.KEYCODE_BUTTON_Y -> menu(PadKey.Favorite)
             KeyEvent.KEYCODE_BUTTON_X -> menu(PadKey.Secondary)
-            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_MODE -> {
+            // A TV remote's menu key, where it has one, is a controller's Start.
+            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_MODE, KeyEvent.KEYCODE_MENU -> {
                 if (pressed) { if (App.reading != null) App.reading = null else if (App.playing != null) Session.resume() else if (App.quickMenu) App.quickMenu = false else PadMenus.send(PadKey.Menu) }
                 true
             }

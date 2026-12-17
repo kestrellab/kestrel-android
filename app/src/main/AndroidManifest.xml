@@ -15,10 +15,13 @@
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <!-- Android TV and Google TV list it in their launcher; a remote's d-pad or a controller works every screen. -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <application
         android:name=".KestrelApp"
         android:allowBackup="true"
+        android:banner="@drawable/banner"
         android:appCategory="game"
         android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_before_12"
@@ -33,7 +36,13 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection|locale|colorMode"
             android:exported="true"
             android:launchMode="singleTask"
+            android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize">
+            <!-- The TV's launcher: Kestrel's own banner (tools/make_tv_banner.py). Phones' launchers use the icon aliases below. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
             <!-- A controller skin (.deltaskin, or a .manicskin made the same way) the player opens or shares from another app
                  (emulation/DeltaSkins.kt). Files apps rarely give it a type of its own, so plain data and zips are taken
                  too; anything that isn't a skin is refused with a sentence saying so. Nothing is ever downloaded. -->
@@ -76,6 +85,20 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/logs" />
         </provider>
+
+        <!-- A game's home screen shortcut, handed on to the app as it is (library/HomeShortcuts.kt). -->
+        <activity
+            android:name=".GameShortcutDoor"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="com.samgoldsteinm.kestrellab.PLAY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <!-- Android's installer's answers for an update (sync/Updates.kt). -->
         <receiver android:name=".sync.UpdateReceiver" android:exported="false" />

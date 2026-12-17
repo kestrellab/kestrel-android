@@ -193,6 +193,8 @@ object Pads {
         KeyEvent.KEYCODE_BUTTON_SELECT to Pad.SELECT, KeyEvent.KEYCODE_BUTTON_START to Pad.START,
         KeyEvent.KEYCODE_DPAD_UP to Pad.UP, KeyEvent.KEYCODE_DPAD_DOWN to Pad.DOWN,
         KeyEvent.KEYCODE_DPAD_LEFT to Pad.LEFT, KeyEvent.KEYCODE_DPAD_RIGHT to Pad.RIGHT,
+        // A TV remote's middle button, as a controller's A.
+        KeyEvent.KEYCODE_DPAD_CENTER to Pad.B,
     )
 
     /** A keyboard plays too: arrows, X and Z for A and B, S and A for X and Y, Enter and Shift for Start and Select. */

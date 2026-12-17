@@ -29,6 +29,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -327,7 +332,20 @@ fun Modifier.tap(radius: Dp = 12.dp, lift: Float = 1.06f, reachable: Boolean = t
     val focused by source.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (pressed) 0.95f else if (focused) lift else 1f, spring(0.72f, 500f), label = "press")
     val base = graphicsLayer { scaleX = scale; scaleY = scale }.ring(focused, radius, 3.dp)
-    return (if (reachable) base else base.focusProperties { canFocus = false })
+    // A mouse's right button does what holding does, as on a Chromebook or with a mouse on a tablet.
+    val long by rememberUpdatedState(onLong)
+    val right = if (onLong == null || !enabled) Modifier else Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                    event.changes.forEach { it.consume() }
+                    long?.invoke()
+                }
+            }
+        }
+    }
+    return (if (reachable) base else base.focusProperties { canFocus = false }).then(right)
         .combinedClickable(source, indication = null, enabled = enabled, onLongClick = onLong, onClick = action)
 }
 

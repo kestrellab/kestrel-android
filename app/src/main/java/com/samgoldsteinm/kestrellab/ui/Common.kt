@@ -102,6 +102,8 @@ fun GameMenu(game: Game, select: (() -> Unit)? = null, close: () -> Unit) {
         entry("Rename") { renaming = true }
         entry(if (game.year == null && game.genre == null && game.players == null) "Add details" else "Edit details") { close(); LibraryDialogs.details = game.id }
         entry("Change system") { close(); LibraryDialogs.picking = game.id }
+        if (com.samgoldsteinm.kestrellab.library.HomeShortcuts.canPin(com.samgoldsteinm.kestrellab.KestrelApp.context))
+            entry("Add to Home Screen") { close(); com.samgoldsteinm.kestrellab.library.HomeShortcuts.pin(com.samgoldsteinm.kestrellab.KestrelApp.context, game) }
         entry("Remove from library") { removing = true }
     }
     DropdownMenu(collections, close) { CollectionEntries(listOf(game.id), close) }

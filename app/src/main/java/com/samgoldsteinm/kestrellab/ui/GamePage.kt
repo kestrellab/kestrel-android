@@ -79,6 +79,7 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -228,6 +229,10 @@ fun GamePage(id: String) {
                     GlassTile(Icons.Outlined.Extension, "Updates and DLC", Modifier.fillMaxWidth(), addOnsSummary(game)) { App.open(Page.AddOns(game.id)) }
                 if (game.system == GameSystem.Vita && game.extension == "vpk") VitaLicenseTile(game)
                 if (ConsoleSaves.suits(game.system)) ConsoleSavesTiles(game)
+                if (com.samgoldsteinm.kestrellab.library.HomeShortcuts.canPin(com.samgoldsteinm.kestrellab.KestrelApp.context))
+                    GlassTile(Icons.Outlined.AddToHomeScreen, "Add to Home Screen", Modifier.fillMaxWidth(), "Start this game from a shortcut with its cover") {
+                        com.samgoldsteinm.kestrellab.library.HomeShortcuts.pin(com.samgoldsteinm.kestrellab.KestrelApp.context, game)
+                    }
                 if (game.system in OnlinePlay.systems) GlassTile(Icons.Outlined.Groups, "Play online", Modifier.fillMaxWidth(), "With friends, by room code") { App.open(Page.Online(game.id)) }
                 if (Share.on && !game.inParts) (game.id in Share.sending).let { sent ->
                     GlassTile(Icons.Outlined.PhoneIphone, "Send to iPhone", Modifier.fillMaxWidth(),
