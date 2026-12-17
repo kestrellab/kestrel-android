@@ -3144,7 +3144,7 @@ object SelfTest {
             val with = rate()
             Native.recordProbe(); delay(1500)
             val drawn = Native.recordProbe()
-            check("what is drawn for the encoder is the game's picture", blue(drawn), "#%06X".format(drawn))
+            check("what is drawn for the encoder is the game's picture", drawn >= 0 && blue(drawn), "#%06X".format(drawn))
             delay(2500)
             check("about 12 seconds are kept", replay.keptSeconds() in 9.0..14.0, replay.keptSeconds())
             say("frames a second without the replay %.1f, with it %.1f; kept: %s".format(without, with, replay.describe()))

@@ -561,9 +561,13 @@ public:
         rest();
     }
 
-    // ---- The replay (emulation/Replay.kt): the same picture again, smaller, into the video encoder's surface ----------
+    // ---- The replay (emulation/Replay.kt): the same picture again, smaller, for the video encoder ----------------------
+    //
+    // The game's thread draws the picture shown into one of two small pictures of its own (a quick draw on the graphics
+    // chip) and goes on. The replay's own thread, with a context sharing them, draws the newest into the encoder's surface
+    // and hands it over: if the encoder is slow, that thread waits, never the game's.
 
-    // Starts drawing into `next` (the encoder's surface, `width` by `height`), or stops with null. On the game's thread.
+    // Starts drawing for `next` (the encoder's surface, `width` by `height`), or stops with null. On the game's thread.
     bool record(ANativeWindow *next, int width, int height) {
         stopRecording();
         if (!next) return true;
@@ -574,10 +578,32 @@ public:
                                EGL_BLUE_SIZE, 8, EGL_RECORDABLE_ANDROID, EGL_TRUE, EGL_NONE};
         EGLint count = 0;
         if (!eglChooseConfig(display, want, &recordable, 1, &count) || count < 1) recordable = config;
+        recWidth = width;
+        recHeight = height;
+        recLast = -1;
+        recCost = 0;
+        recQuit = false;
+        recReady = recReading = -1;
         for (const EGLConfig tried : {recordable, config}) {
             recSurface = eglCreateWindowSurface(display, tried, next, nullptr);
             if (recSurface == EGL_NO_SURFACE) continue;
-            if (eglMakeCurrent(display, recSurface, recSurface, context)) break;
+            const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+            recContext = eglCreateContext(display, tried, context, version);
+            if (recContext != EGL_NO_CONTEXT) {
+                // The replay's thread says whether it can draw there before this goes on.
+                int started = 0;
+                recThread = std::thread([this, &started] { recordLoop(started); });
+                {
+                    std::unique_lock<std::mutex> hold(recLock);
+                    recWake.wait_for(hold, std::chrono::seconds(3), [&] { return started != 0; });
+                    if (started == 0) recQuit = true; // too slow: it stops as soon as it can
+                }
+                if (started == 1) break;
+                recWake.notify_all();
+                recThread.join();
+                eglDestroyContext(display, recContext);
+                recContext = EGL_NO_CONTEXT;
+            }
             eglDestroySurface(display, recSurface);
             recSurface = EGL_NO_SURFACE;
             if (tried == config) break;
@@ -585,35 +611,50 @@ public:
         if (recSurface == EGL_NO_SURFACE) {
             LOG("the replay's surface couldn't be drawn on: %x", eglGetError());
             ANativeWindow_release(next);
-            back();
-            rest();
             return false;
         }
-        // The encoder never holds the game back: a picture it has no room for is left out.
-        eglSwapInterval(display, 0);
-        if (!program) build();
         recWindow = next;
-        recWidth = width;
-        recHeight = height;
-        recLast = -1;
-        recCost = 0;
-        back();
-        rest();
         return true;
     }
 
     void stopRecording() {
+        if (recThread.joinable()) {
+            {
+                std::lock_guard<std::mutex> hold(recLock);
+                recQuit = true;
+            }
+            recWake.notify_all();
+            recThread.join();
+        }
+        if (recContext != EGL_NO_CONTEXT) {
+            eglDestroyContext(display, recContext);
+            recContext = EGL_NO_CONTEXT;
+        }
         if (recSurface != EGL_NO_SURFACE) {
-            if (eglGetCurrentSurface(EGL_DRAW) == recSurface) eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
             eglDestroySurface(display, recSurface);
             recSurface = EGL_NO_SURFACE;
-            back();
-            rest();
         }
         if (recWindow) {
             ANativeWindow_release(recWindow);
             recWindow = nullptr;
         }
+        // Its two pictures are let go in our own context, and whatever was current before is current again. With nowhere
+        // to draw, they go with the context itself.
+        if (hands[0].colour || hands[1].colour) {
+            const EGLContext was = eglGetCurrentContext();
+            const EGLSurface wasDraw = eglGetCurrentSurface(EGL_DRAW), wasRead = eglGetCurrentSurface(EGL_READ);
+            const EGLSurface where = surface != EGL_NO_SURFACE ? surface : corner;
+            if (where != EGL_NO_SURFACE && eglMakeCurrent(display, where, where, context)) {
+                for (Hand &hand : hands) {
+                    if (hand.fence) glDeleteSync(hand.fence);
+                    if (hand.target) glDeleteFramebuffers(1, &hand.target);
+                    if (hand.colour) glDeleteTextures(1, &hand.colour);
+                }
+                if (was != EGL_NO_CONTEXT) eglMakeCurrent(display, wasDraw, wasRead, was);
+                else eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            }
+        }
+        for (Hand &hand : hands) hand = {};
     }
 
     // The replay's clock (the host's, without the time paused), set before each picture is drawn; and whether the game is
@@ -624,15 +665,43 @@ public:
     std::atomic<int> probed{-1};
 
 private:
-    // The picture just shown, fitted into the encoder's surface, at most 30 a second, stamped with the replay's clock.
+    // One of the two small pictures: where it is drawn, when, and the fence the replay's thread waits on.
+    struct Hand { GLuint colour = 0, target = 0; GLsync fence = nullptr; double at = 0; };
+    Hand hands[2];
+    std::mutex recLock;
+    std::condition_variable recWake;
+    int recReady = -1, recReading = -1; // the picture waiting for the replay's thread, the one it is drawing from
+    bool recQuit = false;
+    std::thread recThread;
+    EGLContext recContext = EGL_NO_CONTEXT;
+
+    // The picture just shown, fitted into a small picture of ours for the replay's thread, at most 30 a second, stamped
+    // with the replay's clock. On the game's thread, our context current.
     void recordFrame(const Frame &frame, double shown) {
         // Never while the game is behind, and at most 30 a second: fewer where drawing it takes long, so it never takes more
         // than a quarter of the game's thread.
         if (!frame.width || !frame.height || behind || recordAt < recLast + std::max(1.0 / 30, recCost * 4) - 0.002) return;
         const double began = now();
-        if (!eglMakeCurrent(display, recSurface, recSurface, context)) return;
+        int slot;
+        {
+            std::lock_guard<std::mutex> hold(recLock);
+            // A picture the replay hasn't taken yet is replaced by this newer one; the one it is drawing from is left alone.
+            slot = recReady >= 0 ? recReady : recReading == 0 ? 1 : 0;
+            recReady = -1;
+        }
+        Hand &hand = hands[slot];
+        if (!hand.colour) {
+            glGenTextures(1, &hand.colour);
+            glBindTexture(GL_TEXTURE_2D, hand.colour);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, recWidth, recHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            for (const GLenum size : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(GL_TEXTURE_2D, size, GL_NEAREST);
+            for (const GLenum side : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T}) glTexParameteri(GL_TEXTURE_2D, side, GL_CLAMP_TO_EDGE);
+            glGenFramebuffers(1, &hand.target);
+            glBindFramebuffer(GL_FRAMEBUFFER, hand.target);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, hand.colour, 0);
+        }
         recLast = recordAt;
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, hand.target);
         glDisable(GL_SCISSOR_TEST);
         glViewport(0, 0, recWidth, recHeight);
         glClearColor(0, 0, 0, 1);
@@ -648,16 +717,69 @@ private:
             glReadPixels(recWidth / 2, recHeight / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, middle);
             probed = (middle[0] << 16) | (middle[1] << 8) | middle[2];
         }
-        using Stamp = EGLBoolean (*)(EGLDisplay, EGLSurface, EGLnsecsANDROID);
-        static const auto stamp = reinterpret_cast<Stamp>(eglGetProcAddress("eglPresentationTimeANDROID"));
-        if (stamp) stamp(display, recSurface, EGLnsecsANDROID(recordAt * 1e9));
-        eglSwapBuffers(display, recSurface);
-        back();
+        if (hand.fence) glDeleteSync(hand.fence);
+        hand.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        glFlush();
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        hand.at = recordAt;
+        {
+            std::lock_guard<std::mutex> hold(recLock);
+            recReady = slot;
+        }
+        recWake.notify_all();
         recCost += (now() - began - recCost) * 0.1;
     }
 
-    // Our own context on the screen again, when there is one.
-    void back() { if (surface != EGL_NO_SURFACE) eglMakeCurrent(display, surface, surface, context); }
+    // The replay's thread: each newest small picture into the encoder's surface, stamped with its time. `started` is 1
+    // when it can draw there, -1 when it can't.
+    void recordLoop(int &started) {
+        const bool ok = eglMakeCurrent(display, recSurface, recSurface, recContext);
+        {
+            std::lock_guard<std::mutex> hold(recLock);
+            started = ok ? 1 : -1;
+        }
+        recWake.notify_all();
+        if (!ok) return;
+        // Nothing is shown on this surface: it is handed to the encoder as soon as it is drawn.
+        eglSwapInterval(display, 0);
+        const GLuint copy = glCreateProgram();
+        glAttachShader(copy, shader(GL_VERTEX_SHADER, plainCorners));
+        glAttachShader(copy, shader(GL_FRAGMENT_SHADER, R"(#version 300 es
+precision mediump float;
+uniform sampler2D picture;
+in vec2 uv;
+out vec4 colour;
+void main() { colour = vec4(texture(picture, uv).rgb, 1.0); })"));
+        glLinkProgram(copy);
+        using Stamp = EGLBoolean (*)(EGLDisplay, EGLSurface, EGLnsecsANDROID);
+        static const auto stamp = reinterpret_cast<Stamp>(eglGetProcAddress("eglPresentationTimeANDROID"));
+        while (true) {
+            int slot;
+            {
+                std::unique_lock<std::mutex> hold(recLock);
+                recWake.wait(hold, [this] { return recQuit || recReady >= 0; });
+                if (recQuit) break;
+                slot = recReady;
+                recReady = -1;
+                recReading = slot;
+            }
+            const Hand &hand = hands[slot];
+            if (hand.fence) glWaitSync(hand.fence, 0, GL_TIMEOUT_IGNORED);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, recWidth, recHeight);
+            glUseProgram(copy);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, hand.colour);
+            glUniform1i(glGetUniformLocation(copy, "picture"), 0);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            if (stamp) stamp(display, recSurface, EGLnsecsANDROID(hand.at * 1e9));
+            eglSwapBuffers(display, recSurface);
+            std::lock_guard<std::mutex> hold(recLock);
+            recReading = -1;
+        }
+        glDeleteProgram(copy);
+        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    }
 
     ANativeWindow *recWindow = nullptr;
     EGLSurface recSurface = EGL_NO_SURFACE;
