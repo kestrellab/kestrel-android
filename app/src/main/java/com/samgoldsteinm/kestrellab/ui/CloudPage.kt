@@ -38,6 +38,7 @@ import com.samgoldsteinm.kestrellab.Page
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.sync.Cloud
 import com.samgoldsteinm.kestrellab.sync.CloudPlace
+import com.samgoldsteinm.kestrellab.sync.Dropbox
 import com.samgoldsteinm.kestrellab.sync.Google
 import com.samgoldsteinm.kestrellab.sync.PcSync
 import com.samgoldsteinm.kestrellab.sync.SyncLog
@@ -75,6 +76,12 @@ fun CloudScreen() {
             if (place == null) {
                 LinkRow("Google Drive", "The \"Kestrel Lab Sync\" folder your iPhone or PC syncs to") {
                     try { account.launch(Google.chooser()) } catch (_: ActivityNotFoundException) { App.notice = "This device has no Google accounts." }
+                }
+                LinkRow("Dropbox", if (Dropbox.configured) "Sign in on Dropbox's own page. The same app folder as your iPhone's Dropbox sync"
+                    else "Not set up in this build yet") {
+                    if (!Dropbox.configured) App.notice = "Dropbox sign-in needs Kestrel Lab's Dropbox app key, which this build doesn't have yet."
+                    else try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Dropbox.begin())) }
+                        catch (_: ActivityNotFoundException) { App.notice = "This device has no web browser for Dropbox's sign-in page." }
                 }
                 LinkRow("A folder", "On this device, an SD card, or a folder another app keeps in step with a cloud") {
                     try { folder.launch(null) } catch (_: ActivityNotFoundException) { App.notice = "This device has no folder picker." }

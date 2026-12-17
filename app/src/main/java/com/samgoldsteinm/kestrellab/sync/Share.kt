@@ -1146,6 +1146,58 @@ abstract class Syncer(private val memoryName: String) : Source {
             }
         }
 
+        // Console save folders and memory cards (ConsoleSlots), slot by slot as the iPhone syncs them. One missing here is
+        // never taken for one the player deleted: a game taken out of the library takes its folder with it.
+        val filesRoot = KestrelApp.context.filesDir
+        val keyOfGame = here.entries.associate { (key, game) -> game.id to key }
+        val spots = runCatching { ConsoleSlots.spots(filesRoot, games) { keyOfGame[it.id] } }.getOrElse { Log.w(TAG, "console saves", it); emptyList() }
+            .associateBy { it.key to it.slot }
+        val consoleLooked = HashMap<Pair<String, String>, Map<String, Blob>>()
+        fun consoleFiles(spot: ConsoleSlots.Spot) = ConsoleSlots.newest(spot)?.let { ConsoleSlots.files(it, spot.rule.single, ::systemPrint) }.orEmpty()
+        fun recordSlot(key: String, slot: String, files: Map<String, Blob>, date: Double, parents: List<Revision>) {
+            if (key != ConsoleSlots.KEY) return record(key, files, date, parents, slot)
+            val clock = Slots.next(me, parents, published(key, slot))
+            own.saves.getOrPut(key) { sortedMapOf() }[slot] = Revision(UUID.randomUUID().toString().uppercase(), me, name, clock, date, files)
+        }
+        for ((at, spot) in spots) {
+            val (key, slot) = at
+            if (spot.places.any { App.playing?.id == it.game.id }) continue
+            val newest = ConsoleSlots.newest(spot) ?: continue
+            val files = runCatching { consoleFiles(spot) }.getOrNull() ?: continue
+            consoleLooked[at] = files
+            if (files.isEmpty()) continue
+            val basis = memory.seen[Slots.seen(key, slot)]?.let(Catalog::revision)
+            val versions = heads(key, slot)
+            val listedHere = published(key, slot)
+            val told = listedHere?.files == files && !(basis != null && basis.includes(listedHere))
+            val lost = basis != null && versions.none { it.includes(basis) }
+            val time = ConsoleSlots.changed(newest)
+            val owner = if (key == ConsoleSlots.KEY) null else library[key]
+            fun upload() = files.forEach { (file, blob) ->
+                if (folder.find(blob) == null) {
+                    val source = if (spot.rule.single) newest.file else File(newest.file, file)
+                    folder.put(Layout.slotFile(owner, name, time, blob.hash, slot, file), blob) { source.inputStream() }
+                }
+            }
+            if ((basis?.files != files || lost) && !told && versions.none { it.files == files } && ConsoleSlots.valid(slot, key, files)) {
+                try {
+                    upload()
+                    recordSlot(key, slot, files, Revision.dateOf(time), listOfNotNull(basis))
+                } catch (error: SyncProblem) {
+                    if (error is SyncStopped) throw error
+                    Log.w(TAG, "a console save wasn't sent: ${error.message}")
+                    continue
+                }
+            }
+            if (published(key, slot)?.files == files) runCatching { upload() }
+        }
+        // The one the player chose, where two devices changed a console save apart.
+        if (choice != null && ConsoleSlots.isSlot(choice.first.slot, choice.first.game)) {
+            val (conflict, version) = choice
+            val now = heads(conflict.game, conflict.slot)
+            if (now.map { it.id } == conflict.versions.map { it.id }) now.firstOrNull { it.id == version.id }?.let { recordSlot(conflict.game, conflict.slot, it.files, it.date, now) }
+        }
+
         // A game both devices have was only offered, for its saves. Asked for, or with a device that can't ask, it is sent.
         for (key in held.keys.toList()) {
             if (!sendsGames || waits && key !in askedGames) continue
@@ -1315,6 +1367,61 @@ abstract class Syncer(private val memoryName: String) : Source {
                 staged.values.forEach { it.delete() }
                 if (!idle || !done) continue
                 say("${game.title}: ${Slots.title(slot).lowercase()} from ${winner.device}")
+            }
+            if (memory.seen[seenAs] != Catalog.revision(winner)) remember { it.copy(seen = it.seen + (seenAs to Catalog.revision(winner))) }
+        }
+
+        // The other devices' console saves, put in every game folder here that keeps them.
+        val consoleSlots = LinkedHashSet<Pair<String, String>>(spots.keys)
+        for (slots in others.flatMap { listOf(it.catalog.saves, it.held?.saves) } + listOf(own.saves, held)) slots.orEmpty().forEach { (key, all) ->
+            if (key == ConsoleSlots.KEY || key in here) all.keys.filter { ConsoleSlots.isSlot(it, key) }.forEach { consoleSlots += key to it }
+        }
+        for (at in consoleSlots) {
+            val (key, slot) = at
+            val versions = heads(key, slot)
+            val first = versions.firstOrNull() ?: continue
+            val spot = spots[at]
+            val title = if (key == ConsoleSlots.KEY) "Console storage" else library[key]?.title ?: continue
+            if (versions.any { it.files != first.files }) {
+                open += Conflict(key, title, versions, slot)
+                continue
+            }
+            val winner = first.copy(clock = joined(versions))
+            // A save deleted on another device stays here.
+            if (winner.files.isEmpty() || !ConsoleSlots.valid(slot, key, winner.files)) continue
+            val seenAs = Slots.seen(key, slot)
+            val now = if (spot == null) emptyMap() else runCatching { consoleFiles(spot) }.getOrNull() ?: continue
+            if (now != winner.files) {
+                if (spot != null && now != consoleLooked[at]) {
+                    if (spot.places.none { App.playing?.id == it.game.id }) again = true
+                    continue
+                }
+                val single = ConsoleSlots.rule(slot, key)?.first?.single ?: continue
+                val targets = ConsoleSlots.targets(filesRoot, key, slot, spot, games, here[key])
+                if (targets.isEmpty()) continue
+                val staging = File(KestrelApp.context.cacheDir, "received-console").apply { deleteRecursively(); mkdirs() }
+                try {
+                    val staged = winner.files.entries.mapIndexed { i, (file, blob) -> file to File(staging, "$i").also { folder.fetch(blob, it) } }.toMap()
+                    var all = true
+                    for (place in targets) {
+                        var done = false
+                        val idle = Session.withSaves(place.game.id) {
+                            // Played in the meantime: what is there now is newer, and is dealt with next time.
+                            val latest = if (place.file.exists()) ConsoleSlots.files(place, single, ::systemPrint) else emptyMap()
+                            if (spot != null && latest != now && latest != winner.files) return@withSaves
+                            ConsoleSlots.install(place, single, staged, winner.time)
+                            done = true
+                        }
+                        if (!idle || !done) all = false
+                    }
+                    if (!all) continue
+                } catch (error: IOException) {
+                    Log.w(TAG, "a console save wasn't put in place: ${error.message}")
+                    continue
+                } finally {
+                    staging.deleteRecursively()
+                }
+                say("${Slots.title(slot)} from ${winner.device}")
             }
             if (memory.seen[seenAs] != Catalog.revision(winner)) remember { it.copy(seen = it.seen + (seenAs to Catalog.revision(winner))) }
         }

@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       only:
-        description: Run only this part of the self-test (features, access, touch-editor, controllers, skins, netplay, netplay-large, link, phone, tv, quick-close, match-boots, match-shaders); the build is not released
+        description: Run only this part of the self-test (features, access, touch-editor, controllers, skins, sync, netplay, netplay-large, link, phone, tv, quick-close, match-boots, match-shaders); the build is not released
         type: string
         default: ''
 
@@ -240,6 +240,7 @@ jobs:
           KESTREL_SIGNING_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           KESTREL_BUILD: ${{ github.run_number }}
           STEAMGRIDDB_KEY: ${{ secrets.STEAMGRIDDB_KEY }}
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
           SCREENSCRAPER_DEV_ID: ${{ secrets.SCREENSCRAPER_DEV_ID }}
           SCREENSCRAPER_DEV_PASSWORD: ${{ secrets.SCREENSCRAPER_DEV_PASSWORD }}
         run: |

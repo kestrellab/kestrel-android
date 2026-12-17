@@ -27,7 +27,7 @@ object Slots {
     fun seen(key: String, slot: String) = if (slot == BATTERY) key else "$key/$slot"
 
     /** The words for a slot in the folder's file names and on screen, as the iPhone's. */
-    fun title(slot: String): String = when {
+    fun title(slot: String): String = ConsoleSlots.title(slot) ?: when {
         slot == BATTERY -> "Battery save"
         slot.startsWith("manual-") -> "Save slot " + slot.removePrefix("manual-")
         slot.startsWith("auto-") -> "Auto save " + slot.removePrefix("auto-")

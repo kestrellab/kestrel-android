@@ -122,6 +122,8 @@ sealed interface Page {
     data object SystemFiles : Page
     data object Wifi : Page
     data object Drive : Page
+    /** Settings › Library › Games from Google Drive: any folder there, looked through for games to add. */
+    data object DriveGames : Page
     /** What to bring from the iPhone, or to send to it: the list of consoles, or one of them. */
     data class WifiGet(val system: String? = null, /** From Google Drive, not over Wi-Fi. */ val drive: Boolean = false,
                        /** From Cloud Sync's folder. */ val cloud: Boolean = false) : Page

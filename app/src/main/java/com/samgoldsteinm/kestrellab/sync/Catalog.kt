@@ -263,6 +263,24 @@ object Layout {
         return "Saves/${console(game.system)}/${clean(game.title, "Untitled")}/${clean(Slots.title(slot), "Save")} - ${clean(device, "Device")} - $stamp [$hash]$ending"
     }
 
+    /**
+     * A file of a console save or memory card (ConsoleSlots), as the iPhone names it: under its game, or for the console's own
+     * saves under "Console storage"; a file of a save folder adds its name to the slot's words.
+     */
+    fun slotFile(game: SharedGame?, device: String, time: Long, hash: String, slot: String, file: String): String {
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date(time))
+        val folder = game?.let { "${console(it.system)}/${clean(it.title, "Untitled")}" } ?: "Console storage"
+        var what = Slots.title(slot)
+        var ending = ""
+        if (file != "save") {
+            val name = file.substringAfterLast('/')
+            val dot = name.lastIndexOf('.')
+            what += " · " + if (dot > 0) name.substring(0, dot) else name
+            if (dot > 0) ending = "." + clean(name.substring(dot + 1), "bin")
+        }
+        return "Saves/$folder/${clean(what, "Save")} - ${clean(device, "Device")} - $stamp [$hash]$ending"
+    }
+
     /** One of the player's BIOS or system files. */
     fun system(file: String, hash: String): String = extra("BIOS", file, hash)
 

@@ -40,6 +40,7 @@ fun AddingGamesScreen() {
             LinkRow("Choose files") { games.files() }
             LinkRow("Add a folder") { games.folder() }
             LinkRow("Add files", "Saves, save states, texture packs and system files too") { App.open(Page.AddFiles) }
+            LinkRow("Games from Google Drive", "Any folder in your Drive") { App.open(Page.DriveGames) }
         }
         Card("System files", "Only from consoles of your own.") {
             Txt("Most consoles need nothing but the game. A few need a file from the console itself, such as its startup program (BIOS), firmware or keys, and some games " +

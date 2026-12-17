@@ -35,6 +35,8 @@ private class Busy(val wait: Long?, message: String) : IOException(message)
  */
 object Google {
     private const val SCOPE = "oauth2:https://www.googleapis.com/auth/drive.file"
+    /** Reading the whole Drive, for Add games › Google Drive (DriveGames), as the iPhone's GoogleDriveGames asks. */
+    const val READ_ALL = "oauth2:https://www.googleapis.com/auth/drive.readonly"
     private const val KIND = "com.google"
     private const val TAG = "kestrel-drive"
 
@@ -45,25 +47,25 @@ object Google {
     /** Android's list of the accounts on this device. Choosing one lets this app use it. */
     fun chooser(): Intent = AccountManager.newChooseAccountIntent(null, null, arrayOf(KIND), null, null, null, null)
 
-    @Volatile private var last: String? = null
-    fun forget() { last = null }
+    private val last = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun forget() { last.clear() }
 
     /** Never on the main thread. */
     @Synchronized
-    private fun pass(account: String, refused: String?): String {
-        last?.let { if (it != refused) return it }
-        passes?.let { give -> return give(refused != null).also { last = it } }
+    private fun pass(account: String, refused: String?, scope: String = SCOPE): String {
+        last[scope]?.let { if (it != refused) return it }
+        passes?.let { give -> return give(refused != null).also { last[scope] = it } }
         val manager = AccountManager.get(KestrelApp.context)
         if (refused != null) manager.invalidateAuthToken(KIND, refused)
         val answer = try {
-            manager.getAuthToken(Account(account, KIND), SCOPE, Bundle(), false, null, null).result
+            manager.getAuthToken(Account(account, KIND), scope, Bundle(), false, null, null).result
         } catch (_: OperationCanceledException) {
             throw SyncProblem("Google didn't give access. Look again to try once more.")
         } catch (error: AuthenticatorException) {
             Log.w(TAG, "no pass", error)
             throw SyncProblem("Google doesn't accept Kestrel Lab on this device yet. It can take a few hours after the app is added to the Google project. (${error.message})")
         }
-        answer.getString(AccountManager.KEY_AUTHTOKEN)?.let { last = it; return it }
+        answer.getString(AccountManager.KEY_AUTHTOKEN)?.let { last[scope] = it; return it }
         @Suppress("DEPRECATION")
         val question = answer.getParcelable<Intent>(AccountManager.KEY_INTENT) ?: throw SyncProblem("Google didn't give access. Look again to try once more.")
         // With this flag the answer would come back before the question was asked.
@@ -72,10 +74,10 @@ object Google {
     }
 
     /** One request. `from`: the first byte wanted; the answer says whether the service kept to that. */
-    fun <T> open(account: String, path: String, from: Long = 0, use: (InputStream, Boolean) -> T): T {
+    fun <T> open(account: String, path: String, from: Long = 0, scope: String = SCOPE, use: (InputStream, Boolean) -> T): T {
         var refused: String? = null
         while (true) {
-            val pass = pass(account, refused)
+            val pass = pass(account, refused, scope)
             val connection = URL(host + path).openConnection() as HttpURLConnection
             try {
                 connection.connectTimeout = 20_000
@@ -126,10 +128,10 @@ object Google {
     }
     private const val TRIES = 5
 
-    suspend fun text(account: String, path: String): String {
+    suspend fun text(account: String, path: String, scope: String = SCOPE): String {
         var text = ""
         patiently {
-            text = open(account, path) { input, _ -> input.readBytes().decodeToString() }
+            text = open(account, path, scope = scope) { input, _ -> input.readBytes().decodeToString() }
             true
         }
         return text

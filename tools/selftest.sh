@@ -106,6 +106,8 @@ run touch-editor 600
 run controllers 900
 # Imported controller skins, our own (tools/make_test_skin.py): upright, sideways, the DS's two screens.
 run skins 600
+# Console save folders and memory cards through Cloud Sync to a Dropbox stand-in, and games from anywhere in Google Drive.
+run sync 600
 # The online test's recordings: lines starting NET, for docs/online-cores.md.
 run netplay 1200
 take_dumps
@@ -117,4 +119,4 @@ run link 600
 # The same library on an upright phone.
 device shell wm size 1080x2340; device shell wm density 420; sleep 4
 run phone 600
-grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/features.txt" && grep -q '^DONE 0' "$out/finishing.txt" && grep -q '^DONE 0' "$out/access.txt" && grep -q '^DONE 0' "$out/touch-editor.txt" && grep -q '^DONE 0' "$out/controllers.txt" && grep -q '^DONE 0' "$out/phone.txt"
+grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/features.txt" && grep -q '^DONE 0' "$out/finishing.txt" && grep -q '^DONE 0' "$out/access.txt" && grep -q '^DONE 0' "$out/touch-editor.txt" && grep -q '^DONE 0' "$out/sync.txt" && grep -q '^DONE 0' "$out/controllers.txt" && grep -q '^DONE 0' "$out/phone.txt"

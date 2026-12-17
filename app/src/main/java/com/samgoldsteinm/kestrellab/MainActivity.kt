@@ -303,6 +303,7 @@ private fun Root() {
                         is Page.WifiGet -> WifiGetScreen(page.system, page.drive, page.cloud)
                         Page.Cloud -> com.samgoldsteinm.kestrellab.ui.CloudScreen()
                         Page.Drive -> DriveScreen()
+                        Page.DriveGames -> com.samgoldsteinm.kestrellab.ui.DriveGamesScreen()
                         is Page.WifiSend -> WifiSendScreen(page.system, page.cloud)
                         Page.WhatsNew -> com.samgoldsteinm.kestrellab.ui.WhatsNewScreen()
                         Page.Labs -> com.samgoldsteinm.kestrellab.ui.LabsScreen()

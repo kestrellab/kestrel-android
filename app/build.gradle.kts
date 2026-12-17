@@ -25,6 +25,12 @@ android {
         buildConfigField("String", "BUILD_NUMBER", "\"${System.getenv("KESTREL_BUILD").orEmpty().filter { it.isDigit() }}\"")
         // SteamGridDB's login for wide art, from CI's secrets. Without it covers are enlarged instead.
         buildConfigField("String", "STEAMGRIDDB_KEY", "\"${System.getenv("STEAMGRIDDB_KEY").orEmpty().filter { it.isLetterOrDigit() }}\"")
+        // Dropbox's app key for Cloud Sync, from CI's DROPBOX_APP_KEY secret: public by design for a sign-in with PKCE, and the
+        // iPhone's, so both reach the same app folder. Without it Dropbox says it isn't set up. Its sign-in comes back to
+        // db-<key>://2/token, as on the iPhone.
+        val dropbox = System.getenv("DROPBOX_APP_KEY").orEmpty().filter { it.isLetterOrDigit() }
+        buildConfigField("String", "DROPBOX_APP_KEY", "\"$dropbox\"")
+        manifestPlaceholders["dropboxScheme"] = "db-" + dropbox.ifEmpty { "unset" }
         // ScreenScraper's login for this program, for finding manuals. In base64, because a password may hold any sign.
         for ((field, secret) in listOf("SCREENSCRAPER_ID" to "SCREENSCRAPER_DEV_ID", "SCREENSCRAPER_PASSWORD" to "SCREENSCRAPER_DEV_PASSWORD"))
             buildConfigField("String", field, "\"${Base64.getEncoder().encodeToString(System.getenv(secret).orEmpty().toByteArray())}\"")

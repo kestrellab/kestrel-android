@@ -18,7 +18,7 @@ import kotlinx.serialization.json.Json
 /** Where Cloud Sync keeps the folder. The PC's key is a secret: this is kept out of backups, and never logged. */
 @Serializable
 data class CloudPlace(
-    /** `drive`, `folder` or `pc`. */
+    /** `drive`, `dropbox`, `folder` or `pc`. */
     val kind: String,
     /** The Google account, by its address. */
     val account: String? = null,
@@ -30,6 +30,8 @@ data class CloudPlace(
     val host: String? = null,
     val phone: String? = null,
     val key: String? = null,
+    /** Dropbox: the lasting pass from the player's sign-in. A secret like the PC's key. */
+    val token: String? = null,
     /** BIOS, system files and firmware go both ways with every sync, as the owner asked (notes/drive-sync-system-files.md). */
     val bios: Boolean = true,
     /** Seconds since 1970 of the last sync that went through. */
@@ -38,6 +40,7 @@ data class CloudPlace(
     val title get() = when (kind) {
         DRIVE -> "Google Drive" + (account?.let { " ($it)" } ?: "")
         FOLDER -> folderName ?: "A folder on this device"
+        DROPBOX -> "Dropbox"
         else -> pc ?: "Your PC"
     }
 
@@ -45,6 +48,7 @@ data class CloudPlace(
         const val DRIVE = "drive"
         const val FOLDER = "folder"
         const val PC = "pc"
+        const val DROPBOX = "dropbox"
     }
 }
 
@@ -86,6 +90,7 @@ object Cloud : Syncer("cloud.json") {
         val place = place ?: throw SyncProblem("Cloud Sync is off.")
         return when (place.kind) {
             CloudPlace.DRIVE -> DriveStore(place.account ?: throw SyncProblem("Connect Google Drive again."))
+            CloudPlace.DROPBOX -> DropboxStore(place.token ?: throw SyncProblem("Connect Dropbox again."))
             CloudPlace.FOLDER -> FolderStore(Uri.parse(place.folder ?: throw SyncProblem("Choose the folder again.")))
             else -> {
                 val key = place.key?.bytes() ?: throw SyncProblem("Pair this device with your PC again.")
@@ -135,7 +140,7 @@ object Cloud : Syncer("cloud.json") {
     // ---- Connecting ---------------------------------------------------------------------------------------------------
 
     private fun connect(place: CloudPlace) {
-        if (this.place?.let { it.kind != place.kind || it.account != place.account || it.folder != place.folder || it.pc != place.pc } != false) forgetFolder()
+        if (this.place?.let { it.kind != place.kind || it.account != place.account || it.folder != place.folder || it.pc != place.pc || it.token != place.token } != false) forgetFolder()
         keep(place)
         SyncLog.write("connected to ${place.kind}")
         sync()
@@ -144,6 +149,12 @@ object Cloud : Syncer("cloud.json") {
     fun connectDrive(account: String) {
         Google.forget()
         connect(CloudPlace(CloudPlace.DRIVE, account = account, bios = place?.bios ?: true))
+    }
+
+    /** Dropbox's lasting pass, from the player's sign-in on Dropbox's own page. */
+    fun connectDropbox(token: String) {
+        Dropbox.forget()
+        connect(CloudPlace(CloudPlace.DROPBOX, token = token, bios = place?.bios ?: true))
     }
 
     /** The question was answered, with yes or no. */

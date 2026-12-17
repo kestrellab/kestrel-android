@@ -244,6 +244,7 @@ fun SettingsScreen() {
                     LinkRow("Add a folder of games") { add.folder() }
                     LinkRow("Add game files") { add.files() }
                     LinkRow("Add files", "Anything: games, system files, manuals, saves, save states and texture packs, each where it belongs") { App.open(Page.AddFiles) }
+                    LinkRow("Games from Google Drive", "Any folder in your Drive, looked through for games to download and add") { App.open(Page.DriveGames) }
                     if (Library.data.folders.isNotEmpty()) LinkRow("Look for new games", "Also done each time Kestrel Lab opens") { Library.rescan() }
                     LinkRow("System files", "Files from your own consoles, which some games need") { App.open(Page.SystemFiles) }
                 }
@@ -291,7 +292,7 @@ fun SettingsScreen() {
                 Card("Your iPhone", "Both devices have to be on the same Wi-Fi. Nothing goes through the internet.") {
                 LinkRow("Share with iPhone", if (Share.on) "On: games and saves go both ways" else "Send games and saves between this device and Kestrel Lab on an iPhone") { App.open(Page.Wifi) }
                 }
-                Card("Cloud Sync", "Saves, states and system files in step with your iPhone and PC, through Google Drive, a folder you choose, or your PC.") {
+                Card("Cloud Sync", "Saves, states and system files in step with your iPhone and PC, through Google Drive, Dropbox, a folder you choose, or your PC.") {
                     LinkRow("Cloud Sync", Cloud.place?.let { place -> Cloud.problem ?: Cloud.status ?: place.title } ?: "Off") { App.open(Page.Cloud) }
                 }
                 Card("Google Drive", "Goes through the internet. Kestrel Lab sees only its own sync folder there, not your other files.") {

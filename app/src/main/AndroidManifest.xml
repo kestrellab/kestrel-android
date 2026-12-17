@@ -103,6 +103,22 @@
             </intent-filter>
         </activity>
 
+        <!-- Where Dropbox's sign-in page sends the player back (sync/Dropbox.kt): the iPhone's address, with the app's key. -->
+        <activity
+            android:name=".sync.DropboxDoor"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${dropboxScheme}" android:host="2" android:path="/token" />
+            </intent-filter>
+        </activity>
+
         <!-- Android's installer's answers for an update (sync/Updates.kt). -->
         <receiver android:name=".sync.UpdateReceiver" android:exported="false" />
 
