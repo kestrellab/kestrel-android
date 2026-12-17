@@ -124,6 +124,7 @@ object Cloud : Syncer("cloud.json") {
 
     override fun stopped(error: Exception): String {
         SyncLog.write("stopped: ${error.javaClass.simpleName}")
+        android.util.Log.w("kestrel-sync", "stopped", error)
         return if (error is java.io.IOException) "The connection was lost part of the way. What has arrived is kept: sync again to carry on."
             else "Cloud Sync stopped part of the way. It carries on with the next sync."
     }
