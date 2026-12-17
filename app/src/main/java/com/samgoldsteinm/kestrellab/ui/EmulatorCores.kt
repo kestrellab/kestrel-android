@@ -1,6 +1,8 @@
 package com.samgoldsteinm.kestrellab.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.rounded.Check
+import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.emulation.CoreChoice
 import com.samgoldsteinm.kestrellab.emulation.GameSettings
 import com.samgoldsteinm.kestrellab.library.Game
@@ -43,5 +45,23 @@ fun CoreRow(game: Game) {
         GameSettings[game].core, "Used the next time this game starts. Online play uses ${CoreChoice.options(system).first().name}.",
         header = { Txt(CoreChoice.switchNote(system), 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f)) }) {
         GameSettings.change(game) { copy(core = it) }
+    }
+}
+
+/** A game's core as menu entries (holding a game): Settings' default or one of the console's cores, the chosen one ticked. */
+@Composable
+fun CoreEntries(game: Game, close: () -> Unit) {
+    val system = game.system
+    val choices = androidx.compose.runtime.produceState(CoreChoice.options(system), game.id) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CoreChoice.options(game) }
+    }.value
+    val own = GameSettings[game].core
+    androidx.compose.material3.DropdownMenuItem({ Txt(CoreChoice.switchNote(system), 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f)) }, {}, enabled = false)
+    (listOf<Pair<String?, String>>(null to "Use default (${CoreChoice.defaultTitle(system)})") + choices.map { it.core to it.name }).forEach { (core, name) ->
+        androidx.compose.material3.DropdownMenuItem({ Txt(name, 15f, weight = 600) }, {
+            GameSettings.change(game) { copy(core = core) }
+            App.notice = "$name: used the next time ${game.title} starts."
+            close()
+        }, trailingIcon = { if (own == core) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Check, null) })
     }
 }

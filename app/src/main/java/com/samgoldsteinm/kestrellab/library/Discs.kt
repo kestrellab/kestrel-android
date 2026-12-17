@@ -83,9 +83,11 @@ object Discs {
             // A program on its own, as homebrew comes.
             "dol" -> named ?: Plays(GameSystem.GameCube)
             "chd" -> {
-                // Compressed, so only its description is readable: a GD-ROM is always Dreamcast, a CD could be several.
+                // A GD-ROM is always Dreamcast, as its description says. A CD could be several: its first sectors, unpacked,
+                // tell a Sega CD from a Saturn, as on the iPhone (CHDFirstSector), and a PlayStation or Neo Geo CD's own files.
                 val described = channel(uri, ::chdTracks).orEmpty()
-                if ("CHGD" in described || "CHGT" in described) Plays(GameSystem.Dreamcast) else named ?: Unclear
+                if ("CHGD" in described || "CHGT" in described) Plays(GameSystem.Dreamcast)
+                else chdSniff(uri)?.takeIf { it is Plays } ?: named ?: Unclear
             }
             "cue" -> {
                 val track = firstTrack(uri) ?: return NotAGame
@@ -149,6 +151,21 @@ object Discs {
         val at = when (start.text(0, 4)) { "RVZ\u0001", "WIA\u0001" -> 0x58L; "WBFS" -> 0x200L; "CISO" -> 0x8000L; else -> 0L }
         file.part(at, 6).text(0, 6)
     }?.takeIf { code -> code.length == 6 && code.all { it in 'A'..'Z' || it in '0'..'9' } }
+
+    /** What a CHD's first sectors say, read through libchdr into a scratch file that sniff reads as a disc of whole sectors. */
+    private fun chdSniff(uri: Uri): Kind? = runCatching {
+        val sectors = KestrelApp.context.contentResolver.openFileDescriptor(uri, "r")?.use {
+            com.samgoldsteinm.kestrellab.emulation.Native.chdSectors(it.fd, 0, CHD_SECTORS)
+        } ?: return@runCatching null
+        val scratch = java.io.File.createTempFile("chd", ".bin", KestrelApp.context.cacheDir)
+        try {
+            scratch.writeBytes(sectors)
+            FileInputStream(scratch).channel.use(::sniff)
+        } finally { scratch.delete() }
+    }.getOrNull()
+
+    /** Enough of a CD for its header, its volume descriptor (sector 16) and, on most discs, its top folder. */
+    private const val CHD_SECTORS = 64
 
     /** The names of a CHD's metadata entries. */
     private fun chdTracks(file: FileChannel): String {

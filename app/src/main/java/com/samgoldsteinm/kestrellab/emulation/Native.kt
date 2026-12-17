@@ -106,6 +106,8 @@ object Native {
     external fun raLeaderboards(): String
     external fun raFetch(board: Int, around: Boolean, count: Int)
     external fun motion(ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
+    /** `count` 2352-byte sectors of a CHD CD image from frame `first` (cpp/chd_sectors.cpp), or null. The descriptor stays the caller's. */
+    external fun chdSectors(fd: Int, first: Int, count: Int): ByteArray?
     /** The loudest sample played so far, for the self-test. */
     external fun peak(): Int
     external fun coreName(): String

@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +63,9 @@ fun AddFilesScreen() {
     var job by remember { mutableStateOf<Job?>(null) }
     val chosen = remember { mutableStateMapOf<AddFiles.Item, Game>() }
     val consoles = remember { mutableStateMapOf<AddFiles.GameItem, GameSystem>() }
+    // Names the player gave games in the list, and the one being named.
+    val titles = remember { mutableStateMapOf<AddFiles.GameItem, String>() }
+    var naming by remember { mutableStateOf<AddFiles.GameItem?>(null) }
     val passwords = remember { mutableStateMapOf<AddFiles.Locked, String>() }
     DisposableEffect(Unit) { onDispose { job?.cancel(); KestrelApp.scope.launch(Dispatchers.IO) { AddFiles.discard() } } }
 
@@ -70,7 +77,7 @@ fun AddFilesScreen() {
         working = true
         progress = null
         message = "Looking at ${if (folder != null) "the folder" else if (files.size == 1) "the file" else "${files.size} files"}…"
-        if (!more) { chosen.clear(); consoles.clear(); review = null }
+        if (!more) { chosen.clear(); consoles.clear(); titles.clear(); review = null }
         job = KestrelApp.scope.launch {
             if (!more) withContext(Dispatchers.IO) { AddFiles.discard() }
             val result = try { AddFiles.scan(files, folder, passwords, ::tell) }
@@ -101,14 +108,16 @@ fun AddFilesScreen() {
         val now = review ?: return
         val games = consoles.toMap()
         val what = chosen.toMap()
+        val names = titles.toMap()
         working = true
         KestrelApp.scope.launch {
             message = try {
-                AddFiles.commit(now, games, what) { words -> KestrelApp.scope.launch(Dispatchers.Main) { message = words } }.also { Share.sync() }
+                AddFiles.commit(now, games, what, { words -> KestrelApp.scope.launch(Dispatchers.Main) { message = words } }, names).also { Share.sync() }
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { "Not everything could be put in place. There may not be enough space." }
             review = null
             chosen.clear()
             consoles.clear()
+            titles.clear()
             working = false
         }
     }
@@ -162,18 +171,20 @@ fun AddFilesScreen() {
 
         val games = review?.games.orEmpty()
         if (games.isNotEmpty()) {
-            Card("Games found", "Tap one to change its console or leave it out. Nothing is added until you press Add.") {
+            Card("Games found", "Tap one to change its name or console, or to leave it out. Nothing is added until you press Add.") {
                 games.forEach { item ->
                     val console = consoles[item]
-                    val title = item.game?.title ?: com.samgoldsteinm.kestrellab.library.Library.titleOf(item.name.substringAfterLast(" › ").substringAfterLast('/'))
+                    val found = item.game?.title ?: com.samgoldsteinm.kestrellab.library.Library.titleOf(item.name.substringAfterLast(" › ").substringAfterLast('/'))
+                    val title = titles[item] ?: found
                     val detail = when {
                         console == null && item.game == null -> "${item.name}. Not added: choose its console"
                         console == null -> "${item.name}. Left out"
                         item.guessed -> "${item.name}. ${console.label}, a guess from the file: check it"
                         else -> "${item.name}. ${console.label}"
                     }
-                    LinkRow(title, detail) { choosingGame = if (choosingGame === item) null else item }
+                    ReviewRow(item, title, console, detail) { choosingGame = if (choosingGame === item) null else item }
                     if (choosingGame === item) Column(Modifier.fillMaxWidth().padding(start = 16.dp)) {
+                        ChoiceRow("Change its name…", if (titles[item] != null) "Found as $found" else "", false) { naming = item }
                         ChoiceRow("Don't add it", "", console == null) { consoles.remove(item); choosingGame = null }
                         item.consoles.forEach { system ->
                             ChoiceRow(system.label, "", console == system) { consoles[item] = system; choosingGame = null }
@@ -217,5 +228,45 @@ fun AddFilesScreen() {
             }
             if (left.size > 40) Txt("And ${left.size - 40} more.", 13f, weight = 500, colour = Wafer.copy(alpha = 0.7f))
         }
+    }
+    naming?.let { item ->
+        var name by remember(item) { mutableStateOf(titles[item] ?: item.game?.title ?: com.samgoldsteinm.kestrellab.library.Library.titleOf(item.name.substringAfterLast(" › ").substringAfterLast('/'))) }
+        androidx.compose.material3.AlertDialog({ naming = null }, {
+            androidx.compose.material3.TextButton({
+                if (name.isNotBlank()) titles[item] = name.trim()
+                naming = null
+            }) { Txt("Use this name", 15f, colour = colours.v) }
+        }, dismissButton = {
+            androidx.compose.foundation.layout.Row {
+                if (titles[item] != null) androidx.compose.material3.TextButton({ titles.remove(item); naming = null }) { Txt("Use the name found", 15f) }
+                androidx.compose.material3.TextButton({ naming = null }) { Txt("Cancel", 15f) }
+            }
+        }, title = { Txt("Name this game", 20f, weight = 800) }, text = {
+            Column {
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = TextStyle(fontFamily = Rounded, fontSize = 16.sp))
+                Txt("The name it has in the library. Its file isn't renamed.", 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(top = 8.dp))
+            }
+        })
+    }
+}
+
+/** A game in the list before adding: its cover (or its console's colours until it has one), its name and what was found. */
+@Composable
+private fun ReviewRow(item: AddFiles.GameItem, title: String, console: GameSystem?, detail: String, action: () -> Unit) {
+    val system = console ?: item.game?.system ?: item.consoles.firstOrNull() ?: GameSystem.Nes
+    val shown = remember(item, system) {
+        item.game?.copy(system = system) ?: Game("review:${item.name}", title, system, "", fileName = item.name.substringAfterLast('/'))
+    }
+    // A recognised game's cover is looked for as it would be on its page: it stays with the game once added.
+    androidx.compose.runtime.LaunchedEffect(shown.id) { if (item.game?.known != null) com.samgoldsteinm.kestrellab.Prefs.coverStyle.kind?.let { com.samgoldsteinm.kestrellab.library.Art.fetch(shown, it) } }
+    Row(Modifier.fillMaxWidth().tap(12.dp, lift = 1.01f, action = action).padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        GameArt(shown, Modifier.width(44.dp).aspectRatio(system.boxAspect.coerceIn(0.6f, 1.6f)).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)),
+            pixels = 200, mixed = false, star = false)
+        Column(Modifier.weight(1f)) {
+            Txt(title, 15f, weight = 600)
+            if (detail.isNotEmpty()) Txt(detail, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
+        }
+        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp),
+            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.5f))
     }
 }

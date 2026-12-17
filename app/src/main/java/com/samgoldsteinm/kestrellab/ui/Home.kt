@@ -935,6 +935,8 @@ private fun ShelfHeading(state: HomeState, games: List<Game>) {
         if (state.system == null && games.isNotEmpty()) {
             Txt(countLine(games.size, games.mapTo(mutableSetOf()) { it.system }.size), 14f, weight = 600, colour = Color.White.copy(alpha = 0.55f))
         }
+        // The Wii's Mii Channel, from the player's own Wii system backup (Settings › System files › Wii).
+        if (state.system == com.samgoldsteinm.kestrellab.library.GameSystem.Wii) MiiChannelButton(Modifier.padding(top = 10.dp))
     }
 }
 

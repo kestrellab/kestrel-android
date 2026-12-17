@@ -228,10 +228,28 @@ object Pads {
     fun isPadKey(event: KeyEvent) = KeyEvent.isGamepadButton(event.keyCode) || event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
         event.isFromSource(InputDevice.SOURCE_DPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
 
-    /** The first controller used is player 1, the next player 2, whatever order they were switched on in. */
+    /** The first controller used is player 1, the next player 2, whatever order they were switched on in; from player 2 while touch is player 1. */
     private fun holder(device: Int) = held.getOrPut(device) {
         seatsChanged++
-        Held((0..3).firstOrNull { port -> held.values.none { it.port == port } } ?: 3)
+        Held((if (touchFirst) 1..3 else 0..3).firstOrNull { port -> held.values.none { it.port == port } } ?: 3)
+    }
+
+    /**
+     * A game's "Touch controls for Player 1" (TouchPlayerOne): the touch buttons stay on screen and play as Player 1, and
+     * the controllers move up a seat, from Player 2. Set as a game starts; off again when it ends.
+     */
+    var touchFirst by mutableStateOf(false)
+        private set
+
+    fun touchFirst(on: Boolean) {
+        if (touchFirst == on) return
+        touchFirst = on
+        // Every seat lets go and moves up (or back down) one, in the same order; a fourth controller stays the fourth player.
+        val order = held.values.sortedBy { it.port }
+        for (port in order.map { it.port }.toSet()) Native.input(port, 0, 0, 0, 0, 0)
+        order.forEachIndexed { i, pad -> pad.keys = 0; pad.sticks = 0; pad.axes.fill(0); pad.left = 0; pad.right = 0; pad.port = minOf(i + if (on) 1 else 0, 3) }
+        seatsChanged++
+        send(held.values.firstOrNull { it.port == 0 })
     }
 
     /** True when the key was for the game. */

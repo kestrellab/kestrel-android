@@ -149,6 +149,8 @@ fun ConsoleGrid(state: GridState) {
                 if (narrow) StatusRow() else Logo(30.dp)
                 Spacer(Modifier.weight(1f))
                 if (!narrow) StatusRow()
+                // Who is Player 1, 2, 3 and their charge, as in the pause card; tapped, any of them can be made Player 1. Narrow, in the quick menu.
+                if (!narrow) SeatsBadge()
                 BarGlass {
                     BarButton(Symbols.Sliders, "Quick menu") { App.quickMenu = true }
                     AddButton()

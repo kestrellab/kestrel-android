@@ -157,7 +157,7 @@ fun Player(game: Game) {
         val right = cutout.getRight(density, direction)
         val top = cutout.getTop(density)
         val upright = size.height > size.width
-        val touch = !Pads.connected
+        val touch = !Pads.connected || Pads.touchFirst
         // A TV or monitor shows the game; this device keeps only the buttons.
         val tv = TvScreen.display?.takeIf { TvScreen.suits(game.system) }
         // The console's own housing around the picture, unless the player chose the glass buttons.
@@ -533,6 +533,15 @@ private fun PauseCard(game: Game) {
                                 val next = turn.next()
                                 GameSettings.change(game) { copy(lynxRotation = next) }
                                 App.notice = "Screen rotation: ${next.label}"
+                            }
+                        }
+                        // The 3DS's motion: from Player 1's controller when it has sensors, else this device; or off, lying still.
+                        if (game.system == GameSystem.N3ds) {
+                            val motion = com.samgoldsteinm.kestrellab.emulation.Motion
+                            Action(Icons.Rounded.ScreenRotation, "Motion", Modifier.weight(1f), value = motion.describe(), lit = motion.enabled) {
+                                motion.enabled = !motion.enabled
+                                App.notice = if (!motion.enabled) "Motion off: the 3DS lies still." else if (motion.describe() == "Controller")
+                                    "Motion on: tilt and turn your controller to move the 3DS." else "Motion on: tilt and turn this device to move the 3DS."
                             }
                         }
                         if (game.system == GameSystem.Vita) {

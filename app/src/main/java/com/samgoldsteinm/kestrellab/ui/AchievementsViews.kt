@@ -27,6 +27,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samgoldsteinm.kestrellab.emulation.Achievements
+import com.samgoldsteinm.kestrellab.emulation.AchievementRecords
+import androidx.compose.material.icons.rounded.EmojiEvents
 
 /** Settings › Playing: signing in to RetroAchievements. */
 @Composable
@@ -128,17 +130,55 @@ private fun Leaderboards(boards: List<Achievements.Leaderboard>) {
         modifier = Modifier.padding(top = 4.dp))
 }
 
-/** The game's achievements, unlocked ones first. */
+/** The game's achievements, unlocked ones first: the running game's, or a game's as last played (`kept`). */
 @Composable
-private fun AchievementRows() {
-    val list = remember { Achievements.list() }
+private fun AchievementRows(kept: List<Achievements.Achievement>? = null) {
+    val list = remember(kept) { kept ?: Achievements.list() }
     Txt("${list.count { it.unlocked }} of ${list.size} unlocked · ${list.filter { it.unlocked }.sumOf { it.points }} of ${list.sumOf { it.points }} points",
         13f, weight = 600, colour = Wafer.copy(alpha = 0.6f))
     list.forEach { item ->
-        Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        // On the game's page each row takes the controller's focus, so the list scrolls with it.
+        Column(Modifier.fillMaxWidth().then(if (kept != null) Modifier.tap(10.dp, lift = 1.01f) {} else Modifier).padding(vertical = 5.dp)) {
             Txt((if (item.unlocked) "✓ " else "") + item.title + " · ${item.points}", 15f, weight = if (item.unlocked) 700 else 600,
                 colour = if (item.unlocked) colours.v else Wafer)
             Txt(item.description + if (item.progress.isNotEmpty()) " (${item.progress})" else "", 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
         }
+    }
+}
+
+/** A game page's Achievements tile: how many are unlocked, as last played signed in. None shown for a game never played so. */
+@Composable
+fun AchievementsTile(game: com.samgoldsteinm.kestrellab.library.Game) {
+    if (Achievements.console(game.system) == 0) return
+    val record by androidx.compose.runtime.produceState<AchievementRecords.Record?>(null, game.id, AchievementRecords.changed) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AchievementRecords.of(game.id) }
+    }
+    val kept = record ?: return
+    GlassTile(androidx.compose.material.icons.Icons.Rounded.EmojiEvents, "Achievements", Modifier.fillMaxWidth(),
+        "${kept.unlocked} of ${kept.achievements.size} unlocked" + if (kept.leaderboards.isNotEmpty()) " · leaderboards" else "") {
+        com.samgoldsteinm.kestrellab.App.open(com.samgoldsteinm.kestrellab.Page.Achievements(game.id))
+    }
+}
+
+/** A game's achievements and leaderboards between games, from its page: the list as it was when last played. */
+@Composable
+fun AchievementsScreen(id: String) {
+    val game = com.samgoldsteinm.kestrellab.library.Library.game(id) ?: return
+    val record by androidx.compose.runtime.produceState<AchievementRecords.Record?>(null, id, AchievementRecords.changed) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AchievementRecords.of(id) }
+    }
+    var showing by remember { mutableStateOf(false) }
+    SettingsPage("Achievements") {
+        val kept = record ?: return@SettingsPage
+        Txt(kept.title + if (kept.title != game.title) " · ${game.title}" else "", 15f, weight = 700)
+        if (kept.leaderboards.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            Choice("Achievements", !showing) { showing = false }
+            Choice("Leaderboards", showing) { showing = true }
+        }
+        Column(Modifier.fillMaxWidth().glass(20.dp, 0.22f).padding(horizontal = 16.dp, vertical = 10.dp)) {
+            if (showing) Leaderboards(kept.leaderboards) else AchievementRows(kept.achievements)
+        }
+        Txt(if (showing) "RetroAchievements only records scores in Hardcore, so scores from Kestrel Lab aren't sent. You can still see everyone's rankings."
+            else "Softcore. Updated each time you play this game while signed in to RetroAchievements.", 12f, weight = 500, colour = Wafer.copy(alpha = 0.55f))
     }
 }

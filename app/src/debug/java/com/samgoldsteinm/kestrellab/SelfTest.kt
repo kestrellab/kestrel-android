@@ -162,7 +162,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "finishing" -> finishing(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -1021,6 +1021,13 @@ object SelfTest {
         }
         Share.sync(); delay(5000)
         check("and isn't added again", Library.games.none { it.title == "Sent Comet" })
+        // Cloud Sync's Restore games removed from this device brings it back, and it can be removed again.
+        val restoring = Share.restoreRemoved()
+        check("Restore games removed from this device brings it back", restoring >= 1 && wait(60) { Library.games.any { it.title == "Sent Comet" } }, restoring)
+        Library.games.firstOrNull { it.title == "Sent Comet" }?.let { again ->
+            Library.remove(again.id)
+            check("and removed again it stays out", wait(30) { !File(Uri.parse(again.uri).path!!).exists() })
+        }
 
         // An older device joins, and can't ask: what waited is sent, and its saves move to the list.
         val other = free.first { it.system == GameSystem.GameGear }
@@ -2191,6 +2198,210 @@ object SelfTest {
      * and ambient glow on the NES test program; then save export, Switch disc, the DS's layouts, the performance profile and
      * widescreen; then a game that stops making pictures, ended from its card, which starts the app again ("features-after").
      */
+    /**
+     * Small finishing touches the iPhone has: the Wii shelf's Open Mii Channel, a game's menu with Game settings and Core,
+     * the seats in the controller layout, a game page's Achievements, Add BIOS… and Controls, the language of Wii U and Vita
+     * games, the 3DS's motion switch, touch controls as Player 1, names and covers in the list before adding, and a CHD's
+     * first sectors. Nothing here plays a game.
+     */
+    private suspend fun finishing() {
+        library()
+        App.useGrid(false)
+        val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("the NES test program is there", false)
+
+        // A popup or dialog is a window of its own, whose words nodes() doesn't reach: Compose names every root it makes.
+        val roots = mutableListOf<androidx.compose.ui.platform.ViewRootForTest>()
+        val before = androidx.compose.ui.platform.ViewRootForTest.onViewCreatedCallback
+        androidx.compose.ui.platform.ViewRootForTest.onViewCreatedCallback = { before?.invoke(it); roots += it }
+        fun popupShows(text: String) = roots.filter { it.view.isAttachedToWindow }.any { root ->
+            mutableListOf<androidx.compose.ui.semantics.SemanticsNode>().also { all ->
+                fun add(node: androidx.compose.ui.semantics.SemanticsNode) { all += node; node.children.forEach(::add) }
+                add(root.semanticsOwner.unmergedRootSemanticsNode)
+            }.any { node -> wordsOf(node).any { text in it } }
+        }
+        /** A finger held on something (its words or what a screen reader says), long enough for its menu. */
+        suspend fun hold(label: String): Boolean {
+            val node = nodes().lastOrNull { node -> wordsOf(node).any { label in it } && node.boundsInWindow.width > 0f } ?: return false
+            val box = node.boundsInWindow
+            val view = screen?.window?.decorView ?: return false
+            val began = android.os.SystemClock.uptimeMillis()
+            fun send(action: Int) {
+                val event = android.view.MotionEvent.obtain(began, android.os.SystemClock.uptimeMillis(), action, box.center.x, box.center.y, 0)
+                event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            send(android.view.MotionEvent.ACTION_DOWN); delay(1200); send(android.view.MotionEvent.ACTION_UP)
+            delay(900)
+            return true
+        }
+        try {
+            // The Mii Channel, from a Wii system backup: only its title's files matter here, and only to show the button.
+            val nand = com.samgoldsteinm.kestrellab.library.WiiNand
+            val tmd = nand.miiChannelTmd()
+            val ticket = File(nand.root, "ticket/00010002/48414341.tik")
+            val hadMii = withContext(Dispatchers.IO) { nand.miiChannelInstalled() }
+            if (!hadMii) withContext(Dispatchers.IO) { tmd.parentFile?.mkdirs(); tmd.writeBytes(ByteArray(0x208)); ticket.parentFile?.mkdirs(); ticket.writeBytes(ByteArray(0x2A4)) }
+            com.samgoldsteinm.kestrellab.ui.WiiImport.changes++
+            com.samgoldsteinm.kestrellab.ui.HomeState.open?.choose(GameSystem.Wii)
+            delay(2500)
+            check("the Wii shelf offers Open Mii Channel once the Wii's backup has it", wait(8) { shown("Open Mii Channel") }, seen("Mii"))
+            shot("90-wii-shelf-mii")
+            if (!hadMii) withContext(Dispatchers.IO) { tmd.delete(); ticket.delete() }
+            com.samgoldsteinm.kestrellab.ui.WiiImport.changes++
+            delay(1500)
+            check("and not without it", hadMii || !shown("Open Mii Channel"))
+            com.samgoldsteinm.kestrellab.ui.HomeState.open?.choose(GameSystem.Nes)
+            delay(1500)
+
+            // Holding a game: Game settings and Core are in its menu.
+            check("a game can be held for its menu", hold(nes.title), nes.title)
+            check("its menu has Game settings and Core", wait(5) { popupShows("Game settings") && popupShows("Core…") }, roots.size)
+            shot("91-game-menu")
+            com.samgoldsteinm.kestrellab.ui.HomeState.open?.choose(null)
+            delay(1500)
+
+            // The controller layout's top bar says who is Player 1, 2 and so on.
+            Pads.phoneJoined(-901); Pads.phoneJoined(-902)
+            App.useGrid(true); delay(3000)
+            check("the controller layout shows the seats", wait(8) { shown("P1") && shown("P2") }, seen("P"))
+            shot("92-grid-seats")
+            check("holding a game there has Game settings and Core too", hold(nes.title) && wait(5) { popupShows("Game settings") && popupShows("Core…") }, roots.size)
+            shot("92-grid-game-menu")
+            App.useGrid(false)
+
+            // Touch as Player 1: the controllers move up a seat while a game has it, and back after.
+            check("before, the first controller is Player 1", Pads.seats().map { it.player } == listOf(1, 2), Pads.seats().map { it.player })
+            Pads.touchFirst(true)
+            check("with touch as Player 1 the controllers are Players 2 and 3", Pads.seats().map { it.player } == listOf(2, 3), Pads.seats().map { it.player })
+            Pads.phoneJoined(-903)
+            check("and one that joins then is Player 4", Pads.seats().map { it.player } == listOf(2, 3, 4), Pads.seats().map { it.player })
+            Pads.touchFirst(false)
+            check("and they move back after", Pads.seats().map { it.player } == listOf(1, 2, 3), Pads.seats().map { it.player })
+            listOf(-901, -902, -903).forEach(Pads::phoneLeft)
+            val touchOne = com.samgoldsteinm.kestrellab.emulation.TouchPlayerOne
+            check("it is offered for consoles with several players' controls, not handhelds", touchOne.offered(GameSystem.Nes) && touchOne.offered(GameSystem.Ps2) &&
+                !touchOne.offered(GameSystem.GameBoyAdvance) && !touchOne.offered(GameSystem.Ds))
+            App.open(Page.GameSettings(nes.id)); delay(2000)
+            check("a game's settings have Touch controls for Player 1", wait(5) { shown("Touch controls for Player 1") }, seen("Touch"))
+            touchOne.set(nes, true)
+            check("and keep it for that game", touchOne.on(nes))
+            touchOne.set(nes, false)
+            App.back(); delay(700)
+
+            // A game page: Controls in one menu, and Achievements once the game was played signed in.
+            val records = com.samgoldsteinm.kestrellab.emulation.AchievementRecords
+            withContext(Dispatchers.IO) {
+                records.save(nes.id, records.write("Kestrel Self Test\n5\t10\t1\tFirst steps\tStart the game\t\t\n6\t25\t0\tCollector\tFind every star\t\t3/10\n",
+                    "12\t1\tFastest lap\tBeat the clock\n"))
+            }
+            records.changed++
+            App.open(Page.GameDetails(nes.id)); delay(2500)
+            check("the game page has Controls", wait(5) { shown("Controls") }, seen("Controls"))
+            check("and Achievements, with how many are unlocked", wait(5) { shown("1 of 2 unlocked") }, seen("unlocked"))
+            shot("93-game-page-tiles")
+            check("Controls opens its menu", press("Controls") && wait(5) { popupShows("Controller profiles…") && popupShows("Touch controls…") }, roots.size)
+            shot("94-game-page-controls")
+            App.back(); delay(400)
+            App.open(Page.GameDetails(nes.id)); delay(2000)
+            check("Achievements opens the game's list", press("Achievements") && wait(5) { shown("First steps") && shown("Collector") }, seen("First"))
+            shot("95-game-achievements")
+            check("and its leaderboards", press("Leaderboards") && wait(5) { shown("Fastest lap") }, seen("Fastest"))
+            App.back(); delay(400)
+            App.back(); delay(400)
+            records.forget(nes.id)
+            App.open(Page.GameDetails(nes.id)); delay(2000)
+            check("a game never played signed in has no Achievements button", !shown("unlocked"))
+            App.back(); delay(700)
+
+            // Add BIOS… before Play, on a game whose console waits for the player's own file.
+            val waiting = Library.games.firstOrNull { game ->
+                game.system in setOf(GameSystem.Saturn, GameSystem.NeoGeo, GameSystem.SegaCd, GameSystem.Ps1) &&
+                    withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.ui.missingBeforePlay(game) } != null
+            }
+            if (waiting == null) say("no test game waits for a system file here: Add BIOS… not shown")
+            else {
+                App.open(Page.GameDetails(waiting.id)); delay(2500)
+                check("a game that needs its console's file says so before Play, with Add BIOS…", wait(5) { shown("Add BIOS…") && shown("Needs a file from your own console") }, waiting.system.label)
+                shot("96-game-page-add-bios")
+                App.back(); delay(700)
+            }
+            check("a game that needs nothing has no notice", withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.ui.missingBeforePlay(nes) } == null)
+
+            // The language Wii U and Vita games are started in, through our patches to their emulators.
+            check("Wii U games can be started in another language", GameLanguage.choices(GameSystem.WiiU).size == 6 &&
+                GameLanguage.options(GameSystem.WiiU, GameLanguage.French) == mapOf("cemu_language" to "2"), GameLanguage.options(GameSystem.WiiU, GameLanguage.French))
+            check("and Vita games", GameLanguage.choices(GameSystem.Vita).size == 6 &&
+                GameLanguage.options(GameSystem.Vita, GameLanguage.Spanish) == mapOf("vita3k_language" to "3"), GameLanguage.options(GameSystem.Vita, GameLanguage.Spanish))
+
+            // The 3DS's motion: the pause menu's switch, kept; this emulator has no controller with sensors, so it is this device.
+            val motion = com.samgoldsteinm.kestrellab.emulation.Motion
+            val wasOn = motion.enabled
+            motion.enabled = true
+            check("3DS motion comes from this device when Player 1's controller has no sensors", motion.describe() == "This device", motion.describe())
+            motion.enabled = false
+            check("and can be turned off", motion.describe() == "Off")
+            motion.enabled = wasOn
+
+            // A CD kept as a CHD: its first sector tells a Sega CD from a Saturn.
+            val chds = File(KestrelApp.context.filesDir, "selftest-chd").apply { deleteRecursively(); mkdirs() }
+            for ((name, header, system) in listOf(Triple("Kestrel Saturn.chd", "SEGA SEGASATURN ", GameSystem.Saturn), Triple("Kestrel Sega CD.chd", "SEGADISCSYSTEM  ", GameSystem.SegaCd))) {
+                val file = File(chds, name)
+                withContext(Dispatchers.IO) { file.writeBytes(cdChd(header)) }
+                val kind = withContext(Dispatchers.IO) { com.samgoldsteinm.kestrellab.library.Discs.identify(Uri.fromFile(file), name, "") }
+                check("a CHD's first sector says it is a ${system.label} disc", (kind as? com.samgoldsteinm.kestrellab.library.Discs.Plays)?.system == system, kind)
+            }
+            val sectors = withContext(Dispatchers.IO) {
+                ParcelFileDescriptor.open(File(chds, "Kestrel Saturn.chd"), ParcelFileDescriptor.MODE_READ_ONLY).use { Native.chdSectors(it.fd, 0, 64) }
+            }
+            check("and its sectors come out whole", sectors?.size == 64 * 2352 && String(sectors, 16, 15, Charsets.ISO_8859_1) == "SEGA SEGASATURN", sectors?.size)
+            chds.deleteRecursively()
+
+            // The list before adding: each game with its cover or its console's colours, and a name of the player's own.
+            val folder = File(KestrelApp.context.filesDir, "selftest-review").apply { deleteRecursively(); mkdirs() }
+            val picked = File(folder, "Review Kestrel.nes")
+            withContext(Dispatchers.IO) { picked.writeBytes(Library.read(nes) + ByteArray(16) { 3 }) }
+            com.samgoldsteinm.kestrellab.library.AddFiles.pending = listOf(Uri.fromFile(picked))
+            App.open(Page.AddFiles)
+            check("the list before adding shows the game", wait(20) { shown("Games found") && shown("Review Kestrel") }, seen("Review"))
+            shot("97-review-list")
+            check("and its name can be changed there", press("Review Kestrel") && wait(5) { shown("Change its name…") } && press("Change its name…") &&
+                wait(5) { popupShows("Name this game") }, seen("Change"))
+            shot("98-review-rename")
+            App.back(); delay(1500)
+            val review = com.samgoldsteinm.kestrellab.library.AddFiles.scan(listOf(Uri.fromFile(picked)), null)
+            val item = review.games.firstOrNull()
+            if (item == null) check("the review finds the game", false, review.left)
+            else {
+                com.samgoldsteinm.kestrellab.library.AddFiles.commit(review, mapOf(item to GameSystem.Nes), emptyMap(), titles = mapOf(item to "Comet Run"))
+                val added = Library.games.firstOrNull { it.fileName == "Review Kestrel.nes" }
+                check("a name given in the list is the game's name", added?.title == "Comet Run", added?.title)
+                added?.let { Library.remove(it.id) }
+            }
+            folder.deleteRecursively()
+        } finally {
+            androidx.compose.ui.platform.ViewRootForTest.onViewCreatedCallback = before
+            App.useGrid(false)
+        }
+    }
+
+    /** An uncompressed CHD (version 5) of a 64-sector CD whose first sector's data starts with `header`, as chdman lays out frames. */
+    private fun cdChd(header: String): ByteArray {
+        val frame = 2448
+        val hunkBytes = 8 * frame
+        val hunks = 8
+        val out = java.nio.ByteBuffer.allocate((hunks + 1) * hunkBytes).order(java.nio.ByteOrder.BIG_ENDIAN)
+        out.put("MComprHD".toByteArray()).putInt(124).putInt(5).putInt(0).putInt(0).putInt(0).putInt(0)
+        out.putLong(hunks.toLong() * hunkBytes).putLong(124).putLong(0).putInt(hunkBytes).putInt(frame)
+        out.position(124)
+        for (i in 0 until hunks) out.putInt(i + 1)
+        val first = hunkBytes
+        out.position(first)
+        out.put(byteArrayOf(0) + ByteArray(10) { -1 } + byteArrayOf(0, 0, 2, 0, 1))
+        out.put(header.toByteArray(Charsets.ISO_8859_1))
+        return out.array()
+    }
+
     private suspend fun features() {
         library()
         App.open(Page.Welcome); delay(1500)

@@ -330,7 +330,8 @@ object AddFiles {
      * chosen for it. What was unpacked for kept games moves into Games › Unpacked, a folder for each archive; the rest of
      * what was unpacked is cleared away. Says what went in, and what didn't.
      */
-    suspend fun commit(review: Review, consoles: Map<GameItem, GameSystem>, chosen: Map<Item, Game>, counted: (String) -> Unit = {}): String {
+    suspend fun commit(review: Review, consoles: Map<GameItem, GameSystem>, chosen: Map<Item, Game>, counted: (String) -> Unit = {},
+                       /** Names the player gave games in the list, kept as a rename would keep them. */ titles: Map<GameItem, String> = emptyMap()): String {
         val lines = mutableListOf<String>()
         // Games: each unpacked folder with a kept game in it moves into Games › Unpacked, and the games point there.
         val kept = review.games.filter { consoles[it] != null }
@@ -352,7 +353,7 @@ object AddFiles {
                 if (staged != null && place == null) return@mapNotNull null
                 val at = if (place != null) Uri.fromFile(File(place, File(uri.path!!).relativeTo(staged!!.dir).path)) else uri
                 val game = item.game?.let { if (place != null) Library.movedTo(it, at) else it } ?: Library.candidate(at, item.fileName, item.size, console)
-                game.copy(system = console)
+                game.copy(system = console).let { added -> titles[item]?.let { Library.renamed(added, it) } ?: added }
             }
         }
         if (kept.isNotEmpty()) {

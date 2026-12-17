@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -206,4 +208,16 @@ fun WiiBackupScreen() {
             }
         }
     })
+}
+
+/** The library's Wii shelf: the Mii Channel from the player's own imported Wii system backup, as on the iPhone's home screen. */
+@Composable
+fun MiiChannelButton(modifier: Modifier = Modifier) {
+    val mii by produceState(false, WiiImport.changes) { value = withContext(Dispatchers.IO) { WiiNand.miiChannelInstalled() } }
+    if (!mii) return
+    Row(modifier.tap(18.dp, lift = 1.03f) { if (App.playing == null) Session.play(WiiNand.miiChannel()) }.raised(18.dp, 8.dp)
+        .height(44.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        androidx.compose.material3.Icon(Icons.Outlined.Face, null, Modifier.size(20.dp), androidx.compose.ui.graphics.Color.White)
+        Txt("Open Mii Channel", 15f, weight = 800, lines = 1)
+    }
 }

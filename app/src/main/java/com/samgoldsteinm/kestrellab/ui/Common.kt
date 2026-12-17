@@ -88,15 +88,19 @@ fun GameMenu(game: Game, select: (() -> Unit)? = null, close: () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     var collections by remember { mutableStateOf(false) }
+    var cores by remember { mutableStateOf(false) }
 
     @Composable
     fun entry(text: String, action: () -> Unit) = DropdownMenuItem({ Txt(text, 15f, weight = 600) }, action)
 
-    DropdownMenu(!renaming && !removing && !collections, close) {
+    DropdownMenu(!renaming && !removing && !collections && !cores, close) {
         entry("Play") { close(); Session.play(game) }
         entry("Game page") { close(); App.open(Page.GameDetails(game.id)) }
         entry(if (game.favorite) "Remove favorite" else "Favorite") { close(); Library.toggleFavorite(game.id) }
         entry("Collections…") { collections = true }
+        // As the iPhone's controller grid has them when A is held: the game's own settings, and its core where there is a choice.
+        entry("Game settings") { close(); App.open(Page.GameSettings(game.id)) }
+        if (com.samgoldsteinm.kestrellab.emulation.CoreChoice.supports(game.system)) entry("Core…") { cores = true }
         if (select != null) entry("Select") { close(); select() }
         entry("Artwork") { close(); App.open(Page.Covers(game.id)) }
         entry("Rename") { renaming = true }
@@ -107,6 +111,7 @@ fun GameMenu(game: Game, select: (() -> Unit)? = null, close: () -> Unit) {
         entry("Remove from library") { removing = true }
     }
     DropdownMenu(collections, close) { CollectionEntries(listOf(game.id), close) }
+    DropdownMenu(cores, close) { CoreEntries(game, close) }
     if (renaming) RenameDialog(game) { renaming = false; close() }
     if (removing) RemoveDialog(game) { removing = false; close() }
 }

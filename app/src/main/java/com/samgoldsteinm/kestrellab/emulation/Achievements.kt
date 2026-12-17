@@ -206,6 +206,7 @@ object Achievements {
                 1 -> {
                     challenges.removeAll { it.id == id }
                     App.notice = "Achievement unlocked: $title" + if (points > 0) " ($points points)" else ""
+                    AchievementRecords.keep(App.playing?.id)
                 }
                 5 -> if (challenges.none { it.id == id }) { challenges += Challenge(id, title, badge); loadBadge(badge) }
                 6 -> challenges.removeAll { it.id == id }
@@ -244,6 +245,8 @@ object Achievements {
                     val list = Native.raList()
                     game = if (code == 0) list.lineSequence().firstOrNull()?.ifEmpty { null } else null
                     if (code == 0 && game != null) App.notice = "RetroAchievements: ${list.lines().count { it.contains('\t') }} achievements in $game"
+                    // Kept for the game's page, which shows them between games.
+                    if (code == 0 && game != null) AchievementRecords.keep(App.playing?.id)
                 }
             }
         }
@@ -283,14 +286,17 @@ object Achievements {
     class Achievement(val id: Int, val points: Int, val unlocked: Boolean, val title: String, val description: String, val badge: String, val progress: String)
 
     /** The game's achievements, unlocked first, as rcheevos lists them. */
-    fun list(): List<Achievement> = Native.raList().lines().drop(1).mapNotNull { line ->
-        val f = line.split('\t')
-        if (f.size < 7) null else Achievement(f[0].toIntOrNull() ?: 0, f[1].toIntOrNull() ?: 0, f[2] == "1", f[3], f[4], f[5], f[6])
-    }
+    fun list(): List<Achievement> = AchievementLines.achievements(Native.raList())
 }
 
 /** The host's lists, a line each with tabs between (cpp/host.cpp, raLeaderboards and raFetch). */
 object AchievementLines {
+    /** raList's text: the game's title, then an achievement a line. */
+    fun achievements(text: String): List<Achievements.Achievement> = text.lines().drop(1).mapNotNull { line ->
+        val f = line.split('\t')
+        if (f.size < 7) null else Achievements.Achievement(f[0].toIntOrNull() ?: 0, f[1].toIntOrNull() ?: 0, f[2] == "1", f[3], f[4], f[5], f[6])
+    }
+
     fun leaderboards(text: String): List<Achievements.Leaderboard> = text.lines().mapNotNull { line ->
         val f = line.split('\t')
         val id = f.getOrNull(0)?.toIntOrNull()

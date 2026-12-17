@@ -1375,6 +1375,16 @@ abstract class Syncer(private val memoryName: String) : Source {
 
     internal fun placed(id: String) = if (Consoles.isFirmware(id)) File(SystemFiles.folder, id).list()?.isNotEmpty() == true else place(id)?.exists() == true
 
+    /** The games that were here once and were removed from the library: a sync doesn't bring them back by itself. */
+    fun removedHere(): List<Offer> = offers.filter { it.game != null && !it.here && it.mark in memory.met }
+
+    /** Cloud Sync's "Restore games removed from this device": brings them back, or asks for them. How many. */
+    fun restoreRemoved(): Int {
+        val gone = removedHere()
+        if (gone.isNotEmpty()) receive(gone)
+        return gone.size
+    }
+
     /** Brings what the player chose to this device, or asks for what hasn't been sent yet. Nothing already here is replaced. */
     override fun receive(chosen: List<Offer>) {
         val (wanted, later) = chosen.filter { !it.here }.partition { it.ready }

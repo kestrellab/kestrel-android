@@ -290,6 +290,7 @@ private fun Root() {
                         Page.CrashReports -> com.samgoldsteinm.kestrellab.ui.CrashReportsScreen()
                         is Page.CrashReport -> com.samgoldsteinm.kestrellab.ui.CrashReportScreen(page.id)
                         is Page.SaveExport -> com.samgoldsteinm.kestrellab.ui.SaveExportScreen(page.id)
+                        is Page.Achievements -> com.samgoldsteinm.kestrellab.ui.AchievementsScreen(page.id)
                     }
                 }
             }
@@ -329,6 +330,7 @@ private fun QuickMenu() {
             .clickable(null, null) {}.verticalScroll(rememberScrollState()).padding(18.dp), Arrangement.spacedBy(12.dp)) {
             Txt("Quick menu", 20f, weight = 800)
             StatusRow(large = true)
+            com.samgoldsteinm.kestrellab.ui.SeatsBadge()
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 Palette.entries.forEachIndexed { index, palette ->
                     val size = if (Prefs.palette == palette) 40.dp else 34.dp

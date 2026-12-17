@@ -1,0 +1,25 @@
+Kestrel Lab: the Vita console language from the frontend (vita3k_language, an SCE_SYSTEM_PARAM_LANG number), set
+when a game starts, as the iPhone answers it. Without the option Vita3K keeps its own.
+
+diff --git a/vita3k/libretro/libretro.cpp b/vita3k/libretro/libretro.cpp
+index 22d2fc8..f4da386 100644
+--- a/vita3k/libretro/libretro.cpp
++++ b/vita3k/libretro/libretro.cpp
+@@ -741,6 +741,7 @@ RETRO_API void retro_set_environment(retro_environment_t cb) {
+         { "vita3k_resolution", "Resolution, when a game starts; 1x (960x544)|1.5x|2x|3x|4x|0.5x" },
+         { "vita3k_touch", "Touch goes to; Front screen|Back panel" },
+         { "vita3k_confirm", "Confirm button; Cross|Circle" },
++        { "vita3k_language", "Console language; 1|0|2|3|4|5|6|7|8|9|10|11|17|18" },
+         { nullptr, nullptr },
+     };
+     cb(RETRO_ENVIRONMENT_SET_VARIABLES, const_cast<retro_variable *>(variables));
+@@ -837,6 +838,9 @@ RETRO_API bool retro_load_game(const retro_game_info *game) {
+         config.v_sync = false;
+         const char *confirm = variable("vita3k_confirm");
+         config.sys_button = confirm && !strcmp(confirm, "Circle") ? SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE : SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS;
++        // The language the console is set to (SCE_SYSTEM_PARAM_LANG), which games that have it use; the frontend's Game language.
++        if (const char *language = variable("vita3k_language"))
++            config.sys_lang = std::clamp(atoi(language), 0, 19);
+ 
+         emuenv = std::make_unique<EmuEnvState>();
+         if (!app::init(*emuenv, config, root_paths)) {

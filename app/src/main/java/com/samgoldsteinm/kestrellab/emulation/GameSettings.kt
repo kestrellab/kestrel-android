@@ -102,6 +102,9 @@ enum class GameLanguage(val label: String, private val code: String) {
             Wii -> "dolphin_language" to mapOf(English to "1", Japanese to "0", German to "2", French to "3", Spanish to "4", Italian to "5")
             GameCube -> "dolphin_language" to mapOf(English to "1", German to "2", French to "3", Spanish to "4", Italian to "5")
             N3ds -> "citra_language_value" to entries.associateWith { it.name }
+            // The console's language numbers, which our core patches pass on (cemu-0003, vita3k-0003), as the iPhone sets them.
+            WiiU -> "cemu_language" to mapOf(English to "1", Japanese to "0", French to "2", German to "3", Italian to "4", Spanish to "5")
+            Vita -> "vita3k_language" to mapOf(English to "1", Japanese to "0", French to "2", Spanish to "3", German to "4", Italian to "5")
             else -> null
         }
 

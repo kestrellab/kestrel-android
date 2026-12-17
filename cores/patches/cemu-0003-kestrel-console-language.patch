@@ -1,0 +1,25 @@
+Kestrel Lab: the Wii U console language from the frontend (cemu_language, a CafeConsoleLanguage number), set before
+each game starts, as the iPhone sets Cemu's console_language. Without the option Cemu keeps its own.
+
+diff --git a/src/libretro/libretro.cpp b/src/libretro/libretro.cpp
+index 4c3589b..5f579a9 100644
+--- a/src/libretro/libretro.cpp
++++ b/src/libretro/libretro.cpp
+@@ -729,6 +729,7 @@ RETRO_API void retro_set_environment(retro_environment_t callback)
+ 	static const retro_variable options[] = {
+ 		{"cemu_screen_size", "Picture size (when the app starts Cemu); 1920x1080|1280x720|2560x1440"},
+ 		{"cemu_view", "Screen shown; TV screen|GamePad screen"},
++		{"cemu_language", "Console language; 1|0|2|3|4|5|6|7|8|9|10|11"},
+ 		{nullptr, nullptr},
+ 	};
+ 	environ_cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void*)options);
+@@ -808,6 +809,9 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
+ 	try
+ 	{
+ 		start_cemu();
++		// The language the console is set to (a CafeConsoleLanguage), which games read when they start; the frontend's Game language.
++		if (const char* language = option("cemu_language"))
++			GetConfig().console_language = static_cast<CafeConsoleLanguage>(std::clamp(atoi(language), 0, 11));
+ 		set_controls();
+ 		if (!start_renderer())
+ 			return false;

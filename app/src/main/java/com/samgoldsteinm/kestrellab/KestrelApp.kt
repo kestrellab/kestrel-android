@@ -141,6 +141,8 @@ sealed interface Page {
     data class CrashReport(val id: String) : Page
     /** A game's in-game saves and memory cards, out to other emulators. */
     data class SaveExport(val id: String) : Page
+    /** A game's achievements and leaderboards, from its page, as last played. */
+    data class Achievements(val id: String) : Page
 }
 
 /** The player's settings. Each is Compose state, so a change shows at once everywhere. */

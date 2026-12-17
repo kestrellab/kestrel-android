@@ -93,6 +93,10 @@ fun CloudScreen() {
                 Txt("Last sync: " + (place.last?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it * 1000)) } ?: "not yet"),
                     13f, weight = 500, colour = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 4.dp))
                 LinkRow("Sync now", "It also syncs by itself when you open Kestrel Lab and when a game ends") { Cloud.sync() }
+                LinkRow("Restore games removed from this device", "Removing a game from your library keeps its cloud copy") {
+                    val count = Cloud.restoreRemoved()
+                    App.notice = when (count) { 0 -> "No games were removed from this device since they came."; 1 -> "Bringing back 1 game."; else -> "Bringing back $count games." }
+                }
                 LinkRow("Disconnect", "Nothing is deleted, here or there") { leaving = true }
             }
         }

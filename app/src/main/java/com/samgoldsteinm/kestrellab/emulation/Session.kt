@@ -565,6 +565,7 @@ object Session {
         Native.remember(if (community || !Prefs.rewind || !game.system.states || game.system.bigStates) 0 else if (long) 720 else 120, if (long) 4 else 1)
         if (game.system == GameSystem.Wii) (own.pointer ?: WII_POINTER).let { Native.pointerReach(it[0], it[1], it[2], it[3]) }
         Pads.use(game.system, Mappings.active(game), own.hold)
+        Pads.touchFirst(online == null && TouchPlayerOne.on(game))
         // The Wii U's screen, which the swap key changes while playing.
         own.view(game.system).forEach { (key, value) -> Native.option(key, value) }
         applyArea()
@@ -647,6 +648,7 @@ object Session {
         online = null
         if (running) halt()
         Motion.stop()
+        Pads.touchFirst(false)
         FreezeWatch.ended(game)
         Reports.playing(null)
         AppLog.write("game", "leaving the ${game.system.label} game" + if (!running) " before it started" else if (since != 0L) " after ${(System.currentTimeMillis() - since) / 1000} s" else "")

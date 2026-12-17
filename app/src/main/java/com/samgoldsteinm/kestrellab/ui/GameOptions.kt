@@ -167,6 +167,8 @@ fun GameSettingsRows(game: Game) {
     HoldRow(game)
     PickRow("Controller buttons", listOf(Option<String?>(null, "Console's own (${Mappings.chosen(system)?.name ?: "Standard"})")) + Mappings.of(system).map { Option(it.id, it.name) },
         own.mapping) { GameSettings.change(game) { copy(mapping = it) } }
+    if (com.samgoldsteinm.kestrellab.emulation.TouchPlayerOne.offered(system)) SwitchRow("Touch controls for Player 1", "Connected controllers start at Player 2.",
+        com.samgoldsteinm.kestrellab.emulation.TouchPlayerOne.on(game)) { com.samgoldsteinm.kestrellab.emulation.TouchPlayerOne.set(game, it) }
     SwitchRow("Rumble", if (Prefs.rumble) "Shakes the controller when the game does. Used the next time the game resumes." else "Rumble is off for every game in Settings.",
         own.rumble) { GameSettings.change(game) { copy(rumble = it) } }
 }

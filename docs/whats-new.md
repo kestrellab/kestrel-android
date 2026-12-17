@@ -3,6 +3,18 @@
 - Add to Home Screen, in a game's menu (hold it) and on its page: the game goes on your home screen with its cover and name, and tapping it starts the game straight away, also when Kestrel Lab wasn't open. A game that was removed from the library says so and shows the library. Hold Kestrel Lab's icon for the last games you played.
 - Android TV and Google TV: Kestrel Lab is in the TV's list of apps, with its own banner, and every screen works with a controller or the remote's d-pad, its middle button and Back. The remote's middle button is A in a game; Back opens the pause menu. Only TVs with a 64-bit ARM processor can install it.
 - Chromebooks and large windows: Kestrel Lab's window can be any size, and a game goes on as it is made smaller, larger or upright. The mouse's right button does what holding does.
+- Open Mii Channel on the home screen's Wii shelf, once your own Wii's system backup is imported.
+- Holding a game, on the home screen or in the controller layout, has Game settings and Core in its menu.
+- The controller layout's top bar shows who is Player 1, 2, 3 and 4 with their charge; tap it to choose Player 1. In the quick menu too.
+- A game's page has Achievements, with how many are unlocked and its leaderboards, once you have played it signed in to RetroAchievements.
+- A game that needs a file from your own console says so on its page before Play, with Add BIOS… to add it there.
+- Controls on a game's page: its controller profile, your profiles and the touch controls, in one menu.
+- Wii U and Vita games can start in another language, in their Game settings.
+- 3DS motion comes from Player 1's controller when it has motion sensors (a DualSense or DualShock 4, Android 12 and later), else from the device. Motion in the pause menu turns it off.
+- Touch controls for Player 1, in a game's settings: the touch buttons stay on screen as Player 1 and connected controllers start at Player 2.
+- Restore games removed from this device, in Cloud Sync: games you removed here come back from the cloud.
+- The list before adding games shows each one's cover, and Change its name… gives it a name of your own.
+- A Sega CD or Saturn disc kept as a .chd is told apart by its first sector.
 - Controller skins of your own: import a .deltaskin file (Settings › Controls › Controller skins › Import, or open or share it from your files) and play Game Boy, Game Boy Color, GBA, NES, Super NES, Nintendo 64, DS, PlayStation and Genesis games with it, as on the iPhone. Its buttons, d-pad and sticks work as drawn, with their extended edges, buttons that press two at once, and its fast forward (held or on and off), quick save, quick load, rewind and menu buttons. The game's screen goes where the skin puts it, and a DS skin's two screens each go to their own place. A skin with no layout for the way you hold the device uses Kestrel's own buttons that way. Choose one for each console there, or for one game in its Game settings, with a preview upright and sideways, Remove, and Kestrel's own buttons. Skins belong to their makers, so none comes with the app, and the app never downloads one.
 - A .manicskin made the same way as a Delta skin is read too; one that isn't is refused with a sentence saying so.
 - PokeDaisy, a Pokémon companion, for Game Boy, Game Boy Color and GBA Pokémon games: choose PokeDaisy under Core in the game's Game settings. Your party, Pokédex, map, bag and battle hints beside the game, and a wider overworld, all inside the game's picture. DAISY opens it (X on a controller), QUICK its quick menu (Y). Your saves carry over; online rooms keep using mGBA. Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com
