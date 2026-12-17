@@ -203,14 +203,18 @@ object Session {
     /** An Xbox game started in this process: the emulator holds it until the app starts again. */
     private var xboxStarted = false
 
+    /** Emulators that start one game in each run of the app: another game on them restarts the app first. */
+    val oncePerRun get() = setOf(GameSystem.Dos)
+    private val startedOnce = mutableSetOf<GameSystem>()
+
     /** The 3DS or Vita game whose need for decrypting was just looked at, so the start that follows goes ahead. */
     private var checked3ds: String? = null
 
     fun play(game: Game, from: SaveState? = null, fresh: Boolean = false, online: Online? = null) {
         if (App.playing != null) return
-        if (game.system == GameSystem.Xbox && xboxStarted) {
+        if (game.system == GameSystem.Xbox && xboxStarted || game.system in startedOnce) {
             App.restartFor = game
-            online?.failed?.invoke("Kestrel Lab has to restart before another Xbox game")
+            online?.failed?.invoke("Kestrel Lab has to restart before another ${game.system.label} game")
             return
         }
         // A game the app keeps itself on an SD card that was taken out says so, rather than that it can't be opened.
@@ -421,6 +425,7 @@ object Session {
                 since = System.currentTimeMillis()
                 stage = Stage.Playing
                 if (game.system == GameSystem.Xbox) xboxStarted = true
+                if (game.system in oncePerRun) startedOnce += game.system
                 Reports.playing(game)
                 AppLog.write("game", "running: ${Native.coreName()} at ${"%.2f".format(java.util.Locale.US, Native.rate())} frames a second" + (note?.let { ", $it" } ?: ""))
                 Motion.start(game.system)

@@ -77,6 +77,7 @@ object SystemSearch {
         GameSystem.PcFx -> Facts("NEC", listOf("pc fx", "pcfx"))
         GameSystem.C64 -> Facts("Commodore", listOf("c64", "commodore 64", "c=64"))
         GameSystem.Amiga -> Facts("Commodore", listOf("amiga 500", "a500", "a1200"))
+        GameSystem.Dos -> Facts("Microsoft", listOf("ms-dos", "msdos", "pc", "ibm pc", "dosbox"))
         // A console added later, until it has its own line here.
         else -> Facts(null)
     }

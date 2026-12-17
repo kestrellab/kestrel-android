@@ -681,7 +681,7 @@ object Library {
                 null -> if (ArcadeSets.notIncluded(found.name, items) != null) { tally.arcade = ArcadeSets.notIncluded(found.name, items); return emptyList() }
             }
             // A DOS game is its zip as a whole, played as it is (DOSBox Pure opens it).
-            if (Computers.isDos(inside.map { it.first }, folder)) return listOf(make(found, null, found.name, GameSystem.of("dos")!!, found.size))
+            if (Computers.isDos(inside.map { it.first }, folder)) return listOf(make(found, null, found.name, GameSystem.Dos, found.size))
             val games = inside.mapNotNull { (name, size) ->
                 val short = name.substringAfterLast('/')
                 val system = consoleOf(short, folder, size, found.cloud || found.disc) { open(found.uri, name) } ?: return@mapNotNull null

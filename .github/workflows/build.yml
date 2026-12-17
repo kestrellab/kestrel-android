@@ -106,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [mednafen_pcfx, vice_x64sc, puae]
+        core: [mednafen_pcfx, vice_x64sc, puae, dosbox_pure]
     steps:
       - uses: actions/checkout@v4
       - name: Cache the built core

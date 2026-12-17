@@ -32,6 +32,8 @@ case "${1:-}" in
               args=("EMUTYPE=${1#vice_}") ;;
   # Amiga: PUAE, with AROS built in when the player has no Kickstart of their own.
   puae)       url=https://github.com/libretro/libretro-uae;         rev=f239f06419b39829881cd3b4d4511ea4a54df4a3 ;;
+  # DOS: DOSBox Pure 1.0-preview8, with its ARM recompiler (allowed here, as on the PC).
+  dosbox_pure) url=https://github.com/libretro/dosbox-pure;         rev=e39497e7c2a32c67c26e6598dd14f6d58c384bfd ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1

@@ -8,7 +8,7 @@ package com.samgoldsteinm.kestrellab.library
 object Computers {
     val systems by lazy {
         setOf(
-            GameSystem.C64, GameSystem.Amiga)
+            GameSystem.C64, GameSystem.Amiga, GameSystem.Dos)
     }
 
     /** Those whose emulators open the game's file themselves and write to it: each plays from a copy of its own (Session). */
@@ -22,6 +22,7 @@ object Computers {
             "crt" to listOf(GameSystem.C64),
             "nib" to listOf(GameSystem.C64),
             "fdi" to listOf(GameSystem.Amiga),
+            "img" to listOf(GameSystem.Dos),
         )
     }
 
@@ -55,12 +56,13 @@ object Computers {
     /** Folder names that mean a computer, however written ("Commodore 64", "c64", "ZX Spectrum"), the most particular first. */
     private val folders by lazy {
         listOf(
-            "c64" to GameSystem.C64, "commodore64" to GameSystem.C64, "amiga" to GameSystem.Amiga, "msx" to GameSystem.Msx)
+            "c64" to GameSystem.C64, "commodore64" to GameSystem.C64, "amiga" to GameSystem.Amiga, "msdos" to GameSystem.Dos,
+            "dosbox" to GameSystem.Dos, "msx" to GameSystem.Msx)
     }
 
     /** Short names that are a computer's only when they are the whole name, or with "games" after them ("PET", "Mac games"). */
     private val words by lazy {
-        listOf<Pair<String, GameSystem>>()
+        listOf<Pair<String, GameSystem>>("dos" to GameSystem.Dos)
     }
 
     fun forFolder(folder: String): GameSystem? {
@@ -88,8 +90,6 @@ object Computers {
 
     /** A zip that is a DOS game as a whole: it holds a program, and its folder names DOS or nothing names another console. */
     fun isDos(names: List<String>, folder: String): Boolean {
-        // None until DOS has its emulator.
-        if (names.isNotEmpty() || folder.isNotEmpty()) return false
         val endings = names.map { it.substringAfterLast('/').substringAfterLast('.', "").lowercase() }
         if (endings.none { it in programs }) return false
         val named = forFolder(folder) ?: GameSystem.forFolder(folder)

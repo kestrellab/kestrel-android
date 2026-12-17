@@ -1,3 +1,4 @@
+- DOS, on DOSBox Pure: a game's zip as it is, or its disk image, with the controller mapped to its keys. No system file needed. A second DOS game restarts the app first.
 - Amiga, on PUAE: floppies, hard disk files and WHDLoad games (.adf, .adz, .dms, .hdf, .lha), on your own Kickstart or, without one, AROS, which comes with the emulator.
 - Commodore 64, on VICE: disks, tapes, cartridges and programs (.d64, .t64, .tap, .crt, .prg and more), with a keyboard on the screen. It uses your own C64 ROMs, added in System files.
 - PC-FX: NEC's last console, its discs read where they are (.cue, .chd), with your own pcfx.rom in System files.

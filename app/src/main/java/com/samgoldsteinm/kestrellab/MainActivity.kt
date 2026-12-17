@@ -335,7 +335,9 @@ private fun Root() {
         if (PadClient.active) PadControllerScreen()
         Notices(Modifier.align(Alignment.BottomCenter))
         App.restartFor?.let { game ->
-            Ask("Restart Kestrel Lab?", "The Xbox emulator keeps the last game it played until the app starts again. Restart now, then open ${game.title}.",
+            val why = if (game.system != GameSystem.Xbox) "The ${game.system.label} emulator can't start another game until the app starts again."
+                else "The Xbox emulator keeps the last game it played until the app starts again."
+            Ask("Restart Kestrel Lab?", "$why Restart now, then open ${game.title}.",
                 "Restart", { App.restartFor = null }) { restart() }
         }
     }

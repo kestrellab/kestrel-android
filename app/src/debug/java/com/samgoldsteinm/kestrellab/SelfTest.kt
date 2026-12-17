@@ -1312,7 +1312,7 @@ object SelfTest {
     }
 
     /** The computers' programs of ours that turn the screen blue (tools/make_test_roms.py). */
-    private val computersBlue = emptySet<GameSystem>()
+    private val computersBlue = setOf(GameSystem.Dos)
 
     /**
      * The home computers and the PC-FX ("computers"): each is found, by its ending or, for the endings several share, by
@@ -1346,6 +1346,16 @@ object SelfTest {
         val played = Library.games.filter { it.system.computer && it.system != GameSystem.Msx && it.fileName.startsWith("selftest") &&
             it.system in systems && SystemFiles.missing(it) == null }
         for (game in played) {
+            if (game.system in Session.oncePerRun) {
+                // An emulator that starts one game in each run of the app: a second asks to restart it first.
+                Session.play(game, fresh = true)
+                delay(1500)
+                check("a second ${game.system.label} game asks to restart the app first", App.restartFor == game && App.playing == null,
+                    "${App.playing?.title}, ${App.restartFor?.title}")
+                shot("96-restart-${game.system.id}")
+                App.restartFor = null
+                continue
+            }
             Session.play(game, fresh = true)
             check("${game.system.label} starts a second time", wait(30) { Session.stage == Session.Stage.Playing }, "${Session.stage}: ${Session.problem}")
             delay(2000)
@@ -1357,7 +1367,7 @@ object SelfTest {
         check("the C64 names its three ROMs", SystemFiles.missing(GameSystem.C64)?.let { it.contains("kernal-901227-03.bin") && it.contains("basic-901226-01.bin") &&
             it.contains("chargen-901225-01.bin") } == true, SystemFiles.missing(GameSystem.C64))
         // A computer's keyboard, on the first that plays our program: over the game, upright and sideways.
-        val keyed = played.firstOrNull() ?: return
+        val keyed = played.firstOrNull { it.system !in Session.oncePerRun } ?: return
         Session.play(keyed, fresh = true)
         if (!wait(20) { Session.stage == Session.Stage.Playing }) return check("${keyed.system.label} starts for its keyboard", false, Session.problem)
         com.samgoldsteinm.kestrellab.ui.ComputerKeyboard.toggle()

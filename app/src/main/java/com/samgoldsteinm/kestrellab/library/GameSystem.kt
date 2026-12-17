@@ -154,6 +154,10 @@ enum class GameSystem(
         mapOf("puae_floppy_write_redirect" to "enabled", "puae_use_whdload" to "enabled", "puae_mapper_mouse_toggle" to "---",
             "puae_mapper_statusbar" to "---", "puae_mapper_select" to "RETROK_ESCAPE", "puae_mapper_start" to "RETROK_RETURN",
             "puae_physicalmouse" to "enabled", "puae_statusbar_startup" to "disabled")),
+    // DOSBox Pure: a game's zip as it is, or a disk image. No system file.
+    Dos("dos", "DOS", "DOS", "dosbox_pure", setOf("dosz", "jrc", "ima", "vhd"), 0.71f, 0.18f, "DOS", 1981,
+        mapOf("dosbox_pure_mouse_input" to "virtual", "dosbox_pure_voodoo_perf" to "1", "dosbox_pure_savestate" to "on",
+            "dosbox_pure_auto_mapping" to "true")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),

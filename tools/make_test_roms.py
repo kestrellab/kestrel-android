@@ -793,12 +793,23 @@ def amiga() -> bytes:
     return bytes(boot) + bytes(901120 - 1024)
 
 
+def dos() -> bytes:
+    """A zip with one program (BLUE.COM): VGA's 320x200 mode, every pixel colour 1, blue, then a loop."""
+    import io, zipfile
+    program = bytes.fromhex("B81300" "CD10" "B800A0" "8EC0" "31FF" "B900FA" "B001" "F3AA" "EBFE")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("BLUE.COM", program)
+    return out.getvalue()
+
+
 # The computers' test files, by name.
 COMPUTERS = {
     "PC-FX/selftest.cue": lambda: cue("fx.bin", "MODE1/2048"),
     "PC-FX/fx.bin": pcfx_track,
     "selftest.d64": lambda: bytes(174848),
     "selftest.adf": amiga,
+    "DOS/selftest.zip": dos,
 }
 
 
