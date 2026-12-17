@@ -228,9 +228,10 @@ fun TouchEditor(game: Game, room: FullViewRoom) {
         }
 
         val tall = with(density) { (room.height - room.top - room.bottom).toDp() }
-        Column(Modifier.align(if (wide) Alignment.Center else Alignment.TopCenter).padding(top = if (wide) 0.dp else 70.dp, start = 16.dp, end = 16.dp)
+        // Dark enough that the parts under it don't show through its words; out of the way while the tour shows.
+        if (touring == null) Column(Modifier.align(if (wide) Alignment.Center else Alignment.TopCenter).padding(top = if (wide) 0.dp else 70.dp, start = 16.dp, end = 16.dp)
             .widthIn(max = 470.dp).heightIn(max = tall * if (wide) 0.86f else 0.62f).onGloballyPositioned { card = it.boundsInParent() }
-            .glass(18.dp, 0.6f).verticalScroll(rememberScrollState()).padding(14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+            .glass(18.dp, 0.86f).verticalScroll(rememberScrollState()).padding(14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
             val id = chosen
             when (panel) {
                 EditorPanel.None -> {
