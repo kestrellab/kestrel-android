@@ -304,6 +304,29 @@ track's key followed by a line feed (`\n`, also after the last), with the sizes 
 fifth field, bare or in double quotes. A .chd has its own key, so it matches only an
 equal .chd; matching it with a .cue would mean reading the whole disc.
 
+## 7. The room lobby (agreed 2026-12-17)
+
+Everyone joins first; the host presses Start. Proposal: E:\Kestrel\notes\room-lobby.md (the iPhone chat).
+
+- **Which apps:** the host's lobby welcome says `"v": 3`. A v3 joiner meeting a v1 or v2 host plays as today. A v3 host
+  refuses a joiner older than v3 by the lobby's `full`, with `why` "Update Kestrel Lab to join this room.".
+- **Hello no longer starts anything.** A joiner's 10 hello only takes a seat in the lobby. A large console's match counts
+  as started at Start, never at a hello: a joiner who leaves the lobby leaves the room as it was.
+- **23 `status`**, joiner → host, reliable: the type byte, then UTF-8 JSON
+  `{"status": "checking" | "ready" | "missing" | "file" | "bios" | "old", "builds": [labels this device can run for
+  the console, its own default first], "device": "iphone" | "android" | "pc"}`. Sent after hello and whenever it
+  changes. `file` is a different file of the game; `bios` names a missing system file in `"need"`.
+- **22 `lobby`**, host → all, reliable: the type byte, then UTF-8 JSON `{"players": [{"seat": 1-4, "name", "device",
+  "status"}], "build": null | label}`. The host is seat 1, status `ready`. Sent on every change.
+- **Start:** enabled when everyone seated is `ready`. The host's build is its own default if every joiner lists it, else
+  the first build in the host's list that every joiner lists (a shared one), else Start says who has nothing in common.
+  The host starts its game on that build if it isn't running on it, sends 22 with `build` set, then the usual 12 begin
+  (small) or 20 start (large); nothing changes from there.
+- **Seats:** the host may move or remove players before Start (a removed player gets 18 leave). After Start, seats stay.
+- **Late joiners:** small consoles take them mid-game as today, after their 23 says `ready` and they list the room's
+  build. Large consoles keep them in the lobby (`status` as sent, the room's 22 with `build` set) until the host's
+  Restart with everyone, which is a new Start with everyone seated.
+
 ## First, before any of it is coded
 
 The same program with the same recorded buttons, run on each platform, and the memory compared.
