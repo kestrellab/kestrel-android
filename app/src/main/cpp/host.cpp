@@ -2173,6 +2173,19 @@ private:
             core.set_controller_port_device(port, device);
             devices[port] = device;
         }
+        // A home computer's ports, each its own device (the Spectrum's joystick, second player's keys and keyboard):
+        // "kestrel_ports" lists them from port 0, in libretro's numbers. Never in a room.
+        const auto ports = request.options.find("kestrel_ports");
+        if (ports != request.options.end() && !request.room) {
+            unsigned port = 0;
+            for (size_t at = 0; at <= ports->second.size() && port < 4; port++) {
+                const size_t end = std::min(ports->second.find(',', at), ports->second.size());
+                const unsigned long value = std::strtoul(ports->second.substr(at, end - at).c_str(), nullptr, 0);
+                core.set_controller_port_device(port, unsigned(value));
+                devices[port] = unsigned(value);
+                at = end + 1;
+            }
+        }
         retro_system_av_info av{};
         core.get_system_av_info(&av);
         apply(av);
@@ -2407,7 +2420,8 @@ private:
                 return index < 2 && id < 2 ? pad.axes[index * 2 + id].load(std::memory_order_relaxed) : int16_t(0);
             case RETRO_DEVICE_KEYBOARD:
                 // A computer's keyboard, as it stood at the start of this frame. Not in a room: keys aren't sent to friends.
-                if (port || current->room || id >= Host::KEYS) return 0;
+                // Port 0, or a port given the keyboard as its device: the Spectrum's and the ZX81's are read there (kestrel_ports).
+                if (current->room || id >= Host::KEYS || (port && (devices[port] & RETRO_DEVICE_MASK) != RETRO_DEVICE_KEYBOARD)) return 0;
                 return int16_t((current->keysFrame[id >> 6] >> (id & 63)) & 1);
             case RETRO_DEVICE_POINTER:
                 if (port || index || current->room) return 0;

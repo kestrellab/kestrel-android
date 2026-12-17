@@ -1,3 +1,4 @@
+- ZX81, on 81, with its ROM built in: programs and tapes (.p, .t81, .tzx), its keyboard on the screen.
 - VIC-20, on VICE, with its memory expanded as each game needs: cartridges, tapes, programs and disks. It uses your own VIC-20 ROMs.
 - Atari 8-bit, on atari800 as a 130XE: disks, cartridges, tapes and programs (.atr, .xex, .car, .cas and more), on Altirra's free OS, or your own.
 - Apple II, on AppleWin, as an enhanced Apple //e: disks (.dsk, .do, .po, .woz, .nib, .2mg). It uses your own Apple ROMs, added in System files.

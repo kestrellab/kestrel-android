@@ -168,6 +168,9 @@ enum class GameSystem(
             "atari800_sioaccel" to "enabled", "atari800_cassboot" to "enabled")),
     Vic20("vic20", "VIC-20", "VIC-20", "vice_xvic", emptySet(), 0.71f, 0.058f, "Commodore_-_VIC-20", 1980,
         vice + mapOf("vice_vic20_model" to "VIC20 PAL", "vice_vic20_memory_expansions" to "auto")),
+    // 81, with the ZX81's ROM, which Amstrad lets be shared. Its joystick on the first port, its keyboard on the second.
+    Zx81("zx81", "ZX81", "ZX81", "81", setOf("p", "t81"), 0.71f, 0.093f, "Sinclair_-_ZX_81", 1981,
+        mapOf("81_fast_load" to "enabled", "kestrel_ports" to "0x101,0x103")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),
@@ -279,7 +282,7 @@ enum class GameSystem(
         fun alsoFor(ending: String): List<GameSystem> = if (ending.lowercase() in Switch.extensions) listOf(Switch2) else Computers.choices(ending.lowercase())
 
         /** Games of consoles that are coming later: counted when a folder is added, so nothing goes missing silently. */
-        val comingLater = setOf("32x", "tzx")
+        val comingLater = setOf("32x")
 
         private fun hsb(h: Float, s: Float, v: Float) = Color.hsv(((h % 1f) + 1f) % 1f * 360f, s, v)
     }

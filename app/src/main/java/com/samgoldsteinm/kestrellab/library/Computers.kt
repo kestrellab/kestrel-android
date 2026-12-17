@@ -8,11 +8,12 @@ package com.samgoldsteinm.kestrellab.library
 object Computers {
     val systems by lazy {
         setOf(
-            GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet, GameSystem.AppleII, GameSystem.Atari8bit, GameSystem.Vic20)
+            GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet, GameSystem.AppleII, GameSystem.Atari8bit, GameSystem.Vic20,
+            GameSystem.Zx81)
     }
 
     /** Those whose emulators open the game's file themselves and write to it: each plays from a copy of its own (Session). */
-    val workingCopies by lazy { systems }
+    val workingCopies by lazy { systems - GameSystem.Zx81 }
 
     /** Each shared ending and the computers it may be for, the likeliest first. A disk image of any kind (.img): by its folder only. */
     private val shared by lazy {
@@ -23,6 +24,7 @@ object Computers {
             "nib" to listOf(GameSystem.AppleII, GameSystem.C64),
             "dsk" to listOf(GameSystem.Msx, GameSystem.AppleII),
             "cas" to listOf(GameSystem.Msx, GameSystem.Atari8bit),
+            "tzx" to listOf(GameSystem.Zx81),
             "fdi" to listOf(GameSystem.Amiga),
             "img" to listOf(GameSystem.Dos),
         )
@@ -66,7 +68,7 @@ object Computers {
             "vic20" to GameSystem.Vic20, "commodorepet" to GameSystem.Pet, "c64" to GameSystem.C64, "commodore64" to GameSystem.C64,
             "amiga" to GameSystem.Amiga, "msdos" to GameSystem.Dos, "dosbox" to GameSystem.Dos, "appleii" to GameSystem.AppleII,
             "apple2" to GameSystem.AppleII, "atari8bit" to GameSystem.Atari8bit, "atari800" to GameSystem.Atari8bit,
-            "atarixl" to GameSystem.Atari8bit, "atarixe" to GameSystem.Atari8bit, "msx" to GameSystem.Msx)
+            "atarixl" to GameSystem.Atari8bit, "atarixe" to GameSystem.Atari8bit, "zx81" to GameSystem.Zx81, "msx" to GameSystem.Msx)
     }
 
     /** Short names that are a computer's only when they are the whole name, or with "games" after them ("PET", "Mac games"). */

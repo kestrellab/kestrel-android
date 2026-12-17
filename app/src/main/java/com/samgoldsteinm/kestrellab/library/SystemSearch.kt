@@ -82,6 +82,7 @@ object SystemSearch {
         GameSystem.AppleII -> Facts("Apple", listOf("apple 2", "apple ][", "apple iie", "apple //e"))
         GameSystem.Atari8bit -> Facts("Atari", listOf("atari 800", "800xl", "130xe", "atari xl", "atari xe"))
         GameSystem.Vic20 -> Facts("Commodore", listOf("vic 20", "vic20", "vc-20"))
+        GameSystem.Zx81 -> Facts("Sinclair", listOf("zx 81", "timex 1000"))
         // A console added later, until it has its own line here.
         else -> Facts(null)
     }

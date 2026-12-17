@@ -812,6 +812,23 @@ def atari8bit() -> bytes:
             bytes([0xE0, 0x02, 0xE1, 0x02, 0x00, 0x20]))  # RUNAD: 0x2000
 
 
+def zx81() -> bytes:
+    """A program file (.p): the system variables from 0x4009 as a ZX81 saves them, an empty program and display."""
+    d_file = 0x407D
+    vars_ = d_file + 25
+    e_line = vars_ + 1
+    sysvars = bytearray(d_file - 0x4009)
+    def word(at, value): sysvars[at - 0x4009:at - 0x4009 + 2] = value.to_bytes(2, "little")
+    word(0x400A, 2)                         # E_PPC
+    word(0x400C, d_file); word(0x400E, d_file + 1); word(0x4010, vars_)
+    word(0x4014, e_line); word(0x4016, e_line + 4); word(0x4018, e_line + 5); word(0x401A, e_line + 5)
+    sysvars[0x4028 - 0x4009] = 0x1E         # MARGIN
+    word(0x4029, d_file)                    # NXTLIN
+    sysvars[0x403B - 0x4009] = 0x40         # CDFLAG: slow mode
+    display = bytes([0x76] * 25)            # a collapsed display: 25 line ends
+    return bytes(sysvars) + display + bytes([0x80])
+
+
 # The computers' test files, by name.
 COMPUTERS = {
     "PC-FX/selftest.cue": lambda: cue("fx.bin", "MODE1/2048"),
@@ -823,6 +840,7 @@ COMPUTERS = {
     "selftest.do": lambda: bytes(143360),
     "selftest.xex": atari8bit,
     "selftest-vic.prg": lambda: bytes([0x01, 0x10, 0, 0]),
+    "selftest.p": zx81,
 }
 
 
