@@ -1,3 +1,4 @@
+- VIC-20, on VICE, with its memory expanded as each game needs: cartridges, tapes, programs and disks. It uses your own VIC-20 ROMs.
 - Atari 8-bit, on atari800 as a 130XE: disks, cartridges, tapes and programs (.atr, .xex, .car, .cas and more), on Altirra's free OS, or your own.
 - Apple II, on AppleWin, as an enhanced Apple //e: disks (.dsk, .do, .po, .woz, .nib, .2mg). It uses your own Apple ROMs, added in System files.
 - Commodore PET, on VICE, as an 8032: programs and disks, found by where a program loads or by a folder named PET. It uses your own PET ROMs.

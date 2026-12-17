@@ -166,6 +166,8 @@ enum class GameSystem(
     Atari8bit("atari8bit", "Atari 8-bit", "A8", "atari800", setOf("xfd", "atr", "dcm", "atx", "car", "xex"), 0.71f, 0.04f, "Atari_-_8-bit", 1979,
         mapOf("atari800_ntscpal" to "NTSC", "atari800_system" to "130XE (128K)", "atari800_keyboard" to "poll", "atari800_vkbd_enabled" to "disabled",
             "atari800_sioaccel" to "enabled", "atari800_cassboot" to "enabled")),
+    Vic20("vic20", "VIC-20", "VIC-20", "vice_xvic", emptySet(), 0.71f, 0.058f, "Commodore_-_VIC-20", 1980,
+        vice + mapOf("vice_vic20_model" to "VIC20 PAL", "vice_vic20_memory_expansions" to "auto")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),

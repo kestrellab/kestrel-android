@@ -8,7 +8,7 @@ package com.samgoldsteinm.kestrellab.library
 object Computers {
     val systems by lazy {
         setOf(
-            GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet, GameSystem.AppleII, GameSystem.Atari8bit)
+            GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet, GameSystem.AppleII, GameSystem.Atari8bit, GameSystem.Vic20)
     }
 
     /** Those whose emulators open the game's file themselves and write to it: each plays from a copy of its own (Session). */
@@ -17,9 +17,9 @@ object Computers {
     /** Each shared ending and the computers it may be for, the likeliest first. A disk image of any kind (.img): by its folder only. */
     private val shared by lazy {
         mapOf(
-            "prg" to listOf(GameSystem.C64, GameSystem.Pet),
-            "tap" to listOf(GameSystem.C64),
-            "crt" to listOf(GameSystem.C64),
+            "prg" to listOf(GameSystem.C64, GameSystem.Vic20, GameSystem.Pet),
+            "tap" to listOf(GameSystem.C64, GameSystem.Vic20),
+            "crt" to listOf(GameSystem.C64, GameSystem.Vic20),
             "nib" to listOf(GameSystem.AppleII, GameSystem.C64),
             "dsk" to listOf(GameSystem.Msx, GameSystem.AppleII),
             "cas" to listOf(GameSystem.Msx, GameSystem.Atari8bit),
@@ -44,6 +44,8 @@ object Computers {
     private val rules by lazy {
         listOf<Rule>(
             Rule("tap", GameSystem.C64) { it.text(0, 12) == "C64-TAPE-RAW" },
+            Rule("crt", GameSystem.Vic20) { it.text(0, 15) == "VIC20 CARTRIDGE" },
+            Rule("prg", GameSystem.Vic20) { it.word(0) == 0x1201 || it.word(0) == 0x1001 },
             Rule("prg", GameSystem.Pet) { it.word(0) == 0x0401 },
             Rule("nib", GameSystem.C64) { it.text(0, 13) == "MNIB-1541-RAW" },
             Rule("fdi", GameSystem.Amiga) { it.text(0, 20) == "Formatted Disk Image" },
@@ -61,10 +63,10 @@ object Computers {
     /** Folder names that mean a computer, however written ("Commodore 64", "c64", "ZX Spectrum"), the most particular first. */
     private val folders by lazy {
         listOf(
-            "commodorepet" to GameSystem.Pet, "c64" to GameSystem.C64, "commodore64" to GameSystem.C64, "amiga" to GameSystem.Amiga,
-            "msdos" to GameSystem.Dos, "dosbox" to GameSystem.Dos, "appleii" to GameSystem.AppleII, "apple2" to GameSystem.AppleII,
-            "atari8bit" to GameSystem.Atari8bit, "atari800" to GameSystem.Atari8bit, "atarixl" to GameSystem.Atari8bit,
-            "atarixe" to GameSystem.Atari8bit, "msx" to GameSystem.Msx)
+            "vic20" to GameSystem.Vic20, "commodorepet" to GameSystem.Pet, "c64" to GameSystem.C64, "commodore64" to GameSystem.C64,
+            "amiga" to GameSystem.Amiga, "msdos" to GameSystem.Dos, "dosbox" to GameSystem.Dos, "appleii" to GameSystem.AppleII,
+            "apple2" to GameSystem.AppleII, "atari8bit" to GameSystem.Atari8bit, "atari800" to GameSystem.Atari8bit,
+            "atarixl" to GameSystem.Atari8bit, "atarixe" to GameSystem.Atari8bit, "msx" to GameSystem.Msx)
     }
 
     /** Short names that are a computer's only when they are the whole name, or with "games" after them ("PET", "Mac games"). */

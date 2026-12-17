@@ -822,6 +822,7 @@ COMPUTERS = {
     "selftest-pet.prg": lambda: bytes([0x01, 0x04, 0, 0]),
     "selftest.do": lambda: bytes(143360),
     "selftest.xex": atari8bit,
+    "selftest-vic.prg": lambda: bytes([0x01, 0x10, 0, 0]),
 }
 
 

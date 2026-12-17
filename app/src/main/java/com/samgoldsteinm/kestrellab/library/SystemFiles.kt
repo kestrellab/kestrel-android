@@ -99,6 +99,9 @@ object SystemFiles {
         SystemFile("applewin/DISK2.rom", GameSystem.AppleII, true, "The Disk II card's own program, for disks", "DISK2.rom").size("256 bytes"),
         SystemFile("ATARIXL.ROM", GameSystem.Atari8bit, false, "The XL and XE's own system. Without it, Altirra's, which comes with the emulator").size("16 KB"),
         SystemFile("ATARIBAS.ROM", GameSystem.Atari8bit, false, "Atari BASIC. Without it, Altirra's").size("8 KB"),
+        SystemFile("vice/VIC20/kernal.901486-07.bin", GameSystem.Vic20, true, "The VIC-20's KERNAL", "kernal.901486-07.bin").size("8 KB"),
+        SystemFile("vice/VIC20/basic-901486-01.bin", GameSystem.Vic20, true, "The VIC-20's BASIC", "basic-901486-01.bin").size("8 KB"),
+        SystemFile("vice/VIC20/chargen-901460-03.bin", GameSystem.Vic20, true, "The VIC-20's characters", "chargen-901460-03.bin").size("4 KB"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),
