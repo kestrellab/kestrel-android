@@ -777,11 +777,28 @@ def pcfx_track() -> bytes:
     return padded(b"PC-FX:Hu_CD-ROM " + bytes(0x7F0), 2048 * 64)
 
 
+def amiga() -> bytes:
+    """A floppy (.adf) whose boot block turns the screen blue: no interrupts, no DMA, COLOR00 blue, again and again."""
+    boot = bytearray(1024)
+    boot[0:4] = b"DOS\0"
+    boot[8:12] = (880).to_bytes(4, "big")
+    code = bytes.fromhex("33FC7FFF00DFF09A" "33FC7FFF00DFF096" "33FC000F00DFF180" "60F6")
+    boot[12:12 + len(code)] = code
+    total = 0
+    for at in range(0, 1024, 4):
+        total += int.from_bytes(boot[at:at + 4], "big")
+        if total > 0xFFFFFFFF:
+            total = (total & 0xFFFFFFFF) + 1
+    boot[4:8] = (~total & 0xFFFFFFFF).to_bytes(4, "big")
+    return bytes(boot) + bytes(901120 - 1024)
+
+
 # The computers' test files, by name.
 COMPUTERS = {
     "PC-FX/selftest.cue": lambda: cue("fx.bin", "MODE1/2048"),
     "PC-FX/fx.bin": pcfx_track,
     "selftest.d64": lambda: bytes(174848),
+    "selftest.adf": amiga,
 }
 
 

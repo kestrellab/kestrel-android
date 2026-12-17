@@ -164,6 +164,7 @@ internal fun faces(system: GameSystem, wii: WiiController? = null): Faces =
     // The home computers' joysticks: one fire button; Select and Start are keys the games ask for (VICE's F1 and Return,
     // PUAE's Esc and Return). The keyboard button opens the rest.
     GameSystem.C64 -> Faces(listOf(Pad.B to "FIRE"), select = "F1", start = "RETURN")
+    GameSystem.Amiga -> Faces(listOf(Pad.B to "FIRE", Pad.A to "2"), select = "ESC", start = "RETURN")
     GameSystem.Sg1000 -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null, start = "PAUSE")
     GameSystem.MasterSystem -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = "RESET", start = "PAUSE")
     GameSystem.GameGear -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null)

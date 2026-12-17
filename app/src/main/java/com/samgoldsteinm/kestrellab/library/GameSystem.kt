@@ -149,6 +149,11 @@ enum class GameSystem(
     // .tap, .d88) are in Computers, which tells them apart. VICE plays the Commodores, with the player's own ROMs.
     C64("c64", "Commodore 64", "C64", "vice_x64sc", setOf("d64", "d71", "d80", "d81", "d82", "g64", "g41", "x64", "t64", "p00", "d6z", "d7z", "d8z",
         "g6z", "g4z", "x6z", "nbz", "d2m", "d4m", "tcrt"), 0.71f, 0.11f, "Commodore_-_64", 1982, vice),
+    // PUAE, on the player's own Kickstart or, without one, AROS, which it has built in.
+    Amiga("amiga", "Amiga", "AMIGA", "puae", setOf("adf", "adz", "dms", "hdf", "hdz", "lha"), 0.71f, 0.145f, "Commodore_-_Amiga", 1985,
+        mapOf("puae_floppy_write_redirect" to "enabled", "puae_use_whdload" to "enabled", "puae_mapper_mouse_toggle" to "---",
+            "puae_mapper_statusbar" to "---", "puae_mapper_select" to "RETROK_ESCAPE", "puae_mapper_start" to "RETROK_RETURN",
+            "puae_physicalmouse" to "enabled", "puae_statusbar_startup" to "disabled")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),
@@ -170,6 +175,12 @@ enum class GameSystem(
         GameGear -> if (SystemFiles.has("bios.gg")) mapOf("gearsystem_bios_gg" to "Enabled") else emptyMap()
         // It draws with a newer OpenGL ES than some devices have; those get its slow renderer.
         N3ds -> mapOf("citra_graphics_api" to if (KestrelApp.context.getSystemService(ActivityManager::class.java).deviceConfigurationInfo.reqGlEsVersion >= 0x30002) "OpenGL" else "Software")
+        // The player's own Kickstart, the A500's or else the A1200's; without one, AROS, built into the emulator.
+        Amiga -> when {
+            SystemFiles.has("kick34005.A500") -> emptyMap()
+            SystemFiles.has("kick40068.A1200") -> mapOf("puae_model" to "A1200")
+            else -> mapOf("puae_kickstart" to "aros")
+        }
         // MAME turns upright games itself; nothing from software lists, the mouse or cheats (as the iPhone and the PC).
         Arcade -> ArcadeSets.mameOptions
         // Twice the console's own picture where there is a big screen to see it on and, going by its memory, the strength for it.
@@ -253,7 +264,7 @@ enum class GameSystem(
         fun alsoFor(ending: String): List<GameSystem> = if (ending.lowercase() in Switch.extensions) listOf(Switch2) else Computers.choices(ending.lowercase())
 
         /** Games of consoles that are coming later: counted when a folder is added, so nothing goes missing silently. */
-        val comingLater = setOf("32x", "adf", "tzx")
+        val comingLater = setOf("32x", "tzx")
 
         private fun hsb(h: Float, s: Float, v: Float) = Color.hsv(((h % 1f) + 1f) % 1f * 360f, s, v)
     }

@@ -8,7 +8,7 @@ package com.samgoldsteinm.kestrellab.library
 object Computers {
     val systems by lazy {
         setOf(
-            GameSystem.C64)
+            GameSystem.C64, GameSystem.Amiga)
     }
 
     /** Those whose emulators open the game's file themselves and write to it: each plays from a copy of its own (Session). */
@@ -21,6 +21,7 @@ object Computers {
             "tap" to listOf(GameSystem.C64),
             "crt" to listOf(GameSystem.C64),
             "nib" to listOf(GameSystem.C64),
+            "fdi" to listOf(GameSystem.Amiga),
         )
     }
 
@@ -41,6 +42,7 @@ object Computers {
         listOf<Rule>(
             Rule("tap", GameSystem.C64) { it.text(0, 12) == "C64-TAPE-RAW" },
             Rule("nib", GameSystem.C64) { it.text(0, 13) == "MNIB-1541-RAW" },
+            Rule("fdi", GameSystem.Amiga) { it.text(0, 20) == "Formatted Disk Image" },
         )
     }
 
@@ -53,7 +55,7 @@ object Computers {
     /** Folder names that mean a computer, however written ("Commodore 64", "c64", "ZX Spectrum"), the most particular first. */
     private val folders by lazy {
         listOf(
-            "c64" to GameSystem.C64, "commodore64" to GameSystem.C64, "msx" to GameSystem.Msx)
+            "c64" to GameSystem.C64, "commodore64" to GameSystem.C64, "amiga" to GameSystem.Amiga, "msx" to GameSystem.Msx)
     }
 
     /** Short names that are a computer's only when they are the whole name, or with "games" after them ("PET", "Mac games"). */

@@ -87,6 +87,8 @@ object SystemFiles {
         SystemFile("vice/C64/chargen-901225-01.bin", GameSystem.C64, true, "The C64's characters", "chargen-901225-01.bin").size("4 KB"),
         SystemFile("vice/DRIVES/dos1541ii-251968-03.bin", GameSystem.C64, false, "The 1541-II disk drive's own program, for disks, on the C64, VIC-20 and Plus/4",
             "dos1541ii-251968-03.bin", "dos1541-325302-01+901229-05.bin").size("16 KB"),
+        SystemFile("kick34005.A500", GameSystem.Amiga, false, "The Amiga 500's Kickstart 1.3, which most games were made for. Without one, AROS, which comes with the emulator").size("256 KB"),
+        SystemFile("kick40068.A1200", GameSystem.Amiga, false, "The Amiga 1200's Kickstart 3.1, for its games (AGA)").size("512 KB"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),

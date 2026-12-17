@@ -30,6 +30,8 @@ case "${1:-}" in
   vice_x64sc)
               url=https://github.com/libretro/vice-libretro;        rev=9dba3735d988a857a596cabcc0281ad20bcc90e4; patchset=vice
               args=("EMUTYPE=${1#vice_}") ;;
+  # Amiga: PUAE, with AROS built in when the player has no Kickstart of their own.
+  puae)       url=https://github.com/libretro/libretro-uae;         rev=f239f06419b39829881cd3b4d4511ea4a54df4a3 ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1
