@@ -328,6 +328,9 @@ object OnlinePlay {
     /** The host's game, if the player has it: the same file, whatever it is called. */
     private suspend fun open(room: NetplaySession, wanted: GameDescription) {
         val system = GameSystem.of(wanted.system)
+        // A link cable room (LinkCable.kt): joined from the joiner's own Game Boy game.
+        if (wanted.system == com.samgoldsteinm.kestrellab.netplay.LinkSession.SYSTEM) return room.decline("they joined a link cable room as a game room",
+            "That is a link cable room. Open your own Game Boy game's Play online page and type the code under Link cable.")
         if (system == null || system !in systems || !wanted.core.equals("${system.core}_libretro", ignoreCase = true)) {
             return room.decline("their device can't play this console online yet", "${wanted.title} can't be played online on this device yet.")
         }

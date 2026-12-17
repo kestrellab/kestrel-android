@@ -96,6 +96,8 @@ take_dumps
 # Nintendo 64 and GameCube, in a fresh start of the app.
 run netplay-large 900
 take_dumps
+# The Game Boy link cable through the real lobby, and on PokeDaisy's core.
+run link 600
 # The same library on an upright phone.
 device shell wm size 1080x2340; device shell wm density 420; sleep 4
 run phone 600

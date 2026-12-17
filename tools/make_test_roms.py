@@ -105,6 +105,44 @@ def gb() -> bytes:
     return bytes(rom) + bytes(gbx)
 
 
+def gb_link() -> bytes:
+    """Game Boy, for the link cable test: over and over, it waits for a byte clocked by the other end (answering $A1), keeps
+    it at $C000 and shows it as the background's shade, then clocks that byte plus one itself and keeps the answer at $C001;
+    $C002 counts the rounds. No interrupts: it watches SC's bit 7. Its header and GBX footer are gb()'s."""
+    code, labels, jumps = bytearray(), {}, []
+
+    def emit(*b): code.extend(b)
+    def jr_nz(name): emit(0x20, 0); jumps.append((len(code) - 1, name))
+    def jr(name): emit(0x18, 0); jumps.append((len(code) - 1, name))
+    def label(name): labels[name] = len(code)
+
+    emit(0xF3, 0x31, 0xFE, 0xDF)            # DI; LD SP,$DFFE
+    emit(0xAF, 0xEA, 0x00, 0xC0, 0xEA, 0x01, 0xC0, 0xEA, 0x02, 0xC0)  # XOR A; LD ($C000),A; ($C001); ($C002)
+    emit(0x3E, 0xE4, 0xE0, 0x47)            # BGP = $E4
+    emit(0x3E, 0x91, 0xE0, 0x40)            # LCD and background on
+    label("loop")
+    emit(0x3E, 0xA1, 0xE0, 0x01)            # SB = $A1
+    emit(0x3E, 0x80, 0xE0, 0x02)            # SC = $80: ready for the other end's clock
+    label("slave")
+    emit(0xF0, 0x02, 0xCB, 0x7F); jr_nz("slave")   # LDH A,(SC); BIT 7,A
+    emit(0xF0, 0x01, 0xEA, 0x00, 0xC0, 0xE0, 0x47)  # A = SB; ($C000) = A; BGP = A
+    emit(0x3C, 0xE0, 0x01)                  # SB = A + 1
+    emit(0x3E, 0x81, 0xE0, 0x02)            # SC = $81: this end's clock
+    label("master")
+    emit(0xF0, 0x02, 0xCB, 0x7F); jr_nz("master")
+    emit(0xF0, 0x01, 0xEA, 0x01, 0xC0)      # ($C001) = SB
+    emit(0x21, 0x02, 0xC0, 0x34)            # INC ($C002)
+    jr("loop")
+    for at, name in jumps:
+        code[at] = (labels[name] - (at + 1)) & 0xFF
+    rom = bytearray(gb())
+    rom[0x150:0x150 + 64] = bytes(64)
+    rom[0x150:0x150 + len(code)] = code
+    rom[0x134:0x134 + 15] = b"KESTREL LINK".ljust(15, b"\0")
+    rom[0x14D] = (-sum(rom[0x134:0x14D]) - 25) & 0xFF
+    return bytes(rom)
+
+
 def gba() -> bytes:
     """A 64 KB Game Boy Advance cartridge: a branch over the header to a loop, with SRAM named for save detection."""
     rom = bytearray(65536)
@@ -1427,7 +1465,9 @@ NETPLAY = {"atari2600/stir.a26": stir_a26, "colecoVision/stir.col": stir_coleco,
                                        b'FILE "stir2 (Track 2).bin" BINARY\r\n  TRACK 02 AUDIO\r\n    INDEX 01 00:00:00\r\n',
            "segaCD/stir2 (Track 1).bin": stir_mcd,
            "segaCD/stir2 (Track 2).bin": lambda: bytes((i * 7 + (i >> 9)) & 0xFF for i in range(2352 * 75)),
-           "recording.kinp": kinp}
+           "recording.kinp": kinp,
+           # The link cable test (SelfTest's "link" part).
+           "link/link.gb": gb_link}
 
 
 if __name__ == "__main__" and sys.argv[1] == "--netplay":

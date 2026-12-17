@@ -318,7 +318,7 @@ fun Player(game: Game) {
             }
             Readout(at)
         }
-        if (Session.online != null && Session.stage == Session.Stage.Playing && !Session.paused)
+        if ((Session.online != null || com.samgoldsteinm.kestrellab.emulation.LinkCable.status != null) && Session.stage == Session.Stage.Playing && !Session.paused)
             RoomBadge(Modifier.align(Alignment.TopCenter).offset(y = with(density) { maxOf(top, statusTop).toDp() } + 10.dp))
         // Achievement challenges under way, and the offer to drop a screen effect the game can't keep up with.
         if (Session.stage == Session.Stage.Playing && !Session.paused) InGameNotes(game, Modifier.align(Alignment.TopCenter).offset(y = with(density) { top.toDp() } + 10.dp))
@@ -499,7 +499,7 @@ private fun PauseCard(game: Game) {
                     val room = Session.online != null
                     // Online through a community server: loading saves and fast-forward are off, as in a room.
                     val locked = room || Session.community
-                    if (room) RoomPanel()
+                    if (room || com.samgoldsteinm.kestrellab.emulation.LinkCable.status != null) RoomPanel()
                     val newest = saves.firstOrNull { !it.automatic }
                     ActionRow {
                         Action(Icons.Rounded.Download, "Save state", Modifier.weight(1f), enabled = game.system.states) { Session.save() }

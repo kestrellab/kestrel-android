@@ -1019,6 +1019,7 @@ struct Core {
     void (*dreamcast_cheats)(const uint32_t *, unsigned) = nullptr; // flycast-0002
     uint64_t (*title_3ds)() = nullptr;                              // azahar-0006
     bool (*nvram_flush)() = nullptr;                                // mame-0002: an arcade game's settings and scores, written now
+    bool (*link_cable)(const void *) = nullptr;                     // mgba-0002: a Game Boy's link cable, plugged in or out
 
     // A core stays loaded once opened, as on the iPhone: unloading a library whose threads or thread-locals are
     // still winding down can crash, and retro_deinit already frees what a game used.
@@ -1051,6 +1052,7 @@ struct Core {
         extra(dreamcast_cheats, "retro_texel_set_dreamcast_ram_cheats");
         extra(title_3ds, "retro_texel_get_3ds_title_id");
         extra(nvram_flush, "retro_kestrel_nvram_flush");
+        extra(link_cable, "retro_kestrel_link");
         return ok;
     }
 };
@@ -1084,6 +1086,39 @@ bool readWhole(const std::string &path, std::vector<uint8_t> &out) {
     fclose(file);
     return ok;
 }
+
+// The link cable (cores/patches/mgba-0002, emulation/LinkCable.kt): the Game Boy's serial bytes, from the game's thread to
+// Kotlin's and back. One game plays at a time, so one pair of queues.
+namespace cable {
+struct Table {
+    unsigned version;
+    void (*send)(uint8_t);
+    int (*receive)();
+};
+std::mutex lock;
+std::condition_variable sent;
+std::deque<uint8_t> in, out;
+void send(uint8_t value) {
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        if (out.size() < 65536) out.push_back(value);
+    }
+    sent.notify_all();
+}
+int receive() {
+    std::lock_guard<std::mutex> hold(lock);
+    if (in.empty()) return -1;
+    const int value = in.front();
+    in.pop_front();
+    return value;
+}
+void clear() {
+    std::lock_guard<std::mutex> hold(lock);
+    in.clear();
+    out.clear();
+}
+const Table table{1, send, receive};
+} // namespace cable
 
 // Online play: Kotlin's Room, asked on the game's thread before and after each frame. The game's thread only.
 struct Room {
@@ -1596,6 +1631,7 @@ public:
     int exact(int count) {
         int result = -1;
         call([&] {
+            if (linked) return;
             std::vector<uint8_t> first(core.serialize_size());
             if (first.empty() || !core.serialize(first.data(), first.size())) return;
             sound.muted = true;
@@ -1747,6 +1783,21 @@ public:
     bool state(const std::vector<uint8_t> &from) {
         bool ok = false;
         call([&] { ok = !from.empty() && core.unserialize(from.data(), from.size()); });
+        return ok;
+    }
+
+    // The link cable in (true) or out. False when this game's emulator has none. While it is in, no frame runs out of sight:
+    // run-ahead's would send the game's bytes twice.
+    bool link(bool on) {
+        bool ok = false;
+        call([&] {
+            if (!core.link_cable || !loaded) return;
+            cable::clear();
+            ok = core.link_cable(on ? &cable::table : nullptr) && on;
+            if (linked && !ok) LOG("the link cable is out");
+            if (ok) LOG("the link cable is in");
+            linked = ok;
+        });
         return ok;
     }
 
@@ -2095,7 +2146,7 @@ private:
                 }
             } else {
                 keyboardFrame();
-                if (ahead > 0 && pace < 1.01f) runAhead(); else core.run();
+                if (ahead > 0 && pace < 1.01f && !linked) runAhead(); else core.run();
                 if (!memoryWrites.empty()) writeCheats();
                 if (achieving) kra_do_frame();
                 frames++;
@@ -2410,6 +2461,7 @@ private:
         }
     }
     bool hidden = false; // one of those frames is running
+    bool linked = false; // the link cable is in
     std::unique_ptr<Room> room;
     JavaVM *attached = nullptr;
     Pad seats[4];             // everyone's buttons, as the room decided them
@@ -2907,6 +2959,32 @@ JNI(jbyteArray, state)(JNIEnv *env, jobject) {
 }
 // Piece `index` of `count` of the console's main memory (docs/online-cores.md, section 4, "21 memory"): bytes
 // size*index/count up to size*(index+1)/count. Null when the emulator gives none. On the game's thread, between frames.
+// The link cable (emulation/LinkCable.kt): in or out; the other device's bytes; and this game's, waiting up to `wait`
+// milliseconds for one. Null when there are none.
+JNI(jboolean, link)(JNIEnv *, jobject, jboolean on) {
+    auto host = game();
+    return host && host->link(on);
+}
+JNI(void, linkGive)(JNIEnv *env, jobject, jbyteArray bytes) {
+    const jsize size = env->GetArrayLength(bytes);
+    std::vector<uint8_t> copy(static_cast<size_t>(size));
+    env->GetByteArrayRegion(bytes, 0, size, reinterpret_cast<jbyte *>(copy.data()));
+    std::lock_guard<std::mutex> hold(cable::lock);
+    if (cable::in.size() < 65536) cable::in.insert(cable::in.end(), copy.begin(), copy.end());
+}
+JNI(jbyteArray, linkTake)(JNIEnv *env, jobject, jint wait) {
+    std::vector<uint8_t> taken;
+    {
+        std::unique_lock<std::mutex> hold(cable::lock);
+        cable::sent.wait_for(hold, std::chrono::milliseconds(std::max(0, int(wait))), [] { return !cable::out.empty(); });
+        taken.assign(cable::out.begin(), cable::out.end());
+        cable::out.clear();
+    }
+    if (taken.empty()) return nullptr;
+    jbyteArray result = env->NewByteArray(jsize(taken.size()));
+    if (result) env->SetByteArrayRegion(result, 0, jsize(taken.size()), reinterpret_cast<const jbyte *>(taken.data()));
+    return result;
+}
 JNI(jbyteArray, memoryPiece)(JNIEnv *env, jobject, jint index, jint count) {
     auto host = game();
     if (!host || count <= 0 || index < 0 || index >= count) return nullptr;

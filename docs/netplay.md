@@ -188,6 +188,30 @@ With no room open the cost should be one null check a frame, so nothing else slo
 Android stops an app's connections once it is out of sight, so leaving the app ends the room for that player. Say so on
 screen.
 
+## Link cable rooms (Android only, for now)
+
+A Game Boy or Game Boy Color link cable between two devices (`netplay/LinkSession.kt`, `emulation/LinkCable.kt`,
+`cores/patches/mgba-0002-link-cable.patch`). Each device plays its own game, with its own save and at its own pace: nothing
+is in step but the cable's bytes. The lobby, the addresses, the probes, the relay and pings are a room's, as above, for two
+players only; normal rooms are unchanged.
+
+- The host's `welcome` has `"link": 1`, and its `game` has `"system": "gbLink"`, the host's title and no fingerprints, so an
+  app without cables declines it ("can't play this console online"). The joiner's `hello` has `"link": 1` and its own `game`.
+  A cable joiner given a normal room's welcome declines it.
+- Packets after the 7 bytes: 40 bytes (the stream offset of the first byte, int32, then up to 512 bytes), 41 taken (the
+  offset of the next byte wanted, int32), 42 leave (sent three times). Every byte not yet taken is sent again after one and a
+  half round trips (40 to 1,000 ms). Probes, pings and pongs as in a room.
+- The cable in the core: the side whose game clocks a transfer (SC = $81) sends its SB and runs on until the other side's
+  byte comes back, which then ends its transfer. The other side answers with its SB as soon as its game is ready
+  (SC = $80); if it isn't within about two frames it answers $FF and takes nothing. Two that clock at once take each other's
+  byte. One byte goes each way for each transfer, so the stream stays paired however late the network is.
+- The cable is in only while the friend is connected: until then a game clocking a transfer gets $FF, as with no cable.
+  Run-ahead is off while it is in (its hidden frames would send bytes twice).
+- Each byte costs a round trip, so a Pokémon trade over the internet takes longer than over a real cable, but games that
+  wait for the other side work. Games that send a byte every frame, at speed, will lag.
+- Not yet: the Game Boy Advance's cable (up to four players, 16 bits each way, clocked by the master's timer: its games
+  give up far sooner than the Game Boy's when the answer is late), and the iPhone and PC apps.
+
 ## Counters in the states
 
 Some cores keep a counter in their states that loading doesn't put back, so every check differs though the games play alike:

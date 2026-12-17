@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.samgoldsteinm.kestrellab.App
 import com.samgoldsteinm.kestrellab.Prefs
+import com.samgoldsteinm.kestrellab.emulation.LinkCable
 import com.samgoldsteinm.kestrellab.emulation.OnlinePlay
 import com.samgoldsteinm.kestrellab.library.Library
 import com.samgoldsteinm.kestrellab.netplay.NetplayPhase
@@ -47,7 +48,12 @@ import kotlinx.coroutines.delay
 /** Hosting a room for a game, or joining a friend's with its code. `id` is the game the page was opened from, if any. */
 @Composable
 fun OnlineScreen(id: String?) {
-    val game = id?.let { Library.game(it) }?.takeIf { it.system in OnlinePlay.systems }
+    val opened = id?.let { Library.game(it) }
+    val game = opened?.takeIf { it.system in OnlinePlay.systems }
+    // A Game Boy game's own end of a link cable (LinkCable.kt).
+    val cabled = opened?.takeIf { it.system in LinkCable.systems }
+    var cableCode by remember { mutableStateOf("") }
+    val cable = LinkCable.status
     var code by remember { mutableStateOf("") }
     val status = OnlinePlay.status
     val busy = OnlinePlay.busy
@@ -55,7 +61,15 @@ fun OnlineScreen(id: String?) {
         Txt("Play with a friend over the internet, on Kestrel Lab for Android, iPhone or Windows. One of you hosts and gives the other the room code. Up to four can play.",
             14f, weight = 500, colour = Color.White.copy(alpha = 0.75f))
         OnlinePlay.problem?.let { why -> Card("The last room") { Txt(why, 14f, weight = 600, modifier = Modifier.padding(vertical = 8.dp)) } }
-        if (status != null || busy != null) Card("Your room") {
+        LinkCable.problem?.let { why -> Card("The last cable") { Txt(why, 14f, weight = 600, modifier = Modifier.padding(vertical = 8.dp)) } }
+        if (cable != null) Card("Your link cable") {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                if (cable.phase != NetplayPhase.PLAYING) CircularProgressIndicator(Modifier.size(20.dp), color = colours.v, strokeWidth = 2.dp)
+                Txt(LinkCable.line(cable), 15f, Modifier.weight(1f), weight = 600)
+                Pill(if (cable.phase == NetplayPhase.PLAYING) "Unplug" else "Cancel") { LinkCable.leave() }
+            }
+            cable.code?.takeIf { cable.open }?.let { Txt("Room code: $it", 22f, weight = 800, spacing = 3f, lines = 1, modifier = Modifier.padding(bottom = 8.dp)) }
+        } else if (status != null || busy != null) Card("Your room") {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), color = colours.v, strokeWidth = 2.dp)
                 Txt(busy ?: OnlinePlay.line(status!!), 15f, Modifier.weight(1f), weight = 600)
@@ -64,6 +78,19 @@ fun OnlineScreen(id: String?) {
         } else {
             if (game != null) Card("Host", "The game starts at once, and the room code is shown over it. Your game, your settings and your saves are used.") {
                 LinkRow("Open a room for ${game.title}", game.system.label) { OnlinePlay.host(game) }
+            }
+            if (cabled != null) Card("Link cable", "Two Game Boys joined by a cable, as for trading and battling in Pokémon. Each of you plays your own game " +
+                "with your own save, and it may be another one, as Red with Blue. Your friend needs Kestrel Lab for Android.") {
+                LinkRow("Open a cable room for ${cabled.title}", "Your friend joins with the code") { LinkCable.host(cabled) }
+                fun plugIn() { if (cableCode.length == 6) LinkCable.join(cabled, cableCode) }
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    OutlinedTextField(cableCode, { text -> cableCode = text.uppercase().filter { it in 'A'..'Z' || it in '2'..'9' }.take(6) }, Modifier.weight(1f).widthIn(max = 260.dp),
+                        label = { Txt("Friend's cable code", 13f, weight = 500) }, singleLine = true,
+                        textStyle = TextStyle(fontFamily = Rounded, fontSize = 22.sp, letterSpacing = 4.sp),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { plugIn() }))
+                    if (cableCode.length == 6) Pill("Plug in") { plugIn() }
+                }
             }
             Card("Join a friend", "You need your own copy of exactly the same game file: it is found in your library by itself. Your own saves of it aren't changed.") {
                 fun join() { if (code.length == 6) OnlinePlay.join(code) }
@@ -96,8 +123,9 @@ fun OnlineScreen(id: String?) {
  */
 @Composable
 fun RoomBadge(modifier: Modifier) {
-    val status = OnlinePlay.status ?: return
-    val line = OnlinePlay.line(status)
+    val cable = LinkCable.status
+    val status = OnlinePlay.status ?: cable ?: return
+    val line = if (cable != null && OnlinePlay.status == null) LinkCable.line(status) else OnlinePlay.line(status)
     var fresh by remember { mutableStateOf(true) }
     LaunchedEffect(line, status.notice) { fresh = true; delay(6000); fresh = false }
     if (status.phase == NetplayPhase.PLAYING && !fresh) return
@@ -124,9 +152,10 @@ fun RoomBadge(modifier: Modifier) {
 /** The room in the pause menu: its code to pass on, the connection, and the way out. */
 @Composable
 fun RoomPanel() {
-    val status = OnlinePlay.status ?: return
+    val cable = LinkCable.status.takeIf { OnlinePlay.status == null }
+    val status = OnlinePlay.status ?: cable ?: return
     val context = LocalContext.current
-    Txt(OnlinePlay.line(status), 14f, weight = 600)
+    Txt(if (cable != null) LinkCable.line(status) else OnlinePlay.line(status), 14f, weight = 600)
     val details = listOfNotNull(status.roundTrip?.let { "$it ms there and back" }, if (status.delay > 0) "buttons wait ${status.delay} frames" else null, if (status.relayed) "through a relay" else null)
     if (details.isNotEmpty()) Txt(details.joinToString(" · "), 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
     val code = status.code
@@ -144,5 +173,6 @@ fun RoomPanel() {
             runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code), null)) }
         }
     }
+    if (cable != null) Pill("Unplug the cable") { LinkCable.leave() }
     Txt("The game goes on while this menu is open.", 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
 }

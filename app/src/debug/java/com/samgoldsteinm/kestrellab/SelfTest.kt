@@ -162,7 +162,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "finishing" -> finishing(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -2049,6 +2049,139 @@ object SelfTest {
     private suspend fun leave() {
         Session.leave()
         delay(1800)
+    }
+
+    /**
+     * A stand-in Game Boy at the far end of a link cable, answering as the cable's other end would (cores/patches/mgba-0002):
+     * it clocks a byte, takes the app's answer, then answers the byte the app clocks with $C3 and clocks its next.
+     */
+    private class CableEnd {
+        @Volatile var session: com.samgoldsteinm.kestrellab.netplay.LinkSession? = null
+        private var expecting = false
+        private var next = 0x11
+        val sent = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        val answers = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        val clocked = java.util.concurrent.CopyOnWriteArrayList<Int>()
+
+        fun arrived(bytes: ByteArray) = synchronized(this) {
+            for (byte in bytes) {
+                val value = byte.toInt() and 0xFF
+                if (expecting) { expecting = false; answers += value }
+                else { clocked += value; session?.send(byteArrayOf(0xC3.toByte())); clock() }
+            }
+        }
+
+        fun clock() = synchronized(this) {
+            val value = next
+            next = (next + 0x25) and 0xFF
+            sent += value
+            expecting = true
+            session?.send(byteArrayOf(value.toByte()))
+        }
+    }
+
+    /**
+     * The link cable ("link"): our own Game Boy program (tools/make_test_roms.py, link/link.gb) against a stand-in at the far
+     * end, through the real lobby: the app's cable room with the stand-in joining, then the stand-in's with the app joining.
+     * Each byte both ways is checked, as the clock and as the answer. Then PokeDaisy's core, by the host's door alone.
+     */
+    private suspend fun linkCable() {
+        library()
+        // The page, upright and sideways, for the pictures.
+        Library.games.firstOrNull { it.system == GameSystem.GameBoy && it.fileName.startsWith("selftest") }?.let { gb ->
+            App.open(Page.Online(gb.id)); delay(1500); shot("90-link-page")
+            screen?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE; delay(2500); shot("90-link-page-sideways")
+            screen?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; delay(1500)
+            App.back()
+        }
+        val cable = com.samgoldsteinm.kestrellab.emulation.LinkCable
+        val program = KestrelApp.context.assets.open("netplay/link/link.gb").use { it.readBytes() }
+        val file = File(KestrelApp.context.filesDir, "link-test/link.gb").apply { parentFile?.mkdirs(); writeBytes(program) }
+        val game = Game(id = "selftest-link", title = "Link test", system = GameSystem.GameBoy, uri = Uri.fromFile(file).toString(), fileName = "link.gb", size = file.length())
+        val far = GameDescription("Link test", GameSystem.GameBoy.id, null, null, file.length(), "mgba_libretro")
+        for (appHosts in listOf(true, false)) {
+            val how = if (appHosts) "the app's room" else "the stand-in's room"
+            val end = CableEnd()
+            if (appHosts) {
+                cable.host(game)
+                if (!wait(30) { cable.status?.phase == NetplayPhase.WAITING && cable.status?.code != null && Session.stage == Session.Stage.Playing }) {
+                    check("a cable room opens ($how)", false, "${cable.problem ?: cable.status?.phase}, ${Session.stage}, ${Session.problem}")
+                    cable.leave(); if (App.playing != null) leave()
+                    continue
+                }
+                check("a cable room opens ($how)", true)
+                shot("91-link-waiting")
+                val before = Native.frames()
+                check("the game plays with no one on the cable ($how)", wait(5) { Native.frames() > before + 10 })
+                end.session = com.samgoldsteinm.kestrellab.netplay.LinkSession.join(cable.status!!.code!!, far, "A friend", end::arrived)
+            } else {
+                val room = com.samgoldsteinm.kestrellab.netplay.LinkSession.host(far, "A friend", end::arrived)
+                end.session = room
+                if (!wait(30) { room.status.value.phase == NetplayPhase.WAITING && room.status.value.code != null }) {
+                    check("a cable room opens ($how)", false, room.status.value.problem ?: room.status.value.phase)
+                    room.leave()
+                    continue
+                }
+                cable.join(game, room.status.value.code!!)
+            }
+            val linked = wait(40) { cable.status?.phase == NetplayPhase.PLAYING && end.session?.status?.value?.phase == NetplayPhase.PLAYING && Session.stage == Session.Stage.Playing }
+            check("the cable is in ($how)", linked, "${cable.status?.phase}, ${end.session?.status?.value?.phase}, ${cable.problem}, ${end.session?.status?.value?.problem}")
+            if (linked) {
+                delay(1500)
+                withContext(Dispatchers.IO) { end.clock() }
+                // A round is the game answering the far end's clock, then clocking its own and waiting for the answer: the
+                // next round's answer only comes once the game has taken the last one. (mGBA gives no Game Boy memory to read.)
+                val went = wait(30) { end.answers.size >= 6 && end.clocked.size >= 6 }
+                say("link ($how): sent ${end.sent.take(8)}, answers ${end.answers.take(8)}, clocked ${end.clocked.take(8)}, round trip ${cable.status?.roundTrip} ms")
+                check("bytes go both ways on the cable, round after round ($how)", went, "${end.answers.size} answers, ${end.clocked.size} clocked")
+                check("the far end's clock gets the game's answer, \$A1 ($how)", end.answers.isNotEmpty() && end.answers.all { it == 0xA1 }, end.answers.take(8))
+                val pairs = end.clocked.size.coerceAtMost(end.sent.size)
+                check("the game clocks back the byte it was sent, plus one ($how)", pairs > 0 && (0 until pairs).all { end.clocked[it] == (end.sent[it] + 1) and 0xFF },
+                    "${end.sent.take(8)} / ${end.clocked.take(8)}")
+                shot(if (appHosts) "92-link-playing" else "93-link-joined")
+                Session.pause(); delay(800); shot("94-link-menu-${if (appHosts) "host" else "joiner"}"); Session.resume()
+            }
+            end.session?.leave()
+            val after = Native.frames()
+            check("the game plays on when the far end unplugs ($how)", wait(20) { if (appHosts) cable.status?.phase == NetplayPhase.WAITING else cable.status == null } && wait(5) { Native.frames() > after + 10 },
+                "${cable.status?.phase}, ${Native.frames() - after} frames")
+            leave()
+            check("leaving the game ends the cable room ($how)", wait(5) { cable.status == null }, cable.status?.phase)
+            cable.leave()
+        }
+
+        // PokeDaisy's core (mGBA inside, with our patches): the same program, its cable worked from here by hand.
+        val root = File(KestrelApp.context.filesDir, "link-daisy").apply { deleteRecursively(); mkdirs() }
+        val problem = withContext(Dispatchers.IO) {
+            Native.start("lib${com.samgoldsteinm.kestrellab.emulation.PokeDaisy.CORE}_libretro.so", program, file.path, File(root, "system").apply { mkdirs() }.path,
+                File(root, "saves").apply { mkdirs() }.path, "", File(root, "content").apply { mkdirs() }.path, arrayOf("mgba_skip_bios", "ON"), false)
+        }
+        check("PokeDaisy's core starts the link program", problem == null, problem)
+        if (problem != null) return
+        Native.run(true)
+        delay(1000)
+        val plugged = withContext(Dispatchers.IO) { Native.link(true) }
+        check("PokeDaisy's core has a link cable", plugged)
+        if (plugged) {
+            val answers = mutableListOf<Int>()
+            val clocked = mutableListOf<Int>()
+            withContext(Dispatchers.IO) {
+                for (round in 0 until 5) {
+                    Native.linkGive(byteArrayOf((0x40 + round).toByte()))
+                    val got = mutableListOf<Int>()
+                    val until = System.nanoTime() + 5_000_000_000L
+                    while (got.size < 2 && System.nanoTime() < until) Native.linkTake(50)?.forEach { got += it.toInt() and 0xFF }
+                    if (got.size < 2) break
+                    answers += got[0]; clocked += got[1]
+                    Native.linkGive(byteArrayOf(0xC3.toByte()))
+                }
+            }
+            say("link on PokeDaisy: answers $answers, clocked $clocked")
+            check("PokeDaisy's cable answers and clocks", answers.size == 5 && answers.all { it == 0xA1 } && clocked == (0 until 5).map { 0x41 + it }, "$answers / $clocked")
+            withContext(Dispatchers.IO) { Native.link(false) }
+        }
+        withContext(Dispatchers.IO) { Native.run(false); Native.stop() }
+        root.deleteRecursively()
     }
 
     private fun middle(): Int {

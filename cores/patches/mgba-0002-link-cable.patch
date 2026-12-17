@@ -1,0 +1,210 @@
+diff --git a/src/platform/libretro/libretro.c b/src/platform/libretro/libretro.c
+index fdbd21f..a237f7d 100644
+--- a/src/platform/libretro/libretro.c
++++ b/src/platform/libretro/libretro.c
+@@ -109,6 +109,176 @@ static int32_t audioLowPassRange = 0;
+ static int32_t audioLowPassLeftPrev = 0;
+ static int32_t audioLowPassRightPrev = 0;
+ 
++#ifdef M_CORE_GB
++/* A link cable (Kestrel's mgba-0002): the frontend carries a Game Boy's serial port to another device, a byte each way
++ * for each transfer, and nothing else. The side whose game clocks a transfer (SC = $81) sends its SB and runs on until the
++ * other side's byte comes back, which ends the transfer as the console's clock would. The other side answers with its own
++ * SB when its game is ready for a transfer (SC = $80), and then takes the byte it was sent; one whose game isn't ready
++ * within about two frames answers $FF and takes nothing. Two that start at once take each other's byte as the answer.
++ * Off until the frontend plugs it in, with retro_kestrel_link: until then the core runs as it always has. */
++#include <mgba/internal/gb/io.h>
++
++struct retro_kestrel_link {
++	unsigned version; /* 1 */
++	void (*send)(uint8_t value); /* to the other side, at once */
++	int (*receive)(void); /* the other side's next byte, or -1 when there is none yet */
++};
++
++#define KESTREL_LINK_POLL 2048 /* timing units between looks for the other side's byte: about 70 a frame */
++#define KESTREL_LINK_PATIENCE 140 /* looks, about two frames, before a game that isn't ready answers anyway */
++
++static struct retro_kestrel_link _kestrelLink;
++static bool _kestrelLinked;
++static struct GBSIODriver _kestrelLinkDriver;
++static struct mTimingEvent _kestrelLinkEvent;
++static bool _kestrelLinkWaiting; /* this side's byte went as the clock; the next to come is the answer */
++static int _kestrelLinkHeld = -1; /* the other side's, come before this side was ready for it */
++static int _kestrelLinkHeldFor;
++
++/* The transfer ends with this byte, shifted in at the console's own pace. */
++static void _kestrelLinkFinish(struct GBSIO* sio, uint8_t value) {
++	sio->pendingSB = value;
++	sio->remainingBits = 8;
++	mTimingDeschedule(&sio->p->timing, &sio->event);
++	mTimingSchedule(&sio->p->timing, &sio->event, 0);
++}
++
++/* The other side's byte, with SC as the game has it now. */
++static void _kestrelLinkTake(struct GBSIO* sio, uint8_t sc, uint8_t value) {
++	if (_kestrelLinkWaiting) {
++		_kestrelLinkWaiting = false;
++		if (GBRegisterSCIsEnable(sc)) {
++			_kestrelLinkFinish(sio, value);
++		}
++		return;
++	}
++	if (GBRegisterSCIsEnable(sc) && !GBRegisterSCIsShiftClock(sc)) {
++		_kestrelLink.send(sio->p->memory.io[GB_REG_SB]);
++		_kestrelLinkFinish(sio, value);
++	} else {
++		_kestrelLink.send(0xFF);
++	}
++}
++
++static void _kestrelLinkPoll(struct GB* gb) {
++	if (_kestrelLinkHeld < 0) {
++		int got = _kestrelLink.receive();
++		if (got < 0) {
++			return;
++		}
++		_kestrelLinkHeld = got & 0xFF;
++		_kestrelLinkHeldFor = 0;
++	}
++	uint8_t sc = gb->memory.io[GB_REG_SC];
++	bool ready = _kestrelLinkWaiting || (GBRegisterSCIsEnable(sc) && !GBRegisterSCIsShiftClock(sc));
++	if (!ready && ++_kestrelLinkHeldFor < KESTREL_LINK_PATIENCE) {
++		return;
++	}
++	int value = _kestrelLinkHeld;
++	_kestrelLinkHeld = -1;
++	_kestrelLinkTake(&gb->sio, sc, value);
++}
++
++static void _kestrelLinkLook(struct mTiming* timing, void* context, uint32_t cyclesLate) {
++	UNUSED(cyclesLate);
++	_kestrelLinkPoll(context);
++	mTimingSchedule(timing, &_kestrelLinkEvent, KESTREL_LINK_POLL);
++}
++
++static bool _kestrelLinkInit(struct GBSIODriver* driver) {
++	UNUSED(driver);
++	return true;
++}
++
++static void _kestrelLinkDeinit(struct GBSIODriver* driver) {
++	UNUSED(driver);
++}
++
++static void _kestrelLinkWriteSB(struct GBSIODriver* driver, uint8_t value) {
++	UNUSED(driver);
++	UNUSED(value);
++}
++
++/* Called before SC holds the new value; SB holds the byte to send. */
++static uint8_t _kestrelLinkWriteSC(struct GBSIODriver* driver, uint8_t value) {
++	struct GBSIO* sio = driver->p;
++	if (!GBRegisterSCIsEnable(value)) {
++		return value;
++	}
++	if (!GBRegisterSCIsShiftClock(value)) {
++		if (_kestrelLinkHeld >= 0) {
++			int held = _kestrelLinkHeld;
++			_kestrelLinkHeld = -1;
++			_kestrelLinkTake(sio, value, held);
++		}
++		return value;
++	}
++	/* This side's clock: the transfer ends when the other side's byte comes, not after eight of its ticks. */
++	mTimingDeschedule(&sio->p->timing, &sio->event);
++	sio->remainingBits = 0;
++	if (_kestrelLinkWaiting) {
++		return value;
++	}
++	_kestrelLink.send(sio->p->memory.io[GB_REG_SB]);
++	if (_kestrelLinkHeld >= 0) {
++		/* The other side started one too, and its byte is the answer to this. */
++		int held = _kestrelLinkHeld;
++		_kestrelLinkHeld = -1;
++		_kestrelLinkFinish(sio, held);
++	} else {
++		_kestrelLinkWaiting = true;
++	}
++	return value;
++}
++
++static void _kestrelLinkUnplug(void) {
++	if (!_kestrelLinked) {
++		return;
++	}
++	_kestrelLinked = false;
++	struct GB* gb = core->board;
++	/* A transfer still waiting ends as one with nothing on the other end does. */
++	if (_kestrelLinkWaiting && GBRegisterSCIsEnable(gb->memory.io[GB_REG_SC])) {
++		_kestrelLinkFinish(&gb->sio, 0xFF);
++	}
++	_kestrelLinkWaiting = false;
++	_kestrelLinkHeld = -1;
++	mTimingDeschedule(&gb->timing, &_kestrelLinkEvent);
++	GBSIOSetDriver(&gb->sio, NULL);
++}
++
++/* Plugs the cable in (link) or pulls it out (NULL), on the thread that runs the game. False when this game can't have one. */
++RETRO_API bool retro_kestrel_link(const struct retro_kestrel_link* link) {
++	if (!core || core->platform(core) != mPLATFORM_GB) {
++		return false;
++	}
++	_kestrelLinkUnplug();
++	if (!link) {
++		return true;
++	}
++	if (link->version < 1 || !link->send || !link->receive) {
++		return false;
++	}
++	struct GB* gb = core->board;
++	_kestrelLink = *link;
++	_kestrelLinkDriver.init = _kestrelLinkInit;
++	_kestrelLinkDriver.deinit = _kestrelLinkDeinit;
++	_kestrelLinkDriver.writeSB = _kestrelLinkWriteSB;
++	_kestrelLinkDriver.writeSC = _kestrelLinkWriteSC;
++	_kestrelLinkWaiting = false;
++	_kestrelLinkHeld = -1;
++	GBSIOSetDriver(&gb->sio, &_kestrelLinkDriver);
++	_kestrelLinkEvent.context = gb;
++	_kestrelLinkEvent.name = "Kestrel link cable";
++	_kestrelLinkEvent.callback = _kestrelLinkLook;
++	_kestrelLinkEvent.priority = 0x31;
++	mTimingDeschedule(&gb->timing, &_kestrelLinkEvent);
++	mTimingSchedule(&gb->timing, &_kestrelLinkEvent, KESTREL_LINK_POLL);
++	_kestrelLinked = true;
++	return true;
++}
++#endif
++
+ static const int keymap[] = {
+ 	RETRO_DEVICE_ID_JOYPAD_A,
+ 	RETRO_DEVICE_ID_JOYPAD_B,
+@@ -546,6 +716,16 @@ void retro_run(void) {
+ 	if (deferredSetup) {
+ 		_doDeferredSetup();
+ 	}
++#ifdef M_CORE_GB
++	if (_kestrelLinked) {
++		/* Loading a state or starting again clears the console's events, this one's too. */
++		struct GB* gb = core->board;
++		if (!mTimingIsScheduled(&gb->timing, &_kestrelLinkEvent)) {
++			mTimingSchedule(&gb->timing, &_kestrelLinkEvent, KESTREL_LINK_POLL);
++		}
++		_kestrelLinkPoll(gb);
++	}
++#endif
+ 	uint16_t keys;
+ 
+ 	inputPollCallback();
+@@ -1004,6 +1184,11 @@ void retro_unload_game(void) {
+ 	if (!core) {
+ 		return;
+ 	}
++#ifdef M_CORE_GB
++	_kestrelLinked = false;
++	_kestrelLinkWaiting = false;
++	_kestrelLinkHeld = -1;
++#endif
+ 	mCoreConfigDeinit(&core->config);
+ 	core->deinit(core);
+ 	mappedMemoryFree(data, dataSize);

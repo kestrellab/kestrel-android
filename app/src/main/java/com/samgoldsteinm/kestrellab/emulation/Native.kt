@@ -136,6 +136,15 @@ object Native {
     external fun recorded(pads: IntArray, players: Int): Array<ByteArray>?
     /** Every option of the emulator as the game runs with it: key, value, key, value. */
     external fun options(): Array<String>
+
+    // ---- The link cable (LinkCable.kt, cores/patches/mgba-0002) ----
+
+    /** Plugs the Game Boy's link cable in or pulls it out. False when this game's emulator has none. */
+    external fun link(on: Boolean): Boolean
+    /** The other device's bytes, in order. */
+    external fun linkGive(bytes: ByteArray)
+    /** This game's bytes for the other device, waiting up to `wait` milliseconds for one; null when there are none. */
+    external fun linkTake(wait: Int): ByteArray?
     /** The PlayStation Vita emulator installs one of the player's own update files (.PUP) into its folder: 0 when done. */
     external fun installVitaPup(pup: String, system: String): Int
     /** The 3DS emulator installs a decrypted .cia (a game's update or DLC) into a game's folder: its status, 0 when done. */
