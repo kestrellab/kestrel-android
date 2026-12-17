@@ -98,6 +98,8 @@ run features 900
 run finishing 600
 # Menu sounds, Remove animations, what TalkBack is told, and the pause card with large text.
 run access 600
+# The touch-control editor: tour, drag, size, a combo, lock, this game's own layout, a controller, Reset.
+run touch-editor 600
 # Imported controller skins, our own (tools/make_test_skin.py): upright, sideways, the DS's two screens.
 run skins 600
 # The online test's recordings: lines starting NET, for docs/online-cores.md.
@@ -111,4 +113,4 @@ run link 600
 # The same library on an upright phone.
 device shell wm size 1080x2340; device shell wm density 420; sleep 4
 run phone 600
-grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/features.txt" && grep -q '^DONE 0' "$out/finishing.txt" && grep -q '^DONE 0' "$out/access.txt" && grep -q '^DONE 0' "$out/phone.txt"
+grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/features.txt" && grep -q '^DONE 0' "$out/finishing.txt" && grep -q '^DONE 0' "$out/access.txt" && grep -q '^DONE 0' "$out/touch-editor.txt" && grep -q '^DONE 0' "$out/phone.txt"

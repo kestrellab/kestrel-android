@@ -162,7 +162,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> { recordings(); lobbies(large = false) }; "netplay-large" -> { recordings(large = true); lobbies(large = true) }; "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "access" -> access(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> { recordings(); lobbies(large = false) }; "netplay-large" -> { recordings(large = true); lobbies(large = true) }; "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "access" -> access(); "touch-editor" -> touchEditor(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -2396,6 +2396,7 @@ object SelfTest {
             shot("50-full-$side-${system.id}")
             if (system == GameSystem.Snes) {
                 Session.pause(); TouchControls.sheet = true; delay(600); shot("51-touch-controls-$side")
+                com.samgoldsteinm.kestrellab.Prefs.editorTourSeen = true
                 TouchControls.editing = true; shot("52-move-overlay-$side"); TouchControls.editing = false
                 Session.resume()
             }
@@ -2403,6 +2404,180 @@ object SelfTest {
             Prefs.setConsoleChoice("display", system, null)
             Prefs.setConsoleChoice("overlayLook", system, null)
         }
+    }
+
+    // ---- The touch-control editor ("touch-editor") ---------------------------------------------------------------------
+
+    /** Where the editor shows a part of the controls (its name for a screen reader is "Part <name>"), in the window. */
+    private fun part(name: String): androidx.compose.ui.geometry.Rect? =
+        nodes().lastOrNull { node -> wordsOf(node).any { it == "Part $name" } }?.boundsInWindow
+
+    /** Whether some words on screen are exactly `text`. */
+    private fun exactly(text: String) = nodes().any { node -> wordsOf(node).any { it == text } }
+
+    /** A finger put down at `from`, slid by `by` pixels over a quarter of a second, and lifted. */
+    private suspend fun drag(from: androidx.compose.ui.geometry.Offset, by: androidx.compose.ui.geometry.Offset) {
+        val view = screen?.window?.decorView ?: return
+        val began = android.os.SystemClock.uptimeMillis()
+        fun send(action: Int, at: androidx.compose.ui.geometry.Offset) {
+            val event = android.view.MotionEvent.obtain(began, android.os.SystemClock.uptimeMillis(), action, at.x, at.y, 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        send(android.view.MotionEvent.ACTION_DOWN, from)
+        for (step in 1..15) { delay(16); send(android.view.MotionEvent.ACTION_MOVE, from + by * (step / 15f)) }
+        delay(120)
+        send(android.view.MotionEvent.ACTION_UP, from + by)
+        delay(700)
+    }
+
+    /** A finger held on `at` while `seen` is read, then lifted. */
+    private suspend fun <T> holding(at: androidx.compose.ui.geometry.Offset, seen: () -> T): T {
+        val view = screen?.window?.decorView ?: return seen()
+        val began = android.os.SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            val event = android.view.MotionEvent.obtain(began, android.os.SystemClock.uptimeMillis(), action, at.x, at.y, 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        send(android.view.MotionEvent.ACTION_DOWN)
+        delay(400)
+        val value = seen()
+        send(android.view.MotionEvent.ACTION_UP)
+        delay(300)
+        return value
+    }
+
+    /** A controller's button, down and up, the way a real one reaches the app. */
+    private suspend fun padButton(code: Int) {
+        val main = screen as? MainActivity ?: return
+        main.phoneKey(1, code, true, 0); delay(60)
+        main.phoneKey(1, code, false, 0); delay(250)
+    }
+
+    /**
+     * The touch-control editor on the SNES test program in Full view, sideways then upright: the guided tour the first time,
+     * the d-pad dragged by a finger and made larger, an A+B combo added and locked (a locked part doesn't move), all kept
+     * for this game alone and used in the game (a finger on the combo holds A and B); upright, the d-pad chosen and moved
+     * with a controller's buttons; then More's Reset everything, after which the game has its console's plain layout again.
+     */
+    private suspend fun touchEditor() {
+        library()
+        val game = Library.games.firstOrNull { it.system == GameSystem.Snes && it.fileName.startsWith("selftest") }
+            ?: return check("the SNES test program is there", false)
+        val system = game.system
+        val dp = KestrelApp.context.resources.displayMetrics.density
+        TouchControls.setFullView(system, true)
+        TouchControls.setLook(system, OverlayLook.Console)
+        com.samgoldsteinm.kestrellab.Prefs.setConsoleChoice("overlay", system, null)
+        TouchControls.dropOwn(game)
+        com.samgoldsteinm.kestrellab.Prefs.editorTourSeen = false
+        var combo: androidx.compose.ui.geometry.Offset? = null
+        suspend fun start(side: String): Boolean {
+            screen?.requestedOrientation = if (side == "sideways") android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            delay(2500)
+            Session.play(game)
+            val ok = wait(60) { Session.stage != Session.Stage.Loading } && Session.stage == Session.Stage.Playing
+            check("the SNES test program starts in Full view ($side)", ok, Session.problem)
+            if (ok) delay(2500)
+            return ok
+        }
+        suspend fun edit() { Session.pause(); delay(600); TouchControls.editing = true; delay(1800) }
+
+        // Sideways: the tour, a finger's drag and Larger, a combo added and locked, saved for this game.
+        if (start("sideways")) {
+            edit()
+            check("the guided tour shows the first time", shown("Step 1 of 5"), seen("Step"))
+            shot("60-editor-tour")
+            repeat(4) { press("Next") }
+            check("the tour has five steps", shown("Step 5 of 5"), seen("Step"))
+            press("Start editing")
+            check("the tour is put away and not shown again", com.samgoldsteinm.kestrellab.Prefs.editorTourSeen && !shown("Step 1 of 5"))
+            shot("61-editor-sideways")
+            val before = part("D-pad")
+            check("the editor names the d-pad where it is", before != null)
+            if (before != null) {
+                drag(before.center, androidx.compose.ui.geometry.Offset(60 * dp, -40 * dp))
+                val moved = part("D-pad")
+                check("a finger drags the d-pad", moved != null && kotlin.math.abs(moved.center.x - before.center.x - 60 * dp) < 12 * dp &&
+                    kotlin.math.abs(moved.center.y - before.center.y + 40 * dp) < 12 * dp, "${before.center} to ${moved?.center}")
+                check("the chosen part's name shows on the card", exactly("D-pad"))
+                press("Larger"); press("Larger")
+                val bigger = part("D-pad")
+                check("Larger makes it larger", bigger != null && moved != null && bigger.width > moved.width * 1.12f, "${moved?.width} to ${bigger?.width}")
+            }
+            press("Add"); delay(400)
+            check("Add offers the quick combo A+B", shown("Quick combos") && shown("A+B"))
+            shot("62-editor-add-sideways")
+            press("A+B"); delay(800)
+            val added = part("A+B")
+            check("the combo is on the controls", added != null)
+            press("Options"); delay(500)
+            check("its options are there", shown("Lock in place") && shown("Opacity") && shown("Delete button"))
+            shot("63-editor-options-sideways")
+            press("Lock in place"); press("Done")
+            if (added != null) {
+                drag(added.center, androidx.compose.ui.geometry.Offset(80 * dp, 0f))
+                val still = part("A+B")
+                check("a locked part stays where it is", still != null && kotlin.math.abs(still.center.x - added.center.x) < 2 * dp, "${added.center} to ${still?.center}")
+                combo = added.center
+            }
+            press("Save for this game"); delay(800)
+            val own = TouchControls.layout(game)
+            val pad = own.spot("D-pad", true)
+            check("it is kept for this game alone", TouchControls.ownLayout(game) && pad.dx > 40f && pad.scale > 1.1f &&
+                own.extras.map { it.label to it.bits } == listOf("A+B" to (Pad.A or Pad.B)) && own.spot(own.extras[0].id, true).locked, own.write())
+            check("the console's own layout is untouched", TouchControls.layout(system).empty)
+            Session.resume(); delay(2000)
+            shot("64-editor-in-game-sideways")
+            combo?.let { at -> check("in the game, a finger on the combo holds A and B", holding(at) { Pads.touching } == (Pad.A or Pad.B), Pads.touching) }
+            leave()
+        }
+
+        // Upright: the game's own layout comes back; a controller chooses the d-pad and moves it; then Reset everything.
+        if (start("upright")) {
+            edit()
+            check("the tour is not shown a second time", !shown("Step 1 of 5"))
+            check("upright, the game's own layout is being edited, with its combo", shown("This game's own layout") && part("A+B") != null)
+            val before = part("D-pad")
+            if (before != null) {
+                drag(before.center, androidx.compose.ui.geometry.Offset.Zero) // touched to choose it
+                padButton(android.view.KeyEvent.KEYCODE_BUTTON_Y)
+                check("with a controller, Y moves the chosen part", shown("Moving: the d-pad moves it · A or Y lets it go"))
+                repeat(5) { padButton(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) }
+                padButton(android.view.KeyEvent.KEYCODE_BUTTON_A)
+                val moved = part("D-pad")
+                check("the controller's d-pad moved it right", moved != null && moved.center.x - before.center.x > 14 * dp, "${before.center} to ${moved?.center}")
+                check("the d-pad is the chosen part", exactly("D-pad"))
+                padButton(android.view.KeyEvent.KEYCODE_BUTTON_R1)
+                check("R chooses the next part", !shown("Moving:") && !exactly("D-pad") && seen("L and R choose") != null)
+                shot("65-editor-controller-upright")
+            } else check("the editor names the d-pad upright", false)
+            press("Save for this game"); delay(800)
+            App.controller = false
+            check("upright is kept apart from sideways", TouchControls.layout(game).spot("D-pad", false).dx > 14f && TouchControls.layout(game).spot("D-pad", true).dx > 40f,
+                TouchControls.layout(game).write())
+            Session.resume(); delay(2000)
+            shot("66-editor-in-game-upright")
+            edit()
+            press("More…"); delay(400)
+            shot("67-editor-more-upright")
+            press("Reset everything")
+            check("Reset everything takes the combo away", part("A+B") == null)
+            press("Save"); delay(800)
+            check("after Reset and Save the game has the console's plain layout", !TouchControls.ownLayout(game) && TouchControls.layout(game).empty,
+                TouchControls.layout(game).write())
+            Session.resume(); delay(2000)
+            shot("68-editor-reset-upright")
+            leave()
+        }
+        screen?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        delay(1500)
+        Prefs.setConsoleChoice("display", system, null)
+        Prefs.setConsoleChoice("overlayLook", system, null)
     }
 
     // ---- The features part: what the pause menu, the shortcuts and the game's page do, driven and checked ----------------

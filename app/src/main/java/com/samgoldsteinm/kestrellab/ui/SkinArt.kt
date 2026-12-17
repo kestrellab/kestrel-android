@@ -1220,31 +1220,36 @@ fun renderOverlay(layout: SkinLayout, pieces: List<OverlayPiece>, style: SkinSty
         val buttons = mutableListOf<OverlayButton>()
         val dpad = mutableMapOf<Int, Sprite>()
         val caps = mutableListOf<StickCap>()
+        // An added button is always glass; a part's own colour shows on glass, the console's looks keep their own colours.
+        val inGlass = glass || piece.extra
+        val ownTint = if (inGlass) piece.tint ?: tint else tint
         val faces = piece.controls.filter { it.part == SkinPart.Face }
-        if (!glass && faces.size > 1) faces.map { it.frame }.reduce { a, b -> a.join(b) }.let { box ->
+        if (!inGlass && faces.size > 1) faces.map { it.frame }.reduce { a, b -> a.join(b) }.let { box ->
             under += sprite(box.inflate(40f)) { art.overlayPlate(it, faces) }
         }
-        for (control in piece.controls) {
+        for (shown in piece.controls) {
+            // A label of the player's: the same button, named otherwise.
+            val control = piece.label?.let { SkinControl(shown.part, shown.group, shown.frame, shown.button, it, null, shown.stick) } ?: shown
             val f = control.frame
             when (control.part) {
                 SkinPart.Face, SkinPart.Key, SkinPart.Swap -> {
                     val r = f.inflate(if (control.part == SkinPart.Face) 12f else 24f)
                     fun draw(pressed: Boolean) = sprite(r) {
-                        if (glass) glassControl(it, art, control, pressed, tint) else art.control(it, control, pressed, print = true)
+                        if (inGlass) glassControl(it, art, control, pressed, ownTint) else art.control(it, control, pressed, print = true)
                     }
                     buttons += OverlayButton(control.button, draw(false), draw(true))
                 }
-                SkinPart.Menu -> under += sprite(f.inflate(12f)) { glassControl(it, art, control, false, tint) }
+                SkinPart.Menu -> under += sprite(f.inflate(12f)) { glassControl(it, art, control, false, ownTint) }
                 SkinPart.Dpad -> for (mask in listOf(0) + directions) dpad[mask] = sprite(f.inflate(14f)) {
-                    if (glass) glassDpad(it, f, mask, tint) else art.dpad(it, f, mask)
+                    if (inGlass) glassDpad(it, f, mask, ownTint) else art.dpad(it, f, mask)
                 }
                 SkinPart.Stick -> {
                     under += sprite(f.inflate(12f)) {
-                        if (glass) glassShape(it, Path().apply { addCircle(f.center.x, f.center.y, f.width / 2 - 1, Path.Direction.CW) }, false, tint)
+                        if (inGlass) glassShape(it, Path().apply { addCircle(f.center.x, f.center.y, f.width / 2 - 1, Path.Direction.CW) }, false, ownTint)
                         else art.stickGate(it, control)
                     }
                     caps += StickCap(control.stick, sprite(f.inflate(12f)) {
-                        if (glass) glassShape(it, Path().apply { addCircle(f.center.x, f.center.y, f.width * 0.28f, Path.Direction.CW) }, false, tint)
+                        if (inGlass) glassShape(it, Path().apply { addCircle(f.center.x, f.center.y, f.width * 0.28f, Path.Direction.CW) }, false, ownTint)
                         else art.stickCap(it, control)
                     }, f.width * 0.2f * k)
                 }
@@ -1256,9 +1261,13 @@ fun renderOverlay(layout: SkinLayout, pieces: List<OverlayPiece>, style: SkinSty
 }
 
 /** Lays the overlay down, each piece where it is now: the only drawing done while playing. */
-fun DrawScope.drawOverlay(pieces: List<OverlayPiece>, art: OverlayArt, held: Int, lean: Offset, lean2: Offset) {
+fun DrawScope.drawOverlay(pieces: List<OverlayPiece>, art: OverlayArt, held: Int, lean: Offset, lean2: Offset, opacity: Float = 1f) {
     for (piece in pieces) {
         val drawn = art.pieces[piece.id] ?: continue
+        // Each piece at its own opacity, or the overlay's, as one layer, so its plate doesn't show through its buttons.
+        val alpha = (piece.alpha ?: opacity).coerceIn(0f, 1f)
+        val layered = alpha < 0.999f
+        if (layered) drawContext.canvas.saveLayer(piece.area.inflate(60 * piece.scale), androidx.compose.ui.graphics.Paint().apply { this.alpha = alpha })
         // Drawn at another size than the piece has now (while being resized): stretched to fit until it is drawn again.
         val stretch = piece.scale / (art.scales[piece.id] ?: piece.scale)
         fun put(sprite: Sprite, dx: Float = 0f, dy: Float = 0f) {
@@ -1282,6 +1291,7 @@ fun DrawScope.drawOverlay(pieces: List<OverlayPiece>, art: OverlayArt, held: Int
             val l = if (cap.stick == 0) lean else lean2
             put(cap.sprite, l.x * cap.travel, l.y * cap.travel)
         }
+        if (layered) drawContext.canvas.restore()
     }
 }
 

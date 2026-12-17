@@ -56,7 +56,7 @@ import kotlin.math.min
 /*
  * Full view, as on the iPhone: the game's picture as large as it fits, and the touch controls over it, each console's own
  * buttons where its controller has them. Per console: Console skin or the full-screen overlay; the overlay's look
- * (Console, White, Clear or Tinted), its opacity, and where Move overlay buttons put and sized each part, upright and
+ * (Console, White, Clear or Tinted), its opacity, and where the touch-control editor put and sized each part, upright and
  * sideways apart. The buttons are drawn by the same code as the console skins (SkinArt.kt), and feel touches in the very
  * shapes drawn.
  */
@@ -74,8 +74,72 @@ enum class OverlayLook(val label: String) {
     val consoleButtons get() = this == Console || this == White
 }
 
-/** Where Move overlay buttons put one part: moved by dx and dy (dp) from its own place, and sized by `scale`. */
-data class OverlaySpot(val dx: Float = 0f, val dy: Float = 0f, val scale: Float = 1f)
+/**
+ * Where the touch-control editor put one part: moved by dx and dy (dp) from its own place and sized by `scale`; its own
+ * opacity (null: the overlay's), and whether it is locked where it is.
+ */
+data class OverlaySpot(val dx: Float = 0f, val dy: Float = 0f, val scale: Float = 1f, val opacity: Float? = null, val locked: Boolean = false)
+
+/** A button the player added: a second copy of one of the console's buttons, or several pressed at once (`bits`). */
+data class ExtraButton(val id: String, val label: String, val bits: Int)
+
+/**
+ * A whole overlay layout, for a console or for one game: each part's spot upright (`tall`) and sideways (`wide`) apart,
+ * the buttons the player added, and a part's own label and colour, the same both ways round.
+ */
+data class OverlayLayout(val tall: Map<String, OverlaySpot> = emptyMap(), val wide: Map<String, OverlaySpot> = emptyMap(),
+                         val extras: List<ExtraButton> = emptyList(), val labels: Map<String, String> = emptyMap(),
+                         val colours: Map<String, Int> = emptyMap()) {
+    fun spots(wide: Boolean) = if (wide) this.wide else tall
+    fun spot(id: String, wide: Boolean) = spots(wide)[id] ?: OverlaySpot()
+    fun with(id: String, wide: Boolean, spot: OverlaySpot): OverlayLayout {
+        val side = spots(wide) + (id to spot)
+        return if (wide) copy(wide = side) else copy(tall = side)
+    }
+    fun withSpots(wide: Boolean, spots: Map<String, OverlaySpot>) = if (wide) copy(wide = spots) else copy(tall = spots)
+    fun without(id: String) = copy(tall = tall - id, wide = wide - id, extras = extras.filterNot { it.id == id }, labels = labels - id, colours = colours - id)
+    val empty get() = this == OverlayLayout()
+
+    fun write(): String {
+        fun side(spots: Map<String, OverlaySpot>) = JSONObject().apply {
+            for ((id, s) in spots) if (s != OverlaySpot()) put(id, JSONArray(listOf(s.dx.toDouble(), s.dy.toDouble(), s.scale.toDouble(),
+                (s.opacity ?: -1f).toDouble(), if (s.locked) 1 else 0)))
+        }
+        return JSONObject().apply {
+            put("tall", side(tall))
+            put("wide", side(wide))
+            if (extras.isNotEmpty()) put("extras", JSONArray(extras.map { JSONObject().put("id", it.id).put("label", it.label).put("bits", it.bits) }))
+            if (labels.isNotEmpty()) put("labels", JSONObject(labels as Map<*, *>))
+            if (colours.isNotEmpty()) put("colours", JSONObject().apply { for ((id, c) in colours) put(id, "%06X".format(c and 0xFFFFFF)) })
+        }.toString()
+    }
+
+    companion object {
+        /** A saved layout; an older build's (three numbers a part, no extras) reads the same. */
+        fun read(saved: String?): OverlayLayout {
+            if (saved.isNullOrEmpty()) return OverlayLayout()
+            return runCatching {
+                val all = JSONObject(saved)
+                fun side(name: String): Map<String, OverlaySpot> {
+                    val side = all.optJSONObject(name) ?: return emptyMap()
+                    return side.keys().asSequence().associateWith { id ->
+                        val v = side.getJSONArray(id)
+                        OverlaySpot(v.getDouble(0).toFloat(), v.getDouble(1).toFloat(), v.getDouble(2).toFloat(),
+                            v.optDouble(3, -1.0).toFloat().takeIf { it > 0f }, v.optInt(4, 0) == 1)
+                    }
+                }
+                val extras = all.optJSONArray("extras")?.let { list ->
+                    (0 until list.length()).map { list.getJSONObject(it) }.map { ExtraButton(it.getString("id"), it.optString("label"), it.getInt("bits")) }
+                }.orEmpty()
+                val labels = all.optJSONObject("labels")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } }.orEmpty()
+                val colours = all.optJSONObject("colours")?.let { o ->
+                    o.keys().asSequence().mapNotNull { id -> o.getString(id).toLongOrNull(16)?.let { id to (it or 0xFF000000L).toInt() } }.toMap()
+                }.orEmpty()
+                OverlayLayout(side("tall"), side("wide"), extras, labels, colours)
+            }.getOrDefault(OverlayLayout())
+        }
+    }
+}
 
 /** Each console's touch-control choices, kept in Prefs. */
 object TouchControls {
@@ -95,25 +159,32 @@ object TouchControls {
     fun opacity(system: GameSystem): Float = Prefs.consoleChoice("opacity", system)?.toFloatOrNull()?.coerceIn(0.1f, 1f) ?: 0.6f
     fun setOpacity(system: GameSystem, value: Float) = Prefs.setConsoleChoice("opacity", system, value.coerceIn(0.1f, 1f).toString())
 
-    /** Where Move overlay buttons put each part, sideways (`wide`) or upright. */
-    fun spots(system: GameSystem, wide: Boolean): Map<String, OverlaySpot> {
-        val saved = Prefs.consoleChoice("overlay", system) ?: return emptyMap()
-        return runCatching {
-            val side = JSONObject(saved).optJSONObject(if (wide) "wide" else "tall") ?: return emptyMap()
-            side.keys().asSequence().associateWith { id ->
-                val v = side.getJSONArray(id)
-                OverlaySpot(v.getDouble(0).toFloat(), v.getDouble(1).toFloat(), v.getDouble(2).toFloat())
-            }
-        }.getOrDefault(emptyMap())
+    /** The console's overlay layout, for every game on it that has none of its own. */
+    fun layout(system: GameSystem): OverlayLayout = OverlayLayout.read(Prefs.consoleChoice("overlay", system))
+
+    /** The layout this game plays with: its own if it was saved for this game, otherwise its console's. */
+    fun layout(game: Game): OverlayLayout = Prefs.gameOverlay(game.id)?.let(OverlayLayout::read) ?: layout(game.system)
+
+    /** Whether the game has a layout of its own ("Save for this game"). */
+    fun ownLayout(game: Game) = Prefs.gameOverlay(game.id) != null
+
+    /** Where the editor put each part of the console's layout, sideways (`wide`) or upright. */
+    fun spots(system: GameSystem, wide: Boolean): Map<String, OverlaySpot> = layout(system).spots(wide)
+
+    /**
+     * Keeps a layout: for this game alone, or for every game on the console (and then this game takes the console's again,
+     * so what was just made is what it plays with).
+     */
+    fun save(game: Game, layout: OverlayLayout, thisGame: Boolean) {
+        if (thisGame) Prefs.setGameOverlay(game.id, layout.write())
+        else {
+            Prefs.setConsoleChoice("overlay", game.system, if (layout.empty) null else layout.write())
+            Prefs.setGameOverlay(game.id, null)
+        }
     }
 
-    fun saveSpots(system: GameSystem, wide: Boolean, spots: Map<String, OverlaySpot>) {
-        val all = runCatching { JSONObject(Prefs.consoleChoice("overlay", system) ?: "{}") }.getOrDefault(JSONObject())
-        val side = JSONObject()
-        for ((id, spot) in spots) if (spot != OverlaySpot()) side.put(id, JSONArray(listOf(spot.dx.toDouble(), spot.dy.toDouble(), spot.scale.toDouble())))
-        all.put(if (wide) "wide" else "tall", side)
-        Prefs.setConsoleChoice("overlay", system, all.toString())
-    }
+    /** The game plays with its console's layout again. */
+    fun dropOwn(game: Game) = Prefs.setGameOverlay(game.id, null)
 
     /** Each console's tint until the player picks one, as on the iPhone. */
     fun defaultTint(system: GameSystem): Int = (0xFF000000 or when (system) {
@@ -132,7 +203,7 @@ object TouchControls {
     fun tints(system: GameSystem): List<Int> =
         (listOf(defaultTint(system)) + PadTint.entries.mapNotNull { tint -> tint.colour?.toArgb() }).distinct()
 
-    /** Move overlay buttons, open over the paused game. */
+    /** The touch-control editor, open over the paused game. */
     var editing by mutableStateOf(false)
 
     /** The pause menu opens at the Touch controls sheet. */
@@ -155,15 +226,21 @@ fun overlayStyle(system: GameSystem, look: OverlayLook, wii: WiiController?): Sk
 
 /** One part of the overlay that moves and sizes on its own: its controls, their box in layout units, and its centre on screen. */
 class OverlayPiece(val id: String, val title: String, val controls: List<SkinControl>, val bounds: Rect, val cx: Float, val cy: Float,
-                   override val scale: Float) : SkinMap {
+                   override val scale: Float,
+                   /** Its own opacity, or null for the overlay's; whether it is locked; its own label and colour. */
+                   val alpha: Float? = null, val locked: Boolean = false, val label: String? = null, val tint: Int? = null,
+                   /** A button the player added: always drawn in glass. */
+                   val extra: Boolean = false) : SkinMap {
     override fun x(u: Float) = cx + (u - bounds.center.x) * scale
     override fun y(u: Float) = cy + (u - bounds.center.y) * scale
     /** Where it is on the screen, in pixels. */
     val area get() = px(bounds)
+    /** Whether the player may give it a label of its own: a single button, not the d-pad, a stick or MENU. */
+    val labelled get() = extra || (controls.size == 1 && (controls[0].part == SkinPart.Face || controls[0].part == SkinPart.Key))
 }
 
-/** A shortcut floating over the picture: its place (0 to 3), its id in Move overlay buttons, its centre and size in pixels. */
-class OverlayQuick(val slot: Int, val cx: Float, val cy: Float, val size: Float) {
+/** A shortcut floating over the picture: its place (0 to 3), its id in the editor, its centre and size in pixels. */
+class OverlayQuick(val slot: Int, val cx: Float, val cy: Float, val size: Float, val alpha: Float? = null, val locked: Boolean = false) {
     val id get() = "quick.$slot"
     val area get() = Rect(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2)
 }
@@ -171,23 +248,31 @@ class OverlayQuick(val slot: Int, val cx: Float, val cy: Float, val size: Float)
 /** Everything Full view puts on one screen: the pieces, the shortcuts, the picture's room and the touch areas. */
 class FullViewPlan(val layout: SkinLayout, val wide: Boolean, val pieces: List<OverlayPiece>, val quick: List<OverlayQuick>,
                    val picture: android.graphics.Rect) {
-    private val pieceOf = java.util.IdentityHashMap<SkinControl, OverlayPiece>().apply { for (p in pieces) for (c in p.controls) put(c, p) }
-    val touch: TouchLayout = skinTouch(layout) { pieceOf.getValue(it) }
+    private val pieceOf = java.util.IdentityHashMap<SkinControl, OverlayPiece>().apply { for (p in pieces) if (!p.extra) for (c in p.controls) put(c, p) }
+    /** The console's own touch areas, and the added buttons': a combo presses all of its buttons at once. */
+    val touch: TouchLayout = skinTouch(layout) { pieceOf.getValue(it) }.let { own ->
+        val extras = pieces.filter { it.extra }.map { p ->
+            val c = p.controls[0]
+            val f = p.px(c.frame)
+            TouchKey(c.button, c.label, f.center.x, f.center.y, f.height / 2, box = f.inflate(5 * p.scale))
+        }
+        if (extras.isEmpty()) own else TouchLayout(own.keys + extras, own.padX, own.padY, own.padR, own.stick, own.second, own.padReach)
+    }
     /** MENU, in pixels: tapping it pauses the game. */
     val menu: Rect? = pieces.firstNotNullOfOrNull { p -> p.controls.firstOrNull { it.part == SkinPart.Menu }?.let { p.px(it.frame) } }
     /** The Wii U's swap key, in pixels. */
     val swap: Rect? = pieces.firstNotNullOfOrNull { p -> p.controls.firstOrNull { it.part == SkinPart.Swap }?.let { p.px(it.frame) } }
     /** What the drawing depends on besides positions: redrawn only when one of these changes. */
-    val drawingKey: List<Any> get() = listOf(layout.system, wide) + pieces.map { it.id to it.scale }
+    val drawingKey: List<Any> get() = listOf(layout.system, wide) + pieces.map { listOf(it.id, it.scale, it.label ?: "", it.tint ?: 0, it.extra) }
 }
 
-/** What a Full view plan is made from, so Move overlay buttons can make it again with other spots. */
+/** What a Full view plan is made from, so the editor can make it again with other spots. */
 data class FullViewRoom(val system: GameSystem, val wii: WiiController?, val width: Float, val height: Float, val left: Float, val top: Float,
                         val right: Float, val bottom: Float, val density: Float, val size: Float,
                         /** The shortcuts this game can use, by their place (0 to 3); empty with the shortcuts off. */
                         val shortcuts: List<Int>) {
     val wide get() = width > height
-    fun plan(spots: Map<String, OverlaySpot>) = fullViewPlan(this, spots)
+    fun plan(layout: OverlayLayout) = fullViewPlan(this, layout)
 }
 
 /**
@@ -197,7 +282,8 @@ data class FullViewRoom(val system: GameSystem, val wii: WiiController?, val wid
  * bottom. The shortcuts float beside L and R sideways (the d-pad and buttons move down to make room), and in a row above
  * the controls upright. MENU is at the top in the middle upright. Null for a console with no skin.
  */
-fun fullViewPlan(room: FullViewRoom, spots: Map<String, OverlaySpot>): FullViewPlan? {
+fun fullViewPlan(room: FullViewRoom, overlay: OverlayLayout): FullViewPlan? {
+    val spots = overlay.spots(room.wide)
     val width = room.width
     val height = room.height
     if (width <= 0 || height <= 0) return null
@@ -298,8 +384,10 @@ fun fullViewPlan(room: FullViewRoom, spots: Map<String, OverlaySpot>): FullViewP
         x += spot.dx * dp
         y += spot.dy * dp
         // Wholly inside the safe area (clear of cutouts and bars), however it was placed or moved.
+        val own = OverlayPiece(id, title, members, bounds, 0f, 0f, 1f)
         OverlayPiece(id, title, members, bounds, inside(x, bounds.width * k / 2, room.left, width - room.right),
-            inside(y, bounds.height * k / 2, room.top, height - room.bottom), k)
+            inside(y, bounds.height * k / 2, room.top, height - room.bottom), k, spot.opacity, spot.locked,
+            overlay.labels[id]?.takeIf { own.labelled }, overlay.colours[id])
     }
 
     // The shortcuts, in layout units: sideways beside L and R, upright in a row above the controls.
@@ -338,7 +426,8 @@ fun fullViewPlan(room: FullViewRoom, spots: Map<String, OverlaySpot>): FullViewP
         x += spot.dx * dp
         y += spot.dy * dp
         val size = quickSize * spot.scale.coerceIn(0.5f, 2f)
-        OverlayQuick(slot, inside(x, size / 2, room.left, width - room.right), inside(y, size / 2, room.top, height - room.bottom), size)
+        OverlayQuick(slot, inside(x, size / 2, room.left, width - room.right), inside(y, size / 2, room.top, height - room.bottom), size,
+            spot.opacity, spot.locked)
     }
 
     // The picture: the whole height sideways; upright, under MENU and above the shortcuts, or above the controls.
@@ -348,7 +437,25 @@ fun fullViewPlan(room: FullViewRoom, spots: Map<String, OverlaySpot>): FullViewP
             ?: (room.top + ((controls.filter { it.group != null }.minOfOrNull { it.frame.top } ?: layout.deck.top) - deckTop) * s + lift - 10 * dp)
         android.graphics.Rect(room.left.toInt(), top.toInt(), (width - room.right).toInt(), max(top + dp, bottom).toInt())
     }
-    return FullViewPlan(layout, wide, pieces, quick, picture)
+    // The buttons the player added, as glass pills: at first in a row in the middle (high sideways, at the foot of the picture upright), to be moved.
+    val row = overlay.extras.map { e -> max(44f, 20f + e.label.length * 9f) }
+    val gap = 12f
+    var along = -(row.sum() + gap * (row.size - 1)) / 2
+    val added = overlay.extras.mapIndexed { i, e ->
+        val w = row[i]
+        val bounds = Rect(0f, 0f, w, 44f)
+        val control = SkinControl(SkinPart.Key, null, bounds, e.bits, e.label)
+        var x = room.left + aw / 2 + (along + w / 2) * s
+        along += w + gap
+        var y = if (wide) room.top + ah * 0.2f else picture.bottom - 34 * dp
+        val spot = spots[e.id] ?: OverlaySpot()
+        val k = s * spot.scale.coerceIn(0.5f, 2f)
+        x += spot.dx * dp
+        y += spot.dy * dp
+        OverlayPiece(e.id, e.label, listOf(control), bounds, inside(x, w * k / 2, room.left, width - room.right),
+            inside(y, 44f * k / 2, room.top, height - room.bottom), k, spot.opacity, spot.locked, null, overlay.colours[e.id], extra = true)
+    }
+    return FullViewPlan(layout, wide, pieces + added, quick, picture)
 }
 
 /** A centre held so that `half` either side of it stays between `from` and `to` (centred if it can't fit). */
@@ -377,100 +484,11 @@ fun OverlayShortcut(game: Game, quick: OverlayQuick, shortcut: Shortcut, opacity
     }
 }
 
-// ---- Move overlay buttons --------------------------------------------------------------------------------------------
-
-/**
- * Move overlay buttons, over the paused game, as on the iPhone: touch a part to choose it and drag it anywhere; pinch, or
- * Smaller and Larger, to size it. Upright and sideways are kept apart, for every game on the console. By touch only: a
- * controller has no overlay to place.
- */
-@Composable
-fun OverlayEditor(game: Game, room: FullViewRoom) {
-    val system = game.system
-    val wide = room.wide
-    var draft by remember(system, wide) { mutableStateOf(TouchControls.spots(system, wide)) }
-    var chosen by remember { mutableStateOf<String?>(null) }
-    val plan = remember(room, draft) { room.plan(draft) }
-    val art = rememberOverlayArt(plan, system, room.wii)
-    val density = LocalDensity.current
-    val slots = Shortcut.read(Prefs.shortcutSlots)
-    fun close() { TouchControls.editing = false }
-    BackHandler { close() }
-    fun change(id: String, how: (OverlaySpot) -> OverlaySpot) { draft = draft + (id to how(draft[id] ?: OverlaySpot())) }
-    fun title(id: String): String {
-        plan?.quick?.firstOrNull { it.id == id }?.let { q -> return slots.getOrNull(q.slot)?.takeIf { it != Shortcut.None }?.label ?: "Shortcut ${q.slot + 1} (empty)" }
-        return plan?.pieces?.firstOrNull { it.id == id }?.title ?: id
-    }
-    fun resize(step: Float) = chosen?.let { id -> change(id) { it.copy(scale = (it.scale + step).coerceIn(0.5f, 2f)) } }
-    val violet = colours.v
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).pointerInput(plan) {
-        val p = plan ?: return@pointerInput
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val reach = 6 * density.density
-            val hit = p.quick.lastOrNull { it.area.inflate(reach).contains(down.position) }?.id
-                ?: p.pieces.lastOrNull { it.area.inflate(reach).contains(down.position) }?.id
-            chosen = hit
-            if (hit == null) return@awaitEachGesture
-            do {
-                val event = awaitPointerEvent()
-                val pan = event.calculatePan()
-                val zoom = event.calculateZoom()
-                if (pan != Offset.Zero || zoom != 1f) change(hit) {
-                    it.copy(dx = it.dx + pan.x / density.density, dy = it.dy + pan.y / density.density, scale = (it.scale * zoom).coerceIn(0.5f, 2f))
-                }
-                event.changes.forEach { if (it.positionChanged()) it.consume() }
-            } while (event.changes.any { it.pressed })
-        }
-    }) {
-        if (plan != null) Canvas(Modifier.fillMaxSize()) {
-            art?.let { drawOverlay(plan.pieces, it, 0, Offset.Zero, Offset.Zero) }
-            val dash = PathEffect.dashPathEffect(floatArrayOf(6 * density.density, 5 * density.density))
-            val boxes = plan.pieces.map { it.id to it.area } + plan.quick.map { it.id to it.area }
-            for ((id, area) in boxes) {
-                val on = id == chosen
-                val r = area.inflate(4 * density.density)
-                drawRoundRect(Color.White.copy(alpha = if (on) 0.12f else 0.04f), r.topLeft, r.size, CornerRadius(12 * density.density))
-                drawRoundRect(if (on) violet else Color.White.copy(alpha = 0.6f), r.topLeft, r.size, CornerRadius(12 * density.density),
-                    style = Stroke(if (on) 2.6f * density.density else 1.3f * density.density, pathEffect = dash))
-            }
-        }
-        plan?.quick?.forEach { q ->
-            val shortcut = slots.getOrNull(q.slot) ?: Shortcut.None
-            with(density) {
-                Box(Modifier.offset((q.cx - q.size / 2).toDp(), (q.cy - q.size / 2).toDp()).size(q.size.toDp())
-                    .let { if (shortcut == Shortcut.None) it.border(1.5.dp, Color.White.copy(alpha = 0.6f), CircleShape) else it.glass(q.size.toDp() / 2, 0.3f) },
-                    Alignment.Center) {
-                    shortcut.icon?.let { Icon(it, null, Modifier.size(q.size.toDp() / 2), Color.White) }
-                }
-            }
-        }
-        Column(Modifier.align(if (wide) Alignment.Center else Alignment.TopCenter).padding(top = if (wide) 0.dp else 90.dp, start = 16.dp, end = 16.dp)
-            .widthIn(max = 460.dp).glass(18.dp, 0.6f).padding(14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-            Txt(chosen?.let(::title) ?: "Touch a button to select", 16f, weight = 700, lines = 1)
-            Txt("Drag it anywhere. Pinch, or Smaller and Larger, to size it. ${if (wide) "Sideways" else "Upright"} only; turn the device for the other.",
-                12f, weight = 500, colour = Wafer.copy(alpha = 0.75f), lines = 3)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("Smaller") { resize(-0.1f) }
-                Pill("Larger") { resize(0.1f) }
-                Pill("Reset") { draft = emptyMap(); chosen = null }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("Cancel") { close() }
-                Pill("Save") {
-                    TouchControls.saveSpots(system, wide, draft)
-                    close()
-                }
-            }
-        }
-    }
-}
-
 // ---- The Touch controls sheet ----------------------------------------------------------------------------------------
 
 /**
  * Touch controls, from the pause menu, as on the iPhone: for this console Console skin or Full-screen overlay; the
- * overlay's look, its opacity and Move overlay buttons, or the skin's colours; haptics; and the shortcuts.
+ * overlay's look, its opacity and the editor, or the skin's colours; haptics; and the shortcuts.
  */
 @Composable
 fun TouchControlsContent(game: Game, edit: () -> Unit) {
@@ -500,7 +518,8 @@ fun TouchControlsContent(game: Game, edit: () -> Unit) {
         }
         val opacity = TouchControls.opacity(system)
         SliderRow("Button opacity", "${(opacity * 100).toInt()}%", opacity, 0.1f..1f) { TouchControls.setOpacity(system, it) }
-        if (TouchControls.offered(system)) LinkRow("Move overlay buttons", "Place and size each button, upright and sideways apart") { edit() }
+        if (TouchControls.offered(system)) LinkRow("Edit touch controls",
+            if (TouchControls.ownLayout(game)) "This game has a layout of its own" else "Move and size buttons, add buttons and combos") { edit() }
     } else {
         PickRow("Skin", lookOptions(system), lookFor(system), preview = { LookPreview(system, it) }) { Prefs.setConsoleLook(system, it) }
     }
@@ -516,7 +535,7 @@ fun TouchControlsContent(game: Game, edit: () -> Unit) {
             }
         }
     }
-    Txt("Built-in skins show these in the bezel under the game picture; the full-screen overlay floats them over it, and Move overlay buttons places and sizes each one.",
+    Txt("Built-in skins show these in the bezel under the game picture; the full-screen overlay floats them over it, and Edit touch controls places and sizes each one.",
         12f, weight = 500, colour = faint)
     if (!system.states) Txt("${system.label} games can't rewind, save states or run faster, so only the Screenshot and Game menu shortcuts appear in them.",
         12f, weight = 500, colour = faint)

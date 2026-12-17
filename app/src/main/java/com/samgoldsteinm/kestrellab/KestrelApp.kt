@@ -247,6 +247,20 @@ object Prefs {
         store.edit { if (value == null) remove("touch.$name.${system.name}") else putString("touch.$name.${system.name}", value) }
         consoleChoices.intValue++
     }
+
+    /** One game's own full-screen overlay layout ("Save for this game"), or null to use its console's. */
+    fun gameOverlay(game: String): String? {
+        consoleChoices.intValue
+        return store.getString("touch.overlay.game.$game", null)
+    }
+
+    fun setGameOverlay(game: String, value: String?) {
+        store.edit { if (value == null) remove("touch.overlay.game.$game") else putString("touch.overlay.game.$game", value) }
+        consoleChoices.intValue++
+    }
+
+    /** The touch-control editor's guided tour was seen (it shows by itself the first time only). */
+    var editorTourSeen by flag("touch.editorTourSeen", false)
     var vibration by flag("touch.vibration", true)
     /** The shortcuts strip under the picture while the touch buttons show, and its four shortcuts (emulation/Shortcuts.kt). */
     var shortcutsShown by flag("quickActions.shown", true)

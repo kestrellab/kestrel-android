@@ -178,7 +178,8 @@ fun Player(game: Game) {
         val deltaSkin = if (touch && tv == null) DeltaSkins.active(game, TouchControls.fullView(game.system)) else null
         val delta = remember(deltaSkin, size) { DeltaPlaced.of(deltaSkin, size.width, size.height) }
         // Full view: the picture as large as it fits, the console's buttons over it (FullView.kt).
-        val full = touch && tv == null && TouchControls.offered(game.system) && TouchControls.fullView(game.system) && delta == null
+        // The editor stays open when a controller is used in it: the overlay is laid out for it even while touch is hidden.
+        val full = (touch || (TouchControls.editing && Session.paused)) && tv == null && TouchControls.offered(game.system) && TouchControls.fullView(game.system) && delta == null
         // Where Android's own bars still are while they show (they are hidden while playing), so nothing goes under them.
         val statusTop = WindowInsets.statusBars.getTop(density)
         val skin = remember(game.system, size, left, right, top, touch, tv == null, look, shape, Session.wii, full, Session.core, delta, ArcadeSets.playingButtons) {
@@ -194,8 +195,9 @@ fun Player(game: Game) {
         val room = if (!full) null else FullViewRoom(game.system, Session.wii, size.width.toFloat(), size.height.toFloat(), safe.getLeft(density, direction).toFloat(),
             safe.getTop(density).toFloat(), safe.getRight(density, direction).toFloat(), safe.getBottom(density).toFloat(), density.density, Prefs.padSize,
             if (strip) usableShortcuts(game) else emptyList())
-        val spots = room?.let { TouchControls.spots(game.system, it.wide) }
-        val plan = remember(room, spots, Session.core) { room?.plan(spots.orEmpty()) }
+        // The game's own layout if it has one, otherwise its console's (TouchEditor.kt).
+        val overlayLayout = if (room != null) TouchControls.layout(game) else null
+        val plan = remember(room, overlayLayout, Session.core) { room?.plan(overlayLayout ?: OverlayLayout()) }
         val overlayArt = rememberOverlayArt(plan, game.system, Session.wii)
         val editing = TouchControls.editing && Session.paused && room != null
         // Upright, the picture takes the top and the buttons the rest. Sideways it has the whole height.
@@ -257,7 +259,7 @@ fun Player(game: Game) {
                 if (!Session.paused) {
                     val slots = com.samgoldsteinm.kestrellab.emulation.Shortcut.read(Prefs.shortcutSlots)
                     val tint = if (TouchControls.look(game.system) == OverlayLook.Tinted) Color(TouchControls.tint(game.system)) else null
-                    for (quick in plan.quick) OverlayShortcut(game, quick, slots[quick.slot], opacity, tint)
+                    for (quick in plan.quick) OverlayShortcut(game, quick, slots[quick.slot], quick.alpha ?: opacity, tint)
                 }
             } else if (touch && delta != null) {
                 // A skin without a menu button of its own: a faint one in the top corner (the back gesture opens it too).
@@ -344,8 +346,8 @@ fun Player(game: Game) {
         AnimatedVisibility(Session.timeline && Session.stage == Session.Stage.Playing, enter = fadeIn(moving(tween(160))), exit = fadeOut(moving(tween(160)))) { RewindTimeline(game) }
         if (Session.liningUp != null && Session.stage == Session.Stage.Playing && !Session.paused) LiningUp()
         if (Session.paused && Session.stage == Session.Stage.Playing && com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing != null) PictureAdjustOverlay()
-        // Move overlay buttons, over the paused game.
-        if (editing && Session.stage == Session.Stage.Playing && room != null) OverlayEditor(game, room)
+        // The touch-control editor, over the paused game.
+        if (editing && Session.stage == Session.Stage.Playing && room != null) TouchEditor(game, room)
         AnimatedVisibility(Session.paused && !Session.rewinding && !Session.timeline && Session.stage == Session.Stage.Playing && !editing &&
             com.samgoldsteinm.kestrellab.emulation.PictureAdjust.editing == null, enter = fadeIn(moving(tween(120))), exit = fadeOut(moving(tween(120)))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null) { Session.resume() }, Alignment.Center) {

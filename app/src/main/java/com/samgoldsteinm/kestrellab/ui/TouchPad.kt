@@ -298,7 +298,7 @@ fun TouchPad(layout: TouchLayout?, skin: SkinArt? = null, overlay: FullViewPlan?
     val density = LocalDensity.current
     val p = colours
     DisposableEffect(Unit) { onDispose { Pads.touch(0); Pads.point(null) } }
-    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = if (skin != null) 1f else opacity }.pointerInput(layout) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = if (skin != null || overlay != null) 1f else opacity }.pointerInput(layout) {
         // The finger on the picture, if any: it keeps touching it wherever it slides.
         var pen: PointerId? = null
         var thumb: PointerId? = null
@@ -359,7 +359,7 @@ fun TouchPad(layout: TouchLayout?, skin: SkinArt? = null, overlay: FullViewPlan?
         }
         if (overlay != null) {
             // Full view: nothing shows until its pictures are drawn, a moment after the game starts; the buttons work meanwhile.
-            overlayArt?.let { drawOverlay(overlay.pieces, it, held or Pads.latched, lean, lean2) }
+            overlayArt?.let { drawOverlay(overlay.pieces, it, held or Pads.latched, lean, lean2, opacity) }
             return@Canvas
         }
         drawGlassPad(layout, held, Pads.latched, lean, lean2, measurer, density.density, density.fontScale, p.brand, Prefs.padTint.colour)

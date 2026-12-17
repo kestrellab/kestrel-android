@@ -338,6 +338,9 @@ object Pads {
         send(held.values.firstOrNull { it.port == 0 })
     }
 
+    /** The touch buttons held now (a combo button holds all of its buttons). */
+    val touching get() = touch
+
     /** Where a finger is on the picture, in screen pixels, or null when it lifts. */
     fun point(at: Offset?) = Native.pointer(at?.x ?: 0f, at?.y ?: 0f, at != null)
 
