@@ -17,6 +17,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -94,8 +97,17 @@ fun KestrelSwitch(on: Boolean) {
 @Composable
 fun KestrelSlider(value: Float, range: ClosedFloatingPointRange<Float> = 0f..1f, change: (Float) -> Unit) {
     val p = colours
-    Slider(value, change, Modifier.fillMaxWidth().height(34.dp), valueRange = range,
-        thumb = { Box(Modifier.size(22.dp).glow(Color.Black.copy(alpha = 0.45f), 11.dp, 4.dp, 2.dp)) { Canvas(Modifier.matchParentSize()) { drawCircle(Color.White) } } },
+    // With a controller or a remote the knob it moves is ringed and larger, as every other place is lit.
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val knob = if (focused) 28.dp else 22.dp
+    Slider(value, change, Modifier.fillMaxWidth().height(34.dp), valueRange = range, interactionSource = source,
+        thumb = { Box(Modifier.size(knob).glow(Color.Black.copy(alpha = 0.45f), knob / 2, 4.dp, 2.dp)) {
+            Canvas(Modifier.matchParentSize()) {
+                drawCircle(Color.White)
+                if (focused) drawCircle(p.brand, size.minDimension / 2 - 2.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx()))
+            }
+        } },
         track = {
             Canvas(Modifier.fillMaxWidth().height(7.dp)) {
                 val round = CornerRadius(size.height / 2)
