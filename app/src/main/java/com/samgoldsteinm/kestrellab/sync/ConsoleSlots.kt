@@ -126,7 +126,7 @@ object ConsoleSlots {
         return found.map { (at, value) -> Spot(at.first, at.second, value.first, value.second) }
     }
 
-    private fun walk(folder: File, path: List<Part>, single: Boolean, visit: (List<String>, File) -> Unit, names: List<String> = emptyList()) {
+    private fun walk(folder: File, path: List<Part>, single: Boolean, names: List<String> = emptyList(), visit: (List<String>, File) -> Unit) {
         if (!folder.isDirectory) return
         val part = path[names.size]
         for (child in folder.listFiles().orEmpty().sortedBy { it.name }) {
@@ -134,7 +134,7 @@ object ConsoleSlots {
             if (java.nio.file.Files.isSymbolicLink(child.toPath())) continue
             val now = names + child.name
             if (now.size == path.size) { if (if (single) child.isFile else child.isDirectory) visit(now, child) }
-            else if (child.isDirectory) walk(child, path, single, visit, now)
+            else if (child.isDirectory) walk(child, path, single, now, visit)
         }
     }
 
