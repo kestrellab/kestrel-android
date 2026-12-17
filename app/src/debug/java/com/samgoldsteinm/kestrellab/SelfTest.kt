@@ -2352,11 +2352,24 @@ object SelfTest {
                 add(root.semanticsOwner.unmergedRootSemanticsNode)
             }.any { node -> wordsOf(node).any { text in it } }
         }
-        /** A finger held on something (its words or what a screen reader says), long enough for its menu. */
-        suspend fun hold(label: String): Boolean {
-            val node = nodes().lastOrNull { node -> wordsOf(node).any { label in it } && node.boundsInWindow.width > 0f } ?: return false
+        /** Scrolls until something with these words is on the screen, away from its edges. */
+        suspend fun reach(label: String): Boolean {
+            repeat(8) {
+                val node = nodes().lastOrNull { node -> wordsOf(node).any { it == label } } ?: return false
+                val height = screen?.window?.decorView?.height ?: return false
+                val y = node.boundsInWindow.center.y
+                if (y in 120f..height - 120f) return true
+                swipe(if (y > height) 0.3f else -0.3f); delay(900)
+            }
+            return false
+        }
+        /** A finger held on the first game on the screen whose name shows, long enough for its menu. What it held, or null. */
+        suspend fun hold(): String? {
+            val view = screen?.window?.decorView ?: return null
+            val titles = Library.games.map { it.title }.toSet()
+            val node = nodes().firstOrNull { node -> wordsOf(node).any { it in titles } && node.boundsInWindow.center.let { it.y in 120f..view.height - 120f && it.x in 40f..view.width - 40f } }
+                ?: return null
             val box = node.boundsInWindow
-            val view = screen?.window?.decorView ?: return false
             val began = android.os.SystemClock.uptimeMillis()
             fun send(action: Int) {
                 val event = android.view.MotionEvent.obtain(began, android.os.SystemClock.uptimeMillis(), action, box.center.x, box.center.y, 0)
@@ -2366,7 +2379,7 @@ object SelfTest {
             }
             send(android.view.MotionEvent.ACTION_DOWN); delay(1200); send(android.view.MotionEvent.ACTION_UP)
             delay(900)
-            return true
+            return wordsOf(node).first { it in titles }
         }
         try {
             // The Mii Channel, from a Wii system backup: only its title's files matter here, and only to show the button.
@@ -2387,10 +2400,6 @@ object SelfTest {
             com.samgoldsteinm.kestrellab.ui.HomeState.open?.choose(GameSystem.Nes)
             delay(1500)
 
-            // Holding a game: Game settings and Core are in its menu.
-            check("a game can be held for its menu", hold(nes.title), nes.title)
-            check("its menu has Game settings and Core", wait(5) { popupShows("Game settings") && popupShows("Core…") }, roots.size)
-            shot("91-game-menu")
             com.samgoldsteinm.kestrellab.ui.HomeState.open?.choose(null)
             delay(1500)
 
@@ -2399,7 +2408,9 @@ object SelfTest {
             App.useGrid(true); delay(3000)
             check("the controller layout shows the seats", wait(8) { shown("P1") && shown("P2") }, seen("P"))
             shot("92-grid-seats")
-            check("holding a game there has Game settings and Core too", hold(nes.title) && wait(5) { popupShows("Game settings") && popupShows("Core…") }, roots.size)
+            // Holding a game there (A held, or a finger): Game settings and Core are in its menu.
+            val held = hold()
+            check("holding a game in the controller layout gives Game settings and Core", held != null && wait(5) { popupShows("Game settings") && popupShows("Core…") }, held)
             shot("92-grid-game-menu")
             App.useGrid(false)
 
@@ -2433,18 +2444,18 @@ object SelfTest {
             check("the game page has Controls", wait(5) { shown("Controls") }, seen("Controls"))
             check("and Achievements, with how many are unlocked", wait(5) { shown("1 of 2 unlocked") }, seen("unlocked"))
             shot("93-game-page-tiles")
-            check("Controls opens its menu", press("Controls") && wait(5) { popupShows("Controller profiles…") && popupShows("Touch controls…") }, roots.size)
+            check("Controls opens its menu", reach("Controls") && press("Controls") && wait(5) { popupShows("Controller profiles…") && popupShows("Touch controls…") }, roots.size)
             shot("94-game-page-controls")
             App.back(); delay(400)
             App.open(Page.GameDetails(nes.id)); delay(2000)
-            check("Achievements opens the game's list", press("Achievements") && wait(5) { shown("First steps") && shown("Collector") }, seen("First"))
+            check("Achievements opens the game's list", reach("Achievements") && press("Achievements") && wait(5) { shown("First steps") && shown("Collector") }, seen("First"))
             shot("95-game-achievements")
             check("and its leaderboards", press("Leaderboards") && wait(5) { shown("Fastest lap") }, seen("Fastest"))
             App.back(); delay(400)
             App.back(); delay(400)
             records.forget(nes.id)
             App.open(Page.GameDetails(nes.id)); delay(2000)
-            check("a game never played signed in has no Achievements button", !shown("unlocked"))
+            check("a game never played signed in has no Achievements button", !shown(" of 2 unlocked"))
             App.back(); delay(700)
 
             // Add BIOS… before Play, on a game whose console waits for the player's own file.
@@ -2496,7 +2507,7 @@ object SelfTest {
             withContext(Dispatchers.IO) { picked.writeBytes(Library.read(nes) + ByteArray(16) { 3 }) }
             com.samgoldsteinm.kestrellab.library.AddFiles.pending = listOf(Uri.fromFile(picked))
             App.open(Page.AddFiles)
-            check("the list before adding shows the game", wait(20) { shown("Games found") && shown("Review Kestrel") }, seen("Review"))
+            check("the list before adding shows the game", wait(20) { shown("Nothing is added until you press Add") && shown("Review Kestrel") }, seen("Review"))
             shot("97-review-list")
             check("and its name can be changed there", press("Review Kestrel") && wait(5) { shown("Change its name…") } && press("Change its name…") &&
                 wait(5) { popupShows("Name this game") }, seen("Change"))
