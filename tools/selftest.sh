@@ -24,7 +24,7 @@ run() { # <what> <seconds>
     device shell am force-stop $package
     device shell am start -n $package/com.samgoldsteinm.kestrellab.MainActivity --es selftest "$1"
     timeout "$2" adb logcat > "$out/$1-full-log.txt" &
-    local log=$! taken=0 end=$((SECONDS + $2)) began=$SECONDS
+    local log=$! taken=0 sized=0 end=$((SECONDS + $2)) began=$SECONDS
     while [ $SECONDS -lt $end ]; do
         sed -n 's/.*KESTREL_TEST: //p' "$out/$1-full-log.txt" | tr -d '\r' > "$out/$1.txt"
         while read -r name; do
@@ -35,6 +35,10 @@ run() { # <what> <seconds>
             device exec-out screencap -p > "$out/$name.png"
             taken=$((taken + 1))
         done < <(grep '^SHOT' "$out/$1.txt" | tail -n +$((taken + 1)) | cut -d' ' -f2)
+        # A window of another size, as a Chromebook's window is made smaller or upright: "SIZE 1280x800", or "SIZE reset".
+        while read -r size; do
+            device shell wm size "$size"; sized=$((sized + 1))
+        done < <(grep '^SIZE' "$out/$1.txt" | tail -n +$((sized + 1)) | cut -d' ' -f2)
         grep -q '^DONE' "$out/$1.txt" && break
         if [ "$(device get-state 2>/dev/null)" != device ]; then
             echo "FAIL the emulator itself stopped" >> "$out/$1.txt"
@@ -61,7 +65,10 @@ if [ -n "${ONLY:-}" ]; then
     for part in ${ONLY//,/ }; do
         # The phone part on a phone's screen, and the main part with its whole time, as in a whole run.
         [ "$part" = phone ] && { device shell wm size 1080x2340; device shell wm density 420; sleep 4; }
+        # A TV's screen: 1920x1080 sideways at a TV's density; driven by a remote's keys only (SelfTest.tv).
+        [ "$part" = tv ] && { device shell wm size 1920x1080; device shell wm density 320; sleep 4; }
         run "$part" $([ "$part" = all ] && echo 3600 || echo 1200)
+        [ "$part" = tv ] && { device shell wm size reset; device shell wm density reset; sleep 2; }
     done
     take_dumps
     # A GameCube match boot after an early close (quick-close) beside a cold one (netplay-large): the same memory at every check.

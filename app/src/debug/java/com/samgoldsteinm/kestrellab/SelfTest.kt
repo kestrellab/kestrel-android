@@ -162,7 +162,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "features-after" -> featuresAfter(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "features-after" -> featuresAfter(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -2773,6 +2773,214 @@ object SelfTest {
         check("the game's page says it had problems here", shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Problems.words), seen(" here"))
         shot("76-how-it-runs-problems")
         App.back()
+    }
+
+    // ---- Android TV and large windows ("tv"): a 1920x1080 screen driven only by a remote's keys ------------------------
+
+    /** A remote's key pressed and let go, through Android's own input as a real remote's would come; held for `hold` ms. */
+    private suspend fun remote(code: Int, hold: Long = 0) {
+        fun event(action: Int, down: Long) = android.view.KeyEvent(down, android.os.SystemClock.uptimeMillis(), action, code, 0, 0,
+            android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, android.view.InputDevice.SOURCE_DPAD)
+        val sent = withContext(Dispatchers.Default) {
+            runCatching {
+                val input = android.app.Instrumentation()
+                val down = android.os.SystemClock.uptimeMillis()
+                input.sendKeySync(event(android.view.KeyEvent.ACTION_DOWN, down))
+                if (hold > 0) Thread.sleep(hold)
+                input.sendKeySync(event(android.view.KeyEvent.ACTION_UP, down))
+            }.onFailure { if (!remoteSaid) { remoteSaid = true; say("keys can't go through Android's input here (${it.message}): handed to the window instead") } }.isSuccess
+        }
+        if (!sent) screen?.let { window ->
+            val down = android.os.SystemClock.uptimeMillis()
+            window.dispatchKeyEvent(event(android.view.KeyEvent.ACTION_DOWN, down))
+            window.dispatchKeyEvent(event(android.view.KeyEvent.ACTION_UP, down))
+        }
+        delay(500)
+    }
+    private var remoteSaid = false
+
+    /** The words in and under the place that has the focus, or null when nothing has it. */
+    private fun focused(): List<String>? {
+        val node = nodes().lastOrNull { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Focused) == true } ?: return null
+        fun words(n: androidx.compose.ui.semantics.SemanticsNode): List<String> = wordsOf(n) + n.children.flatMap(::words)
+        return words(node)
+    }
+
+    /** Presses each key in turn, up to `most` times each, until the place with the focus shows exactly `label`. */
+    private suspend fun seek(label: String, keys: List<Int>, most: Int = 8): Boolean {
+        for (key in keys) repeat(most) {
+            if (focused()?.contains(label) == true) return true
+            remote(key)
+        }
+        return focused()?.contains(label) == true
+    }
+
+    private fun windowSize() = screen?.window?.decorView?.let { it.width to it.height }
+
+    /** The game's picture as large as the window lets it be, wholly inside it. */
+    private fun fits(): Boolean {
+        val (w, h) = windowSize() ?: return false
+        val at = placed() ?: return false
+        return at[0] >= -2 && at[1] >= -2 && at[0] + at[2] <= w + 2 && at[1] + at[3] <= h + 2 && (at[2] >= w * 0.9f || at[3] >= h * 0.9f)
+    }
+
+    /** The pause menu's Exit game, and Exit on the question that follows, reached with the d-pad alone. */
+    private suspend fun exitByRemote(where: String) {
+        remote(android.view.KeyEvent.KEYCODE_BACK)
+        check("Back pauses the game ($where)", wait(5) { Session.paused })
+        val reached = seek("Exit game", listOf(android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.KEYCODE_DPAD_DOWN))
+        check("the d-pad reaches Exit game ($where)", reached, focused())
+        if (reached) {
+            remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            check("Exit game asks first, with Keep playing chosen ($where)", wait(5) { focused()?.contains("Keep playing") == true }, focused())
+            remote(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+            check("and the d-pad moves to Exit ($where)", focused()?.contains("Exit") == true, focused())
+            remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        }
+        check("the game closes ($where)", wait(10) { App.playing == null }, Session.stage)
+        if (App.playing != null) leave()
+        delay(1500)
+    }
+
+    /**
+     * The tv part: on a 1920x1080 sideways screen at a TV's density, the library, a game, its pause menu and back, a game's
+     * page and Settings, all with a remote's keys only; the window made smaller and upright mid-game (as a Chromebook's
+     * window may be) and back; then home screen shortcuts: the app icon's recent games, one opened while the app is open,
+     * one replacing a game being played, one whose game is gone, and one starting the app from cold ("tv-cold").
+     */
+    private suspend fun tv() {
+        library()
+        val context = KestrelApp.context
+        val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("the NES test program is there", false)
+        val snes = Library.games.firstOrNull { it.fileName == "selftest.sfc" } ?: return check("the Super NES test program is there", false)
+        val titles = Library.games.map { it.title }.toSet()
+        val size = windowSize()
+        say("the window is ${size?.first}x${size?.second} at ${context.resources.displayMetrics.densityDpi} dpi; touch screen: " +
+            context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN))
+        check("the window is sideways, as a TV's", size != null && size.first > size.second, size)
+        Library.markPlayed(nes.id)
+        App.pages.clear(); App.quickMenu = false
+        com.samgoldsteinm.kestrellab.ui.HomeState.open?.front = nes.id
+        delay(2500)
+        App.controller = false
+        remote(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        check("a remote's first press turns on the controller's layout", wait(3) { App.controller })
+        check("and lights a place on home", wait(3) { focused() != null }, focused()?.take(3))
+        shot("80-tv-home")
+        remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        check("the middle button plays the game in front", wait(20) { App.playing != null && Session.stage != Session.Stage.Loading } && App.playing?.id == nes.id,
+            App.playing?.title)
+        if (App.playing == null) return
+        delay(2000)
+        check("the game shows on the TV, as large as fits", fits() && blue(middle()), "${placed()?.toList()} #%06X".format(middle()))
+        shot("81-tv-game")
+        // Chromebook windows: smaller, then upright, then the TV's size again, mid-game.
+        for ((w, h) in listOf(1280 to 800, 1080 to 1920, 1920 to 1080)) {
+            say("SIZE ${w}x$h")
+            check("the window becomes ${w}x$h", wait(15) { windowSize()?.let { (a, b) -> (a > b) == (w > h) && kotlin.math.abs(a - w) < w / 5 } == true }, windowSize())
+            delay(2500)
+            check("the game goes on at ${w}x$h, its picture inside the window", Session.stage == Session.Stage.Playing && fits() && blue(middle()),
+                "${placed()?.toList()} in ${windowSize()}")
+            shot("82-tv-window-${w}x$h")
+        }
+        remote(android.view.KeyEvent.KEYCODE_BACK)
+        check("Back pauses the game", wait(5) { Session.paused })
+        check("the pause menu has a place lit", focused() != null, focused()?.take(3))
+        shot("83-tv-pause")
+        repeat(2) { remote(android.view.KeyEvent.KEYCODE_DPAD_DOWN); say("pause menu, down: ${focused()?.take(3)}") }
+        check("the d-pad moves through the pause menu", focused() != null, focused()?.take(3))
+        shot("84-tv-pause-moved")
+        remote(android.view.KeyEvent.KEYCODE_BACK)
+        check("Back again goes on with the game", wait(5) { !Session.paused })
+        delay(1000)
+        exitByRemote("from home")
+        check("home again, with a place lit", App.pages.isEmpty() && wait(5) { focused() != null }, focused()?.take(3))
+        shot("85-tv-home-after")
+
+        // A game's page: down to the shelf, the middle button on a tile.
+        var page = false
+        for (i in 1..8) {
+            remote(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            val words = focused()
+            say("home, down $i: ${words?.take(3)}")
+            if (words != null && words.any { it in titles }) {
+                remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+                delay(1500)
+                if (App.pages.lastOrNull() is Page.GameDetails) { page = true; break }
+                if (App.playing != null) leave()
+            }
+        }
+        check("a game's page opens from the shelf with the d-pad", page, App.pages.lastOrNull())
+        if (page) {
+            delay(1500)
+            shot("86-tv-game-page")
+            check("its Play button is lit", focused()?.any { it == "Play" || it == "Continue" } == true, focused()?.take(3))
+            remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            check("and plays it", wait(20) { App.playing != null && Session.stage == Session.Stage.Playing }, Session.problem)
+            if (App.playing != null) { delay(1500); exitByRemote("from its page") }
+            check("the game's page again after the game", App.pages.lastOrNull() is Page.GameDetails, App.pages.lastOrNull())
+            remote(android.view.KeyEvent.KEYCODE_BACK)
+            check("Back closes the game's page", wait(3) { App.pages.isEmpty() }, App.pages.lastOrNull())
+        }
+        App.pages.clear(); delay(1500)
+        // Settings, from home's bar.
+        val settings = seek("Settings", listOf(android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_RIGHT), 6)
+        check("the d-pad reaches Settings on home", settings, focused()?.take(3))
+        if (settings) {
+            remote(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            check("Settings opens", wait(3) { App.pages.lastOrNull() == Page.Settings }, App.pages.lastOrNull())
+            delay(1200)
+            repeat(3) { remote(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+            check("Settings has a place lit", focused() != null, focused()?.take(3))
+            shot("87-tv-settings")
+            remote(android.view.KeyEvent.KEYCODE_BACK)
+            check("Back closes Settings", wait(3) { App.pages.isEmpty() }, App.pages.lastOrNull())
+        }
+        App.pages.clear()
+
+        // Home screen shortcuts.
+        val pins = com.samgoldsteinm.kestrellab.library.HomeShortcuts.canPin(context)
+        say("this launcher ${if (pins) "takes" else "doesn't take"} shortcuts from apps, so Add to Home Screen ${if (pins) "shows" else "is left out"}")
+        check("holding the app's icon offers the game just played", wait(10) {
+            androidx.core.content.pm.ShortcutManagerCompat.getDynamicShortcuts(context).any { it.id == com.samgoldsteinm.kestrellab.library.HomeShortcuts.shortcutId(nes) }
+        }, androidx.core.content.pm.ShortcutManagerCompat.getDynamicShortcuts(context).map { it.shortLabel })
+        val from = screen ?: return check("the window is there", false)
+        from.startActivity(com.samgoldsteinm.kestrellab.library.HomeShortcuts.intent(from, snes))
+        check("a shortcut opened while the app is open starts its game", wait(20) { App.playing?.id == snes.id && Session.stage == Session.Stage.Playing },
+            App.playing?.title ?: App.notice)
+        delay(2000)
+        shot("88-shortcut-warm")
+        from.startActivity(com.samgoldsteinm.kestrellab.library.HomeShortcuts.intent(from, nes))
+        check("another game's shortcut closes the game being played, keeping its place, and starts its own",
+            wait(25) { App.playing?.id == nes.id && Session.stage == Session.Stage.Playing } && SaveStates.automatic(snes.id) != null, App.playing?.title ?: App.notice)
+        delay(1500)
+        leave()
+        from.startActivity(android.content.Intent(from, GameShortcutDoor::class.java).setAction(com.samgoldsteinm.kestrellab.library.HomeShortcuts.ACTION)
+            .putExtra(com.samgoldsteinm.kestrellab.library.HomeShortcuts.GAME, "gone/Long Gone.nes")
+            .putExtra(com.samgoldsteinm.kestrellab.library.HomeShortcuts.FILE, "Long Gone.nes")
+            .putExtra(com.samgoldsteinm.kestrellab.library.HomeShortcuts.SYSTEM, "nes"))
+        check("a shortcut to a game no longer in the library says so, and the library shows", wait(10) { App.notice?.contains("no longer in the library") == true } &&
+            App.playing == null && App.pages.isEmpty(), App.notice)
+        shot("89-shortcut-gone")
+        // From cold: the app ends, and the shortcut starts it again.
+        File(KestrelApp.context.filesDir, NEXT).writeText("tv-cold\n$failures")
+        say("SIZE 1920x1080")
+        say("the app ends and a shortcut starts it again")
+        delay(1500)
+        context.startActivity(com.samgoldsteinm.kestrellab.library.HomeShortcuts.intent(context, nes).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        Runtime.getRuntime().exit(0)
+    }
+
+    /** After the tv part ended the app: started again by the NES test program's shortcut alone. */
+    private suspend fun tvCold() {
+        check("a shortcut starts its game when the app wasn't running",
+            wait(40) { App.playing?.fileName == "selftest.nes" && Session.stage == Session.Stage.Playing }, App.playing?.title ?: App.notice)
+        delay(2000)
+        check("and it shows", blue(middle()), "#%06X".format(middle()))
+        shot("90-shortcut-cold")
+        remote(android.view.KeyEvent.KEYCODE_BACK)
+        check("Back pauses it", wait(5) { Session.paused })
+        leave()
     }
 
     /** The screen turned upright, as on a phone. */
