@@ -1914,10 +1914,10 @@ public:
     std::vector<uint8_t> state() {
         std::vector<uint8_t> out;
         call([&] {
-            quiet = true;
+            stateNoInput = true;
             out.resize(core.serialize_size());
             if (out.empty() || !core.serialize(out.data(), out.size())) out.clear();
-            quiet = false;
+            stateNoInput = false;
         });
         return out;
     }
@@ -1925,9 +1925,9 @@ public:
     bool state(const std::vector<uint8_t> &from) {
         bool ok = false;
         call([&] {
-            quiet = true;
+            stateNoInput = true;
             ok = !from.empty() && core.unserialize(from.data(), from.size());
-            quiet = false;
+            stateNoInput = false;
         });
         return ok;
     }
@@ -2368,7 +2368,7 @@ private:
     }
 
     static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id) {
-        if (port >= 4 || current->quiet) return 0;
+        if (port >= 4 || current->stateNoInput) return 0;
         const Pad &pad = current->held[port];
         switch (device & RETRO_DEVICE_MASK) {
             case RETRO_DEVICE_JOYPAD: {
@@ -2608,7 +2608,7 @@ private:
         }
     }
     bool hidden = false; // one of those frames is running
-    bool quiet = false; // a room's state is being taken or loaded: nothing is pressed
+    bool stateNoInput = false; // a room's state is being taken or loaded: nothing is pressed
     bool linked = false; // the link cable is in
     std::unique_ptr<Room> room;
     JavaVM *attached = nullptr;
