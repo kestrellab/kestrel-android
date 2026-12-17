@@ -911,6 +911,8 @@ object Session {
 
     fun save() {
         val game = App.playing ?: return
+        // Never in a room: saving plays a hidden frame on some emulators (Nintendo 64's), so one device's game would move on.
+        if (online != null) return
         KestrelApp.scope.launch {
             val ok = lock.withLock { withContext(Dispatchers.IO) { SaveStates.write(game.id, automatic = false) } }
             savesChanged++

@@ -1908,19 +1908,27 @@ public:
         if (!taken && global && vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK) env->DeleteGlobalRef(global);
     }
 
-    // For a room: states in memory, and a frame nobody sees or hears, with nothing pressed.
+    // For a room: states in memory, and a frame nobody sees or hears, with nothing pressed. Some emulators (Nintendo 64's)
+    // play on to the next picture while they save or load, reading the buttons: nothing is pressed in that frame on either
+    // device, so the host's game and its friends' stay the same whatever each player holds.
     std::vector<uint8_t> state() {
         std::vector<uint8_t> out;
         call([&] {
+            quiet = true;
             out.resize(core.serialize_size());
             if (out.empty() || !core.serialize(out.data(), out.size())) out.clear();
+            quiet = false;
         });
         return out;
     }
 
     bool state(const std::vector<uint8_t> &from) {
         bool ok = false;
-        call([&] { ok = !from.empty() && core.unserialize(from.data(), from.size()); });
+        call([&] {
+            quiet = true;
+            ok = !from.empty() && core.unserialize(from.data(), from.size());
+            quiet = false;
+        });
         return ok;
     }
 
@@ -2360,7 +2368,7 @@ private:
     }
 
     static int16_t input(unsigned port, unsigned device, unsigned index, unsigned id) {
-        if (port >= 4) return 0;
+        if (port >= 4 || current->quiet) return 0;
         const Pad &pad = current->held[port];
         switch (device & RETRO_DEVICE_MASK) {
             case RETRO_DEVICE_JOYPAD: {
@@ -2600,6 +2608,7 @@ private:
         }
     }
     bool hidden = false; // one of those frames is running
+    bool quiet = false; // a room's state is being taken or loaded: nothing is pressed
     bool linked = false; // the link cable is in
     std::unique_ptr<Room> room;
     JavaVM *attached = nullptr;

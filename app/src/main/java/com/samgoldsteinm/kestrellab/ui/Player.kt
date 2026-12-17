@@ -502,7 +502,7 @@ private fun PauseCard(game: Game) {
                     if (room || com.samgoldsteinm.kestrellab.emulation.LinkCable.status != null) RoomPanel()
                     val newest = saves.firstOrNull { !it.automatic }
                     ActionRow {
-                        Action(Icons.Rounded.Download, "Save state", Modifier.weight(1f), enabled = game.system.states) { Session.save() }
+                        Action(Icons.Rounded.Download, "Save state", Modifier.weight(1f), enabled = game.system.states && !room) { Session.save() }
                         Action(Icons.Rounded.Upload, "Load state", Modifier.weight(1f), enabled = newest != null && !locked) { newest?.let(Session::load) }
                         Action(Icons.Rounded.History, "Saves", Modifier.weight(1f), enabled = saves.isNotEmpty() && !locked) { panel = Panel.Saves }
                     }
