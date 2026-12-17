@@ -3003,9 +3003,10 @@ object SelfTest {
      */
     private suspend fun power() {
         library()
-        batterySaverTest()
+        // The PSP last: on a freshly started emulator the system's own updates can starve it of time for minutes.
         replayTest()
         powerSettings()
+        batterySaverTest()
     }
 
     private suspend fun batterySaverTest() {
