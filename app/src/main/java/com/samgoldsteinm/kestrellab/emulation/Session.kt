@@ -145,7 +145,8 @@ object Session {
     private fun waits(game: Game, guest: Boolean) = !guest && game.system == GameSystem.GameCube
 
     private fun matchOptions(system: GameSystem, clock: Long): Array<String> = arrayOf("kestrel_seed", "1") + when (system) {
-        GameSystem.Saturn -> arrayOf("kestrel_rtc", clock.toString())
+        // The console's clock from the room's (mednafen_saturn-0001, mupen64plus_next-0003), moved on by the frames run.
+        GameSystem.Saturn, GameSystem.N64 -> arrayOf("kestrel_rtc", clock.toString())
         // Shaders compiled while the game runs: drawn a moment later instead of pausing both devices. Each device's own
         // choice, never announced: it changes only the picture (rooms keep the game from reading what is drawn).
         GameSystem.GameCube -> arrayOf("dolphin_netplay_rtc", clock.toString(), "dolphin_shader_compilation_mode", "3")

@@ -196,7 +196,20 @@ object SelfTest {
             // The large ones in a part of their own ("netplay-large"), on a freshly started app: after the others, the CI's
             // emulator has been seen to hang its graphics on them.
             .filter { large == (it == GameSystem.N64 || it == GameSystem.GameCube) }
-            .map { Console(it.id, it.core, it.label) } + if (large) emptyList() else listOf(Console("segaCD", GameSystem.Genesis.core, "Sega CD"))
+            // Each on the core a room plays it on: Nintendo 64's is the rooms' own copy (CoreChoice.room).
+            .map { Console(it.id, com.samgoldsteinm.kestrellab.emulation.CoreChoice.room(it), it.label) } + if (large) emptyList() else listOf(Console("segaCD", GameSystem.Genesis.core, "Sega CD"))
+        if (large) {
+            // Rooms play Nintendo 64 on the rooms' copy and every other console on its usual core; playing alone, the usual one.
+            val n64 = com.samgoldsteinm.kestrellab.library.Game("selftest-n64", "Stir", GameSystem.N64, "file:///selftest/stir.z64", fileName = "stir.z64")
+            val cores = withContext(Dispatchers.IO) { listOf(true, false).map { com.samgoldsteinm.kestrellab.emulation.CoreChoice.forGame(n64, online = it) } }
+            check("an online Nintendo 64 game runs on the rooms' copy of its emulator", cores[0] == "mupen64plus_next_online", cores[0])
+            check("a Nintendo 64 game played alone runs on the usual one", cores[1] == "mupen64plus_next", cores[1])
+            check("other consoles' rooms use their usual emulator", listOf(GameSystem.Saturn, GameSystem.GameCube, GameSystem.Ps1).all { com.samgoldsteinm.kestrellab.emulation.CoreChoice.room(it) == it.core })
+            // The builds the PC and the iPhone match (docs/online-cores.md, section 6).
+            val builds = listOf(GameSystem.N64, GameSystem.Saturn, GameSystem.GameCube).map { com.samgoldsteinm.kestrellab.emulation.OnlinePlay.build(it) }
+            check("the rooms' builds are the shared ones", builds == listOf("mupen64plus_next_libretro@15bada85+k2:interp",
+                "mednafen_saturn_libretro@673f3e5b+k2:interp", "dolphin_libretro@0863ee37+k2:interp"), builds)
+        }
         for (console in consoles) {
             // The console's folder: its program, stir.*, and our stand-ins for the files a player would give it.
             val files = assets.list("netplay/${console.id}").orEmpty()
@@ -228,8 +241,10 @@ object SelfTest {
                         GameSystem.Ps1.id -> arrayOf("pcsx_rearmed_drc", "disabled", "pcsx_rearmed_bios", "HLE")
                         // The console's clock from no device's time.
                         GameSystem.Saturn.id -> arrayOf("beetle_saturn_autortc", "disabled")
-                        // The interpreter and the options every app plays Nintendo 64 with between devices.
-                        GameSystem.N64.id, GameSystem.GameCube.id -> com.samgoldsteinm.kestrellab.emulation.OnlinePlay.roomOptions(GameSystem.of(console.id)!!).flatMap { listOf(it.key, it.value) }.toTypedArray()
+                        // The interpreter and the options every app plays Nintendo 64 with between devices, and its room's clock.
+                        GameSystem.N64.id -> com.samgoldsteinm.kestrellab.emulation.OnlinePlay.roomOptions(GameSystem.N64).flatMap { listOf(it.key, it.value) }.toTypedArray() +
+                            arrayOf("kestrel_rtc", "1000000000")
+                        GameSystem.GameCube.id -> com.samgoldsteinm.kestrellab.emulation.OnlinePlay.roomOptions(GameSystem.GameCube).flatMap { listOf(it.key, it.value) }.toTypedArray()
                         else -> emptyArray()
                     }, false)
             }
@@ -237,6 +252,16 @@ object SelfTest {
             if (problem != null) continue
             val found = withContext(Dispatchers.Default) { Native.recorded(pads, players) }.orEmpty()
             val core = Native.coreName()
+            if (console.id == GameSystem.N64.id) {
+                // The room's clock reaches the emulator as the option mupen64plus_next-0003 reads, and the library playing
+                // is the rooms' copy (where this process's memory map names the emulators at all).
+                val given = Native.options().toList().chunked(2).firstOrNull { it[0] == "kestrel_rtc" }?.getOrNull(1)
+                check("the room's clock reaches the Nintendo 64 emulator", given == "1000000000", given)
+                val mapped = withContext(Dispatchers.IO) { runCatching { File("/proc/self/maps").readLines() }.getOrDefault(emptyList()) }
+                    .map { it.substringAfterLast('/') }.filter { it.startsWith("libmupen64plus_next") }.toSet()
+                say("Nintendo 64 room, libraries mapped: ${mapped.ifEmpty { setOf("none named") }}")
+                check("Nintendo 64's room plays on the rooms' copy", mapped.isEmpty() || "libmupen64plus_next_online_libretro.so" in mapped, mapped)
+            }
             withContext(Dispatchers.IO) { Native.stop() }
             // The SHA-1s of every check, then the first check's state and memory themselves.
             val checks = frames / 120

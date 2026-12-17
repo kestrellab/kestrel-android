@@ -216,10 +216,12 @@ by its own session):
 | dolphin | 0006 motion and disc changes | yes | yes | yes |
 | mame | alg-laserdisc, for American Laser Games machines only; nvram-flush counted too, to be safe | yes | yes | yes (0001, 0002) |
 | mame | 0003 netplay clock: KESTREL_NETPLAY_RTC as the machine's time, in universal time; nothing without it | not yet | not yet | yes |
+| mupen64plus_next | 0003 room clock and seed: core options `kestrel_rtc` (the cartridge's and 64DD's clock = `kestrel_rtc` + frames run / 60, universal time) and `kestrel_seed` (Controller Pak ids); nothing without them | not yet | yes (the PC's file) | yes (the same code; only the context of one hunk differs, as Android has no 0001) |
+| mednafen_saturn | 0001 room clock: core option `kestrel_rtc` | yes | yes | yes |
 | gearcoleco, freeintv, a5200 | keypad for both players (Android's gearcoleco-0002, freeintv-0001, a5200-0001: joypad ids 16 to 27 on ports 0 and 1) | gearcoleco yes; the others with their programs | yes | yes |
 
 Windows' own dolphin-0010 is something else: networking, off by default. The numbers differ between the apps, so a patch set is
-defined by what is in it and never by numbers. Not counted: dolphin 0004 and 0007 to 0009, both mupen64plus-next patches
+defined by what is in it and never by numbers. Not counted: dolphin 0004 and 0007 to 0009, mupen64plus-next 0001 and 0002
 (0001's part in libretro.c is still to be compared), pcsx_rearmed 0001, clownmdemu 0001 and 0002, and the stella 0001 of
 the iPhone and Android. Windows has no patches for stella,
 geolith, bluemsx and Beetle Saturn. An .smd file and the same game as .bin don't match by fingerprint.
@@ -242,9 +244,9 @@ stella-0001 for the iOS 18 SDK, Android's for its compiler) don't count, and eac
 | `msx` | blueMSX @ 75de53a3, interp | small | `bluemsx_msxtype` fixed by the host | Android has no core yet; its machine files must be the same everywhere |
 | `arcade` | mame @ cbcc8281, 0001 to 0003, interp | large | software lists, mouse, cheats, button profiles, boot to OSD off; rotation internal | on in Android (2026-12-16): the package is the set's NVRAM files by name (MAME's mame/nvram/<set>/), checked by state every 600 frames, clock by KESTREL_NETPLAY_RTC; contentKey `mame:<set>:<sha256 of the set's and its parent, BIOS and device sets' CRC-32s present, sorted, hex, one a line>`. E:\Kestrel\notes\arcade-online-android.md. The iPhone and PC need 0003 |
 | `ps1` | pcsx_rearmed @ 7b0e8f8f, interp | large (small way while builds are the same) | `pcsx_rearmed_drc=disabled`; `pcsx_rearmed_bios=HLE` for now | on in Android and Windows, the small way, memory card with the state; the interpreter's speed on real phones to be seen |
-| `saturn` | Beetle Saturn @ 673f3e5b, interp | large | | same BIOS; Yabause is never matched with Beetle; speed on Android |
-| `n64` | mupen64plus-next @ 15bada85, interp | large | cached interpreter, RSP hle, GLideN64, `ThreadedRenderer` False, and those below | speed on Android; whether the picture ever feeds back into the game |
-| `gameCube` | dolphin @ 0863ee37, interp | large | `dolphin_cpu_core=5`, one thread, DSP HLE, and the list in the iPhone's Netplay | the determinism patch on Windows; 0003 and 0005 on Android; speed of the cached interpreter on the tablet; slot A only |
+| `saturn` | `mednafen_saturn_libretro@673f3e5b+k2:interp`: 0001, nothing fused | large | `kestrel_rtc` the room's clock | same BIOS; Yabause is never matched with Beetle; speed on Android. `k2` because Android's builds before 2026-12-17 fused (k1) |
+| `n64` | `mupen64plus_next_libretro@15bada85+k2:interp`: 0003, nothing fused, no fast-math. Android and the PC play rooms on a second copy (Android's libmupen64plus_next_online_libretro.so); the label still names the core | large | cached interpreter, RSP hle, GLideN64, `ThreadedRenderer` False, those below, `kestrel_rtc` and `kestrel_seed` | speed on Android; whether the picture ever feeds back into the game |
+| `gameCube` | `dolphin_libretro@0863ee37+k2:interp`: 0003, 0005, 0006, determinism, nothing fused | large | `dolphin_cpu_core=5`, one thread, DSP HLE, and the list in the iPhone's Netplay; clock and slot A by `KESTREL_NETPLAY_RTC` and `KESTREL_NETPLAY_GCI_A` | speed of the cached interpreter on the tablet; slot A only. `k2` because Android's Dolphin fused before 2026-12-17 |
 
 Two devices that both have a recompiler for the same processor (two Androids) may use `jit-arm64` for PlayStation and
 Nintendo 64, once measured. That is where the owner's rule matters most: they shouldn't play a slower game because an iPhone
@@ -261,7 +263,9 @@ would need it.
 - GameCube: the console's clock (above 0, 32 bits) and slot A's folder (also when there is no save) are given before the
   game loads. Today the patch reads them from `KESTREL_NETPLAY_RTC` and `KESTREL_NETPLAY_GCI_A` with `getenv`, which on
   Windows probably doesn't see what .NET sets. So they become two core options, `dolphin_netplay_rtc` and
-  `dolphin_netplay_gci_a`, in the shared patch, the same in all three apps.
+  `dolphin_netplay_gci_a`, in the shared patch, the same in all three apps. **For now (2026-12-17) they stay the
+  environment variables**: the PC's 0011/0012 read them from the live environment, and Android sets them where the core's
+  own C library reads them (Native.env).
 - Nintendo 64, forced: EnableCopyColorToRDRAM, EnableCopyDepthToRDRAM and EnableCopyAuxToRDRAM off. The host's:
   EnableFBEmulation, EnableCopyColorFromRDRAM, CountPerOp, CountPerOpDenomPot, virefresh, Framerate, FrameDuping,
   ForceDisableExtraMem, IgnoreTLBExceptions, pak1 to pak4, and the ones the core applies to buttons after it gets them:
@@ -276,6 +280,13 @@ asks for `-Ofast -ffast-math`, and pcsx_rearmed's for `-ffast-math`, so in those
 (PlayStation may not mind: its arithmetic is in whole numbers. The test says). Measure
 what that costs playing alone first: where it slows a core, the online build is a second copy, and the usual one stays.
 Dolphin's 0003 and 0005 change its interpreter, so every app has both in the shared build.
+
+**Android, 2026-12-17** (cores/build-more.sh): Saturn and Dolphin are built with `-ffp-contract=off`, their only build;
+fused multiply-adds left in the old builds: Saturn 98 among 2.0 million instructions, Dolphin 1,194 among 1.9 million
+(its recompilers, the usual way to play, write their own code, and its own `std::fma` stays). Nintendo 64's usual core
+had 791 and keeps them, with its recompiler; rooms load the second copy, `-ffp-contract=off -fno-fast-math
+-fno-unsafe-math-optimizations` (its makefile adds no fast-math for 64-bit ARM). The iPhone builds with clang too, which
+fuses unless told not to: it needs the same flags for these three.
 
 **If an interpreter is too slow on a device**, that device doesn't list the build. The message then says so, instead of
 offering a match that stutters for everybody.

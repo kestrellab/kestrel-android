@@ -136,12 +136,20 @@ object CoreChoice {
         return systemDefault(game.system)
     }
 
-    /** The core a game runs on. Online, always the console's own: every device of a room plays alike. Off the main thread. */
+    /** The core a game runs on. Online, always the console's own (its rooms' copy, [room]): every device of a room plays alike. Off the main thread. */
     fun forGame(game: Game, online: Boolean = false): String {
-        if (online || !supports(game.system)) return game.system.core
+        if (online) return room(game.system)
+        if (!supports(game.system)) return game.system.core
         val chosen = requested(game)
         return if (chosen != null && canRun(chosen, game)) chosen else automatic(game)
     }
+
+    /**
+     * The core an online room plays a console on: its own, or for Nintendo 64 a second copy of it built for rooms, with the
+     * PC's and the iPhone's arithmetic (cores/build-more.sh, docs/online-cores.md "Fractions"). The usual one stays the
+     * faster, for playing alone; the room's copy is used only for that session and never saved as a choice.
+     */
+    fun room(system: GameSystem): String = if (system == GameSystem.N64) "${system.core}_online" else system.core
 
     /** The Saturn and the PS2 without the player's BIOS start on the core that needs none. */
     fun automatic(game: Game): String = when {

@@ -62,8 +62,14 @@ case "${1:-}" in
   # Recompilers and the graphics chip.
   melonds)    url=https://github.com/libretro/melonDS;              rev=4081e8358e66f1ea11879560be6b813dfeaab75a; build=ndk ;;
   pcsx_rearmed) url=https://github.com/libretro/pcsx_rearmed;       rev=7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e; build=ndk ;;
-  mupen64plus_next) url=https://github.com/libretro/mupen64plus-libretro-nx; rev=15bada85906593376e8fd697f1b0b3af3a20f512; build=ndk; dir=libretro ;;
-  mednafen_saturn) url=https://github.com/libretro/beetle-saturn-libretro; rev=673f3e5bd5f410bb8a824f27fb591c904e365fcf ;;
+  # Nintendo 64, and a second copy for online rooms only (libmupen64plus_next_online_libretro.so, below): the PC's and
+  # the iPhone's arithmetic, with nothing fused (docs/online-cores.md, "Fractions"). The usual one stays the fastest.
+  mupen64plus_next) url=https://github.com/libretro/mupen64plus-libretro-nx; rev=15bada85906593376e8fd697f1b0b3af3a20f512; build=ndk; dir=libretro
+              room=1 ;;
+  # Saturn: clang joins a multiplication and an addition into one step unless told not to, which the PC's compiler
+  # doesn't, and the last digit of a fraction differs. It had 98 of them among 2 million instructions: nothing to measure.
+  mednafen_saturn) url=https://github.com/libretro/beetle-saturn-libretro; rev=673f3e5bd5f410bb8a824f27fb591c904e365fcf
+              cflags="-ffp-contract=off" ;;
   flycast)    url=https://github.com/flyinghead/flycast;            rev=105342d53fc181493cd372c8f1ebf5c49621ed1a; build=cmake
               args=(-DLIBRETRO=ON -DUSE_OPENGL=ON -DUSE_GLES=ON -DUSE_VULKAN=OFF -DUSE_BREAKPAD=OFF -DUSE_HOST_LIBZIP=OFF
                     -DUSE_LUA=OFF -DUSE_OPENMP=OFF -DENABLE_CTEST=OFF) ;;
@@ -76,7 +82,10 @@ case "${1:-}" in
               license=LICENSES/GPL-2.0-or-later.txt
               args=(-DLIBRETRO=ON -DENABLE_VULKAN=OFF -DUSE_MGBA=ON -DENABLE_QT=OFF -DENABLE_TESTS=OFF -DENABLE_ANALYTICS=OFF
                     -DENABLE_AUTOUPDATE=OFF -DUSE_DISCORD_PRESENCE=OFF -DUSE_RETRO_ACHIEVEMENTS=OFF -DENCODE_FRAMEDUMPS=OFF
-                    -DUSE_UPNP=OFF -DUSE_SYSTEM_LIBS=OFF) ;;
+                    -DUSE_UPNP=OFF -DUSE_SYSTEM_LIBS=OFF)
+              # Nothing fused, as the PC's build (MSVC) and the room's other devices: the interpreters online rooms run
+              # give the same fractions everywhere. The recompilers, the usual way to play, write their own code.
+              fp="-ffp-contract=off" ;;
   # 3DS at the iPhone's revision, drawing with OpenGL ES (its Android libretro build), with its CPU recompiler. No
   # built-in key blob: the player's own aes_keys.txt only.
   azahar)     url=https://github.com/azahar-emu/azahar;             rev=6f293a24daa292bd02b4ffee1a2adb5435e1ae00; build=cmake
@@ -364,7 +373,15 @@ case "$build" in
   ndk)
     "$ANDROID_NDK_HOME/ndk-build" -C "$src/$dir/jni" -j"$jobs" APP_ABI=arm64-v8a APP_PLATFORM=android-$api \
       APP_STL=c++_static APP_LDFLAGS="$files" NDK_DEBUG=0 NDK_OUT="$work/obj" NDK_LIBS_OUT="$work/libs" ${args[@]+"${args[@]}"}
-    built=$(find "$work/libs" -name '*.so' ! -name 'libc++*' | head -1) ;;
+    built=$(find "$work/libs" -name '*.so' ! -name 'libc++*' | head -1)
+    if [[ -n ${room:-} ]]; then
+      # The rooms' copy: the same source and patches, with no fused arithmetic (its makefile asks for no fast-math on
+      # 64-bit ARM; neither is allowed here). Played only in an online room (CoreChoice.forGame).
+      "$ANDROID_NDK_HOME/ndk-build" -C "$src/$dir/jni" -j"$jobs" APP_ABI=arm64-v8a APP_PLATFORM=android-$api \
+        APP_STL=c++_static APP_LDFLAGS="$files" APP_CFLAGS="-ffp-contract=off -fno-fast-math -fno-unsafe-math-optimizations" \
+        NDK_DEBUG=0 NDK_OUT="$work/obj-online" NDK_LIBS_OUT="$work/libs-online" ${args[@]+"${args[@]}"}
+      room=$(find "$work/libs-online" -name '*.so' ! -name 'libc++*' | head -1)
+    fi ;;
   make)
     [[ -n $makefile ]] && args=(-f "$makefile" ${args[@]+"${args[@]}"})
     # The link settings ride with the compilers: LDFLAGS on make's command line would replace the makefile's own. So
@@ -375,7 +392,8 @@ case "$build" in
       AR="$tools/llvm-ar" ${args[@]+"${args[@]}"}
     built=$(find "$src/$dir" -maxdepth 2 -name '*libretro*.so' | head -1) ;;
   cmake)
-    cmake -S "$src/$dir" -B "$work" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    # CFLAGS and CXXFLAGS come before the NDK's own flags, which they would replace as -D settings.
+    env ${fp:+CFLAGS="$fp" CXXFLAGS="$fp"} cmake -S "$src/$dir" -B "$work" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
       -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
       -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$api -DANDROID_STL=c++_static \
       -DCMAKE_SHARED_LINKER_FLAGS="$link $files" -DCMAKE_MODULE_LINKER_FLAGS="$link $files" ${args[@]+"${args[@]}"}
@@ -385,6 +403,12 @@ esac
 [[ -n "$built" ]] || { echo "error: no library was built for $core" >&2; exit 1; }
 library="$out/lib${core}_libretro.so"
 "$tools/llvm-strip" --strip-unneeded -o "$library" "$built"
+libraries=("$library")
+if [[ -n ${room:-} ]]; then
+  [[ -f $room ]] || { echo "error: no rooms' copy was built for $core" >&2; exit 1; }
+  "$tools/llvm-strip" --strip-unneeded -o "$out/lib${core}_online_libretro.so" "$room"
+  libraries+=("$out/lib${core}_online_libretro.so")
+fi
 for candidate in $license LICENSE LICENSE.md LICENSE.MD LICENSE.txt LICENCE.txt COPYING License.txt licence.txt UNLICENSE; do
   if [[ -f "$src/$candidate" ]]; then cp "$src/$candidate" "$out/${core}_libretro.LICENSE.txt"; break; fi
 done
@@ -498,6 +522,7 @@ if [[ $core == dolphin ]]; then
 fi
 
 # The library must be arm64, export the libretro calls, and need nothing but Android's own libraries.
+for library in "${libraries[@]}"; do
 "$tools/llvm-readelf" -h "$library" | grep AArch64 > /dev/null # all of it read: grep -q can close the pipe early
 "$tools/llvm-nm" -D --defined-only "$library" | grep ' retro_run$' > /dev/null
 needed=$("$tools/llvm-readelf" -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
@@ -506,4 +531,18 @@ for lib in $needed; do
   case $lib in libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so|libEGL.so|libGLESv3.so|libGLESv2.so|libOpenSLES.so) ;;
     *) echo "error: needs $lib" >&2; exit 1 ;; esac
 done
+done
+case $core in mupen64plus_next|mednafen_saturn|dolphin)
+  # Online rooms' cores: how many fused multiply-adds are left (the ones the source asks for itself, like Dolphin's
+  # std::fma), for docs/online-cores.md's "Fractions".
+  for library in "${libraries[@]}"; do
+    echo "$(basename "$library"): $("$tools/llvm-objdump" -d --no-show-raw-insn "$library" | grep -cE '\b(fmadd|fmsub|fnmadd|fnmsub|fmla|fmls)\b' || true) fused multiply-adds"
+  done ;;
+esac
+# The rooms' clock and seed (mupen64plus_next-0003) are in both Nintendo 64 copies.
+if [[ $core == mupen64plus_next ]]; then
+  for library in "${libraries[@]}"; do
+    grep -q kestrel_seed "$library" && grep -q kestrel_rtc "$library" || { echo "error: $library has no room clock" >&2; exit 1; }
+  done
+fi
 ls -la "$out"
