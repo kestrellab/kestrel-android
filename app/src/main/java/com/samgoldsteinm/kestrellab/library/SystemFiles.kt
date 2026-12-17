@@ -110,6 +110,10 @@ object SystemFiles {
         SystemFile("np2kai/bios.rom", GameSystem.Pc98, false, "The PC-98's BIOS. Without it, the emulator's own", "bios.rom", "BIOS.ROM").size("96 KB"),
         SystemFile("np2kai/itf.rom", GameSystem.Pc98, false, "Its start-up check, with the BIOS", "itf.rom", "ITF.ROM").size("32 KB"),
         SystemFile("np2kai/sound.rom", GameSystem.Pc98, false, "Its sound board's", "sound.rom", "SOUND.ROM").size("16 KB"),
+        SystemFile("vice/PLUS4/kernal-318004-05.bin", GameSystem.Plus4, true, "The Plus/4's KERNAL", "kernal-318004-05.bin").size("16 KB"),
+        SystemFile("vice/PLUS4/basic-318006-01.bin", GameSystem.Plus4, true, "The Plus/4's BASIC", "basic-318006-01.bin").size("16 KB"),
+        SystemFile("vice/PLUS4/3plus1-317053-01.bin", GameSystem.Plus4, true, "Its built-in programs, first half", "3plus1-317053-01.bin").size("16 KB"),
+        SystemFile("vice/PLUS4/3plus1-317054-01.bin", GameSystem.Plus4, true, "Its built-in programs, second half", "3plus1-317054-01.bin").size("16 KB"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),

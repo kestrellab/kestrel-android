@@ -884,6 +884,7 @@ COMPUTERS = {
     "selftest.2d": lambda: bytes(348160),
     "selftest.d98": d98,
     "selftest-cpc.sna": amstrad_cpc,
+    "selftest.tap": lambda: b"C16-TAPE-RAW" + bytes(20),
 }
 
 
