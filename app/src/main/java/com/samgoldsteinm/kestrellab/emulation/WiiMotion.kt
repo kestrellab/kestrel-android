@@ -108,7 +108,12 @@ object WiiMotion {
 
         fun stop() = want(motion = false, rotation = false)
 
-        override fun onSensorChanged(event: SensorEvent) = take(event.sensor.type, event.values)
+        companion object {
+            /** The self-test's stand-in readings only: the device's own are left out while it feeds them. */
+            @Volatile var standIn = false
+        }
+
+        override fun onSensorChanged(event: SensorEvent) { if (!standIn) take(event.sensor.type, event.values) }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
 

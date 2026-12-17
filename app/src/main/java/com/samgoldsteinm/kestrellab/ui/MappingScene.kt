@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -100,11 +103,23 @@ fun MappingScene(mapping: Mapping) {
                     val source = button.tag.source
                     val target = button.tag.target
                     val label = if (source != null) "${source.label}: ${names[mapping.job(source)] ?: "?"}" else "${button.name} on the ${system.label} controller"
-                    Box(Modifier.offset {
-                        val at = MapView(yaw, pitch, zoom, size.width.toFloat(), size.height.toFloat(), stacked).project(button.centre) ?: Offset(-999f, -999f)
-                        val half = 18.dp.roundToPx()
+                    // As big as a finger, but never over a neighbour: the modern controller's face buttons lie close together.
+                    fun Density.side(view: MapView, at: Offset): Int {
+                        val nearest = scene.buttons.filter { it !== button }.mapNotNull { view.project(it.centre) }.minOfOrNull { (it - at).getDistance() }
+                        return min(36.dp.toPx(), (nearest ?: Float.MAX_VALUE) * 0.95f).coerceAtLeast(10.dp.toPx()).roundToInt()
+                    }
+                    Box(Modifier.layout { measurable, _ ->
+                        val view = MapView(yaw, pitch, zoom, size.width.toFloat(), size.height.toFloat(), stacked)
+                        val at = view.project(button.centre)
+                        val side = if (at == null) 0 else side(view, at)
+                        val placeable = measurable.measure(Constraints.fixed(side, side))
+                        layout(side, side) { placeable.place(0, 0) }
+                    }.offset {
+                        val view = MapView(yaw, pitch, zoom, size.width.toFloat(), size.height.toFloat(), stacked)
+                        val at = view.project(button.centre) ?: return@offset IntOffset(-999, -999)
+                        val half = side(view, at) / 2
                         IntOffset(at.x.roundToInt() - half, at.y.roundToInt() - half)
-                    }.size(36.dp).tap(18.dp, label = label, hint = if (source != null) "Choose it" else if (chosen != null) "Give it to ${chosen?.label}" else null) {
+                    }.tap(18.dp, label = label, hint = if (source != null) "Choose it" else if (chosen != null) "Give it to ${chosen?.label}" else null) {
                         if (source != null) chosen = if (chosen == source) null else source
                         else if (target != null) chosen?.let { Mappings.update(mapping.copy(jobs = mapping.jobs + (it to target))) }
                     })

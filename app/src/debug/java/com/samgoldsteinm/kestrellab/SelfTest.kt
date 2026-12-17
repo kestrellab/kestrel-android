@@ -2604,6 +2604,17 @@ object SelfTest {
     /** A finger on the first thing on screen whose words begin with `start`. */
     private suspend fun pressStarting(start: String): Boolean {
         val words = nodes().flatMap(::wordsOf).firstOrNull { it.startsWith(start) } ?: return false
+        // Scrolled onto the screen first, by the list holding it, as a screen reader scrolls it.
+        repeat(8) {
+            val node = nodes().lastOrNull { node -> wordsOf(node).any { it == words } } ?: return false
+            val height = screen?.window?.decorView?.height ?: return false
+            val y = node.boundsInWindow.center.y
+            if (node.boundsInWindow.height > 0f && y in 120f..height - 120f) return press(words)
+            var holder: androidx.compose.ui.semantics.SemanticsNode? = node.parent
+            while (holder != null && holder.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) == null) holder = holder.parent
+            val scroll = holder?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsActions.ScrollBy)?.action ?: return press(words)
+            scroll(0f, node.positionInWindow.y + node.size.height / 2f - height / 2f); delay(900)
+        }
         return press(words)
     }
 
@@ -2625,6 +2636,8 @@ object SelfTest {
         if (booted < 180_000) delay(180_000 - booted)
         library()
         val state = { Native.inputState()?.toList() ?: emptyList() }
+        // Only the stand-ins below: the emulator's own sensors would aim from wherever its device lies.
+        com.samgoldsteinm.kestrellab.emulation.WiiMotion.DeviceSensors.standIn = true
 
         // The QR code, as the other device shows it, read from a picture as the camera would give it.
         PhonePads.turn(true)
@@ -2670,6 +2683,7 @@ object SelfTest {
             // Stand-in sensors: lying flat, then turned to the right; the pointer there follows.
             // From another thread, as the sensors' own: what the phone sends goes over the network.
             suspend fun phoneFeels(type: Int, values: FloatArray) = withContext(Dispatchers.IO) { PadClient.feed(type, values) }
+            PadClient.recenter()
             repeat(3) { phoneFeels(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR, turnedRight(0f)); delay(50) }
             delay(800)
             val middle = state().getOrNull(6) ?: 0
@@ -2704,6 +2718,7 @@ object SelfTest {
             motion.feed(android.hardware.Sensor.TYPE_ACCELEROMETER, floatArrayOf(0f, 0f, 9.81f))
             repeat(20) { motion.feed(android.hardware.Sensor.TYPE_GYROSCOPE, floatArrayOf(0f, 0f, 0.8f)); delay(30) }
             check("a stand-in sensor's readings reach Dolphin", wait(10) { (state().getOrNull(5) ?: 0) > reads }, "$reads to ${state().getOrNull(5)}")
+            motion.recenter()
             repeat(3) { motion.feed(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR, turnedRight(0f)) }
             val middle = state().getOrNull(6) ?: 0
             repeat(40) { motion.feed(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR, turnedRight(12.5f)) }
@@ -2753,6 +2768,7 @@ object SelfTest {
         }
         screen?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         Mappings.find(made.id)?.let(Mappings::delete)
+        com.samgoldsteinm.kestrellab.emulation.WiiMotion.DeviceSensors.standIn = false
         delay(1500)
     }
 
