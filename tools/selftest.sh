@@ -24,7 +24,7 @@ run() { # <what> <seconds>
     device shell am force-stop $package
     device shell am start -n $package/com.samgoldsteinm.kestrellab.MainActivity --es selftest "$1"
     timeout "$2" adb logcat > "$out/$1-full-log.txt" &
-    local log=$! taken=0 sized=0 fonted=0 end=$((SECONDS + $2)) began=$SECONDS
+    local log=$! taken=0 sized=0 fonted=0 animated=0 end=$((SECONDS + $2)) began=$SECONDS
     while [ $SECONDS -lt $end ]; do
         sed -n 's/.*KESTREL_TEST: //p' "$out/$1-full-log.txt" | tr -d '\r' > "$out/$1.txt"
         while read -r name; do
@@ -43,6 +43,10 @@ run() { # <what> <seconds>
         while read -r scale; do
             device shell settings put system font_scale "$scale"; fonted=$((fonted + 1))
         done < <(grep '^FONT' "$out/$1.txt" | tail -n +$((fonted + 1)) | cut -d' ' -f2)
+        # Android's Remove animations, off ("ANIM 1") and on again ("ANIM 0"): its animator scale.
+        while read -r scale; do
+            device shell settings put global animator_duration_scale "$scale"; animated=$((animated + 1))
+        done < <(grep '^ANIM' "$out/$1.txt" | tail -n +$((animated + 1)) | cut -d' ' -f2)
         grep -q '^DONE' "$out/$1.txt" && break
         if [ "$(device get-state 2>/dev/null)" != device ]; then
             echo "FAIL the emulator itself stopped" >> "$out/$1.txt"

@@ -2830,22 +2830,24 @@ object SelfTest {
         swipe(0.4f); delay(800)
         shot("a2-settings-sounds-and-animations")
         // A dialog is a window of its own: its words are read there too, and a press reaches it.
-        swipe(-0.4f); delay(800)
         check("a choice's dialog shows its words (read from the dialog's own window)",
-            press("Performance") && wait(5) { shown("Sharper picture") && shown("Balanced") }, seen("Sharper"))
+            press("Picture with touch buttons") && wait(5) { shown("Stretch") && shown("pulled out of shape") }, seen("pulled"))
         shot("a3-dialog-words")
-        check("and a press inside the dialog closes it", press("Cancel") && wait(5) { !shown("Sharper picture") }, seen("Sharper"))
+        check("and a press inside the dialog closes it", press("Cancel") && wait(5) { !shown("pulled out of shape") }, seen("pulled"))
+        swipe(-0.4f); delay(800)
 
-        // Remove animations: on, a page changes at once; off, it fades across.
+        // Android's own Remove animations: the emulator starts with it on (its animator scale at 0), and Kestrel Lab follows it.
+        val motion = com.samgoldsteinm.kestrellab.ui.Motion
         Prefs.removeAnimations = false; delay(300)
-        check("with Remove animations off, things move (unless Android's own is on)", com.samgoldsteinm.kestrellab.ui.Motion.still == com.samgoldsteinm.kestrellab.ui.Motion.systemStill)
-        if (!com.samgoldsteinm.kestrellab.ui.Motion.systemStill) {
-            App.open(Page.Help); frames(2)
-            val both = shown("Remove animations")
-            delay(1200)
-            check("a new page fades in over the last", both && !shown("Remove animations"), both)
-            App.back(); delay(1200)
-        }
+        val systemAtStart = android.provider.Settings.Global.getFloat(KestrelApp.context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        check("Kestrel Lab reads Android's Remove animations", motion.systemStill == (systemAtStart == 0f), "scale $systemAtStart")
+        say("ANIM 1"); delay(3000)
+        check("and follows it as it is turned off", wait(5) { !motion.systemStill && !motion.still }, motion.systemStill)
+        App.open(Page.Help); frames(2)
+        val both = shown("Remove animations")
+        delay(1200)
+        check("with animations, a new page fades in over the last", both && !shown("Remove animations"), both)
+        App.back(); delay(1200)
         run {
             check("Remove animations is a switch TalkBack hears as off", switchState("Remove animations") == androidx.compose.ui.state.ToggleableState.Off, switchState("Remove animations"))
             press("Remove animations"); delay(500)
@@ -2861,15 +2863,18 @@ object SelfTest {
         shot("a4-home-animations-removed")
         Prefs.removeAnimations = false; delay(1500)
         shot("a4-home-animations-on")
+        say("ANIM 0"); delay(3000)
+        check("and Android's Remove animations turned on again removes them", wait(5) { motion.systemStill && motion.still }, motion.systemStill)
 
         // TalkBack: every button on the main screens says something; games by their title and console.
         val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("the NES test program is there", false)
-        val spoken = "${nes.title}, ${nes.system.label}"
         home()
         check("home: every button has words for TalkBack", unlabeled().isEmpty(), unlabeled())
-        check("home: a game is told by its title and console", shown(spoken), seen(nes.title))
+        val told = Library.games.map { "${it.title}, ${it.system.label}" }.toSet()
+        fun gamesTold() = nodes().count { node -> wordsOf(node).any { it in told } }
+        check("home: games are told by their title and console", gamesTold() >= 3, gamesTold())
         Prefs.hideNames = true; delay(1000)
-        check("with names hidden, covers still tell TalkBack the game", shown(spoken), seen(nes.title))
+        check("with names hidden, covers still tell TalkBack the game", gamesTold() >= 3, gamesTold())
         check("and every button still has words", unlabeled().isEmpty(), unlabeled())
         shot("a5-home-names-hidden")
         Prefs.hideNames = false
