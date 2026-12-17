@@ -596,6 +596,7 @@ public:
         recWidth = width;
         recHeight = height;
         recLast = -1;
+        recCost = 0;
         back();
         rest();
         return true;
@@ -615,13 +616,17 @@ public:
         }
     }
 
-    // The replay's clock (the host's, without the time paused), set before each picture is drawn.
+    // The replay's clock (the host's, without the time paused), set before each picture is drawn; and whether the game is
+    // behind, when the replay leaves its picture out.
     double recordAt = 0;
+    bool behind = false;
 
 private:
     // The picture just shown, fitted into the encoder's surface, at most 30 a second, stamped with the replay's clock.
     void recordFrame(const Frame &frame, double shown) {
-        if (!frame.width || !frame.height || recordAt < recLast + 1.0 / 30 - 0.002) return;
+        // Never while the game is behind; and 15 a second, not 30, where drawing it takes the game's thread long.
+        if (!frame.width || !frame.height || behind || recordAt < recLast + (recCost > 0.006 ? 1.0 / 15 : 1.0 / 30) - 0.002) return;
+        const double began = now();
         if (!eglMakeCurrent(display, recSurface, recSurface, context)) return;
         recLast = recordAt;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -639,6 +644,7 @@ private:
         if (stamp) stamp(display, recSurface, EGLnsecsANDROID(recordAt * 1e9));
         eglSwapBuffers(display, recSurface);
         back();
+        recCost += (now() - began - recCost) * 0.1;
     }
 
     // Our own context on the screen again, when there is one.
@@ -648,6 +654,7 @@ private:
     EGLSurface recSurface = EGL_NO_SURFACE;
     int recWidth = 0, recHeight = 0;
     double recLast = -1;
+    double recCost = 0; // seconds the game's thread spends on each, on average
 
     // The picture, `vw` by `vh` where the viewport is, with the screen effect. The frame's texture is bound.
     void paint(const Frame &frame, int vw, int vh, bool trail) {
@@ -2160,6 +2167,7 @@ private:
             // Battery saver: every other picture of a 50 or 60 a second game.
             const double gap = late ? 0.1 : pace > 1.01f ? 1.0 / 70 : capped.load(std::memory_order_relaxed) && fps > 40 ? 0.025 : 0.0;
             if (drawn && time - shown > gap) {
+                picture.behind = late;
                 present(true);
                 presented++;
                 shown = now();
