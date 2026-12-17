@@ -1008,6 +1008,11 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         tell(why)
         // A large console's match can't be sent to anyone again: it is over, and the host plays on alone.
         if (large() && player.inGame) return end("$why, so the match is over. You're playing on alone.")
+        // Someone who said hello and went before the match had them: if no one else is starting it, the room takes people again.
+        if (large() && started && players.none { it != null && it.slot != 0 && it.hello }) {
+            started = false
+            log("no one is starting the match any more: the room takes people again")
+        }
         // The others go on from the host's game as it is now.
         if (player.inGame) again()
     }
