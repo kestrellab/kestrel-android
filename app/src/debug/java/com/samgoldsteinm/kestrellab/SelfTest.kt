@@ -3142,7 +3142,10 @@ object SelfTest {
             check("turned on, the replay starts", wait(10) { replay.running }, replay.running)
             delay(4000)
             val with = rate()
-            delay(4000)
+            Native.recordProbe(); delay(1500)
+            val drawn = Native.recordProbe()
+            check("what is drawn for the encoder is the game's picture", blue(drawn), "#%06X".format(drawn))
+            delay(2500)
             check("about 12 seconds are kept", replay.keptSeconds() in 9.0..14.0, replay.keptSeconds())
             say("frames a second without the replay %.1f, with it %.1f; kept: %s".format(without, with, replay.describe()))
             // The CI's emulator draws in software and reads each picture back for the encoder: on it the replay costs

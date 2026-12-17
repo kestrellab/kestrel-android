@@ -88,6 +88,8 @@ object Native {
     /** The sound copied since the last call, two 16-bit samples a frame, at [recordRate]: how many frames. */
     external fun recordSound(into: ShortArray): Int
     external fun recordRate(): Int
+    /** The self-test: the middle pixel last drawn for the encoder as 0xRRGGBB (-1 before any), and a look at the next. */
+    external fun recordProbe(): Int
     /** The replay's clock, in seconds: the device's (System.nanoTime's), without the time the game was paused. */
     external fun recordClock(): Double
     external fun shaderProblems(): Int

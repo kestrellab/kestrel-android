@@ -620,6 +620,8 @@ public:
     // behind, when the replay leaves its picture out.
     double recordAt = 0;
     bool behind = false;
+    std::atomic<bool> probing{false};
+    std::atomic<int> probed{-1};
 
 private:
     // The picture just shown, fitted into the encoder's surface, at most 30 a second, stamped with the replay's clock.
@@ -640,6 +642,12 @@ private:
         glViewport((recWidth - pw) / 2, (recHeight - ph) / 2, pw, ph);
         glBindTexture(GL_TEXTURE_2D, frame.drawn3d ? targetColour : texture);
         paint(frame, pw, ph, effect == 5 && !frame.drawn3d);
+        // The self-test's look at what was drawn for the encoder: the middle pixel, once when asked.
+        if (probing.exchange(false)) {
+            uint8_t middle[4] = {};
+            glReadPixels(recWidth / 2, recHeight / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, middle);
+            probed = (middle[0] << 16) | (middle[1] << 8) | middle[2];
+        }
         using Stamp = EGLBoolean (*)(EGLDisplay, EGLSurface, EGLnsecsANDROID);
         static const auto stamp = reinterpret_cast<Stamp>(eglGetProcAddress("eglPresentationTimeANDROID"));
         if (stamp) stamp(display, recSurface, EGLnsecsANDROID(recordAt * 1e9));
@@ -2917,6 +2925,14 @@ JNI(jint, recordSound)(JNIEnv *env, jobject, jshortArray into) {
     const size_t count = host->sound.take(taken.data(), size_t(room));
     if (count) env->SetShortArrayRegion(into, 0, jsize(count * 2), taken.data());
     return jint(count);
+}
+// The self-test: the middle pixel last drawn for the encoder (-1 before), and a look at the next one.
+JNI(jint, recordProbe)(JNIEnv *, jobject) {
+    auto host = game();
+    if (!host) return -1;
+    const int seen = host->picture.probed.load();
+    host->picture.probing = true;
+    return seen;
 }
 JNI(jint, recordRate)(JNIEnv *, jobject) { auto host = game(); return host ? host->sound.rate() : 0; }
 JNI(jdouble, recordClock)(JNIEnv *, jobject) { auto host = game(); return host ? host->clock() : 0; }
