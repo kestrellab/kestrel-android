@@ -1808,7 +1808,7 @@ object SelfTest {
         val names = java.util.zip.ZipFile(backup).use { zip -> zip.entries().asSequence().map { it.name }.toList() }
         check("a backup has the saves and save states", "manifest.json" in names && names.any { it.startsWith("files/Saves/") } && names.any { it.startsWith("android/States/") }, names.size)
         // A file names the game as the iPhone does: a UUID in capitals.
-        check("in the iPhone's layout", names.filter { it.startsWith("files/") }.all { Regex("files/Saves/[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}\\.sav").matches(it) }, names.firstOrNull { it.startsWith("files/") })
+        check("in the iPhone's layout", names.filter { it.startsWith("files/") }.all { Regex("files/(Saves/[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}\\.sav|GameSystems/[0-9A-F-]{36}/pcsx2/memcards/.+)").matches(it) }, names.firstOrNull { it.startsWith("files/") })
         save.writeBytes(later)
         val back = withContext(Dispatchers.IO) { SaveBackup.restore(Uri.fromFile(backup)) }
         check("restoring brings the save back", save.readBytes().contentEquals(first) && back.left.isEmpty(), "${back.files} files, ${back.games} games")
@@ -2420,7 +2420,134 @@ object SelfTest {
         profiles()
         communityOnline()
         experimental()
+        ps2AndLabs()
         stall(nes)
+    }
+
+    /**
+     * The PS2's own options and Kestrel Labs: a PS2 game's EE and GS rows and the options they become, its HD texture pack
+     * (made up here: pictures of ours, under its serial) and where ARMSX2 reads it, its memory card from an iPhone backup
+     * and in a backup made here; then the Labs page, and rewind on a console whose states are large (the Jaguar, which this
+     * emulator can play), off until Labs turns it on. ARMSX2 itself can't run here, so what it does with them isn't seen.
+     */
+    private suspend fun ps2AndLabs() {
+        val context = KestrelApp.context
+        val ps2 = Library.games.firstOrNull { it.system == GameSystem.Ps2 && it.fileName.startsWith("selftest") }
+            ?: return check("the PS2 test disc is there", false, Library.games.filter { it.system == GameSystem.Ps2 }.map { it.fileName })
+        val packs = com.samgoldsteinm.kestrellab.emulation.TexturePacks
+        val before = GameSettings[ps2]
+        App.open(Page.GameSettings(ps2.id)); delay(2000)
+        check("a PS2 game's settings have EE floating point and GS packet queue", shown("EE floating point") && shown("GS packet queue") && shown("Default (Native)") &&
+            shown("Default (Ordinary)"), seen("floating"))
+        swipe(0.45f); shot("96-ps2-game-settings")
+        check("choosing one lists the iPhone's choices", press("GS packet queue") && wait(5) { shown("Park") && shown("Spin") }, seen("Park"))
+        shot("96-ps2-gs-packet-queue")
+        App.back(); delay(700); App.back(); delay(700)
+        val chose = com.samgoldsteinm.kestrellab.emulation.GameChoices(ps2EeFloat = com.samgoldsteinm.kestrellab.emulation.Ps2EeFloat.Exact,
+            ps2GsQueue = com.samgoldsteinm.kestrellab.emulation.Ps2GsQueue.Park, hdTextures = true)
+        GameSettings.change(ps2) { chose }
+        val kept = com.samgoldsteinm.kestrellab.emulation.GameChoices.read(org.json.JSONObject(GameSettings[ps2].write().toString()))
+        check("they are kept", kept.ps2EeFloat == chose.ps2EeFloat && kept.ps2GsQueue == chose.ps2GsQueue, kept.write())
+        val options = GameSettings[ps2].patches(GameSystem.Ps2) + packs.options(GameSystem.Ps2, GameSettings[ps2].hdTextures)
+        check("and become ARMSX2's options as the game starts", options["armsx2_ee_fpu"] == "Exact" && options["armsx2_gs_queue_mode"] == "Park" &&
+            options["armsx2_texture_replacements"] == "enabled", options)
+        GameSettings.change(ps2) { com.samgoldsteinm.kestrellab.emulation.GameChoices() }
+        val usual = GameSettings[ps2].patches(GameSystem.Ps2) + packs.options(GameSystem.Ps2, false)
+        check("left alone, the emulator's own: Native, Ordinary, no packs", usual["armsx2_ee_fpu"] == "Native" && usual["armsx2_gs_queue_mode"] == "Ordinary" &&
+            usual["armsx2_texture_replacements"] == "disabled", usual)
+        check("other consoles are told none of them", GameSettings[ps2].patches(GameSystem.GameCube).keys.none { it.startsWith("armsx2") })
+        GameSettings.change(ps2) { before }
+
+        // A texture pack of our own, under the serial in our disc's SYSTEM.CNF (KEST_000.01), as PCSX2 names its folders.
+        val id = withContext(Dispatchers.IO) { packs.gameId(ps2) }
+        check("a PS2 game's pack is named with its serial", id == "KEST-00001", id)
+        val picture = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLUE) }
+        val png = java.io.ByteArrayOutputStream().also { picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val pack = file("ps2-pack.zip", zip("My PS2 pack/KEST-00001/replacements/0123456789abcdef-00004a14.png" to png,
+            "My PS2 pack/KEST-00001/dumps/fedcba9876543210-00004a14.png" to png, "My PS2 pack/read me.txt" to "ours".toByteArray()))
+        val added = runCatching { withContext(Dispatchers.IO) { packs.install(ps2, com.samgoldsteinm.kestrellab.emulation.TexturePacks.Zip(pack), id) } }
+        check("it is added under the serial, in replacements, without the dumps", added.getOrNull()?.let { it.id == "KEST-00001" && it.files == 1 } == true &&
+            File(packs.root, "PlayStation 2/KEST-00001/replacements/0123456789abcdef-00004a14.png").isFile, added.exceptionOrNull()?.message ?: added.getOrNull()?.files)
+        val emulator = File(context.cacheDir, "selftest-ps2-system").apply { deleteRecursively(); mkdirs() }
+        // ARMSX2 makes its textures folder with a .nomedia in it: that one still becomes the link.
+        File(emulator, "pcsx2/textures").mkdirs(); File(emulator, "pcsx2/textures/.nomedia").writeBytes(ByteArray(0))
+        withContext(Dispatchers.IO) { packs.link(GameSystem.Ps2, File(context.cacheDir, "selftest-ps2-saves"), emulator) }
+        check("ARMSX2's textures folder is a link to Texture Packs › PlayStation 2",
+            runCatching { android.system.Os.readlink(File(emulator, "pcsx2/textures").path) }.getOrNull() == File(packs.root, "PlayStation 2").path &&
+                File(emulator, "pcsx2/textures/KEST-00001/replacements/0123456789abcdef-00004a14.png").isFile)
+        App.open(Page.GameDetails(ps2.id)); delay(2000)
+        check("the game page shows the pack", shown("Installed in KEST-00001") && shown("Packs made for PCSX2"), seen("Installed"))
+        swipe(0.5f); shot("97-ps2-texture-pack")
+        App.back(); delay(700)
+        App.open(Page.AddingGames); delay(1500)
+        check("Adding games names the PS2 among the consoles that take packs", shown("Nintendo 64 and PS2") && shown("SLUS-20946"), seen("texture"))
+        repeat(4) { swipe(0.6f) }; shot("97-adding-games-texture-packs")
+        App.back(); delay(700)
+        withContext(Dispatchers.IO) { packs.remove(ps2, id); emulator.deleteRecursively() }
+
+        // A memory card of the game's own, from an iPhone backup (its GameSystems/<game>/pcsx2/memcards), and back.
+        val card = File(context.filesDir, "Saves/${ps2.id}/Mcd001.ps2")
+        val ours = "Sony PS2 Memory Card Format 1.2.0.0".toByteArray() + ByteArray(4096) { (it * 3).toByte() }
+        val shared = "Sony PS2 Memory Card Format 1.2.0.0".toByteArray() + ByteArray(4096) { (it * 11).toByte() }
+        val there = java.util.UUID.randomUUID().toString().uppercase()
+        val manifest = """{"created":"2026-12-16T10:00:00Z","games":[{"id":"$there","system":"ps2","title":"${ps2.title}"}],"includesStates":false,"version":1}"""
+        card.delete()
+        val phone = withContext(Dispatchers.IO) { SaveBackup.restore(file("phone-ps2.zip", zip("manifest.json" to manifest.toByteArray(),
+            "files/GameSystems/$there/pcsx2/memcards/Mcd001.ps2" to ours, "files/System/pcsx2/memcards/Mcd001.ps2" to shared))) }
+        check("an iPhone backup's PS2 card becomes the game's own card here", card.isFile && card.readBytes().contentEquals(ours) && phone.files == 1, "${phone.files} files, ${card.length()}")
+        card.delete()
+        val older = withContext(Dispatchers.IO) { SaveBackup.restore(file("phone-ps2-shared.zip", zip("manifest.json" to manifest.toByteArray(),
+            "files/System/pcsx2/memcards/Mcd001.ps2" to shared))) }
+        check("one from before the iPhone gave each game its own card becomes the card of a game that has none", card.isFile && card.readBytes().contentEquals(shared) &&
+            older.files == 1, "${older.files} files")
+        val again = withContext(Dispatchers.IO) { SaveBackup.restore(file("phone-ps2-shared.zip", zip("manifest.json" to manifest.toByteArray(),
+            "files/System/pcsx2/memcards/Mcd001.ps2" to ours))) }
+        check("but never over a card the game has", card.readBytes().contentEquals(shared) && again.files == 0, "${again.files} files")
+        val backup = withContext(Dispatchers.IO) { SaveBackup.create(false) }
+        val names = java.util.zip.ZipFile(backup).use { zip -> zip.entries().asSequence().map { it.name }.toList() }
+        check("a backup made here has the card where the iPhone keeps it", names.any { Regex("files/GameSystems/[0-9A-F-]{36}/pcsx2/memcards/Mcd001.ps2").matches(it) },
+            names.filter { "pcsx2" in it })
+        backup.delete()
+        card.delete()
+
+        // Kestrel Labs, and rewind on the Jaguar, whose states are large for rewind: off, then on through Labs.
+        val labs = com.samgoldsteinm.kestrellab.ui.Labs
+        labs.heavyRewind = false
+        App.open(Page.Labs); delay(1500)
+        check("Kestrel Labs offers rewind on the consoles with large states", shown("Rewind on N64, PSP, Dreamcast, Saturn, Jaguar and GameCube"), seen("Rewind"))
+        shot("98-labs")
+        App.back(); delay(700)
+        val jaguar = Library.games.firstOrNull { it.fileName == "selftest.j64" } ?: return check("the Jaguar test program is there", false)
+        Session.play(jaguar, fresh = true)
+        if (!wait(30) { Session.stage == Session.Stage.Playing }) return check("the Jaguar starts", false, Session.problem)
+        delay(4000)
+        check("a Jaguar game doesn't rewind while Labs' switch is off", !Session.canRewind)
+        labs.heavyRewind = true
+        delay(15_000)
+        check("with it on, it does", Session.canRewind)
+        // Translated, keeping a moment may take longer than half a frame here: then moments come less often, and at last stop.
+        val moments = Session.moments()
+        say("Jaguar rewind at Labs' pace: ${moments.back.size} moments, the oldest ${moments.back.firstOrNull()} s ago; ${moments.none}")
+        check("and keeps moments at Labs' pace, or stops when keeping them slows the game", moments.back.size > 1 || moments.none.contains("slowed the game down"), moments.none)
+        if (moments.back.size <= 1) {
+            say("so going back is tried with all the time it needs")
+            Native.rewindPace(30, 30, 1000f, 96); Native.remember(0, 1); Native.remember(120, 1)
+            delay(10_000)
+        }
+        Session.openRewind()
+        check("rewind shows a Jaguar game's moments", wait(15) { RewindPlace.count > 1 }, "${RewindPlace.count}, ${Session.moments().none}")
+        shot("99-heavy-rewind")
+        val back = Session.moments().back
+        val index = back.indices.filter { back[it] >= 2f }.minByOrNull { back[it] }
+        check("they go back a few seconds", index != null, "${back.size}, the oldest ${back.firstOrNull()} s ago")
+        if (index != null) {
+            Session.goBack(index)
+            check("the Jaguar plays on from a moment", wait(10) { !Session.paused && !Session.rewinding }, App.notice)
+            val from = Native.frames()
+            check("and runs", wait(5) { Native.frames() > from + 10 })
+        }
+        leave()
+        labs.heavyRewind = false
     }
 
     /**

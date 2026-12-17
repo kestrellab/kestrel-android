@@ -220,7 +220,8 @@ fun SettingsScreen() {
                 AchievementsCard()
                 AchievementConsolesCard()
                 Card("Kestrel Labs", "Experiments, each off until you turn it on.") {
-                    LinkRow("Kestrel Labs", if (Labs.showTouches) "Show touches is on" else "Show touches, for recordings") { App.open(Page.Labs) }
+                    LinkRow("Kestrel Labs", listOfNotNull("Show touches".takeIf { Labs.showTouches }, "Rewind on more consoles".takeIf { Labs.heavyRewind })
+                        .joinToString(" and ").ifEmpty { "Show touches, rewind on more consoles" }.let { if (Labs.showTouches || Labs.heavyRewind) "$it: on" else it }) { App.open(Page.Labs) }
                 }
             }
             SettingsPart.Library -> {

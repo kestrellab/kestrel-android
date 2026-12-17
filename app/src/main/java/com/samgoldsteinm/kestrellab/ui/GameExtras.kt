@@ -93,7 +93,7 @@ fun SaveFileTile(importer: SaveFileImport) {
 }
 
 /**
- * GameCube, Wii, PSP, 3DS and Nintendo 64 games: the game's HD texture pack. Whether one is there (its folder, how many
+ * GameCube, Wii, PSP, 3DS, Nintendo 64 and PS2 games: the game's HD texture pack. Whether one is there (its folder, how many
  * files, how big), adding one from a zip or a folder, turning it on or off for this game, and taking it away.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -150,6 +150,8 @@ fun TexturePackCard(game: Game) {
         Txt(when {
             dolphin -> "Packs made for Dolphin: pictures named tex1_….png or .dds. Pick the pack's zip, 7z or folder; Kestrel Lab puts it under the game's ID and leaves out other files."
             game.system == GameSystem.N64 -> "Packs made for GLideN64: a folder of PNGs. Pick its zip, 7z or folder; it goes under the name inside the game file."
+            game.system == GameSystem.Ps2 -> "Packs made for PCSX2: a folder named with the game's serial, with its pictures in replacements. Pick its zip, 7z or folder; " +
+                "Kestrel Lab puts it under the serial and leaves out dumps and other files. ARMSX2 only."
             else -> "Pick the pack's zip, 7z or folder; Kestrel Lab puts it under the game's ID and leaves out other files."
         } + if (id == null && installed == null) " This game's file doesn't say its ID, so the pack's folder has to be named with it." else "", 12f, weight = 500, colour = Color.White.copy(alpha = 0.6f))
         if (installed != null) SwitchRow("HD textures", "Used the next time this game starts. Big packs need a lot of memory.", on) { GameSettings.change(game) { copy(hdTextures = it) } }

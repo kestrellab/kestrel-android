@@ -60,6 +60,10 @@ private suspend fun <T> quietly(work: () -> T): T {
  * other's:
  *   manifest.json         the games the files belong to: id, title, console
  *   files/Saves/<id>.sav  battery saves, the same bytes on both
+ *   files/GameSystems/<id>/pcsx2/memcards/…  a PS2 game's own memory cards (the iPhone's GameMemoryCards), the same
+ *                         cards ARMSX2 keeps in the game's folder here. The iPhone's earlier card for every game
+ *                         (files/System/pcsx2/memcards) becomes the card of each PS2 game that has none, as the iPhone
+ *                         does when such a game first starts
  *   android/…             what only this app can use: save states, and folders some emulators keep for themselves. Not
  *                         under files/, where the iPhone would copy them in and keep them for nothing
  * Games, system files and keys are never in it. Restoring matches each game by id, or else by title and console.
@@ -103,6 +107,7 @@ object SaveBackup {
                 for (game in games) {
                     val id = uuid(game.id)
                     put(savesOf(game), "files/Saves/$id.sav")
+                    if (game.system == GameSystem.Ps2) ps2Cards(game).forEach { put(it, "files/GameSystems/$id/pcsx2/memcards/${it.name}") }
                     put(File(filesDir, "Saves/${game.id}"), "android/Saves/$id")
                     if (states) put(File(filesDir, "States/${game.id}"), "android/States/$id")
                 }
@@ -117,6 +122,10 @@ object SaveBackup {
         }
         return at
     }
+
+    /** A PS2 game's memory cards in its folder, as ARMSX2 names them: Mcd001.ps2, and folder cards. */
+    private fun ps2Cards(game: Game): List<File> = File(filesDir, "Saves/${game.id}").listFiles { file -> isCard(file.name) }.orEmpty().sortedBy { it.name }
+    private fun isCard(name: String) = Regex("""(?i)mcd\d+\.(ps2|mcd|bin)""").matches(name)
 
     suspend fun restore(from: Uri): Restored = quietly {
         val copy = File(KestrelApp.context.cacheDir, "restore.zip")
@@ -145,20 +154,34 @@ object SaveBackup {
                 (mine[id] ?: Library.games.firstOrNull { it.title == one.optString("title") && it.system.id == one.optString("system") })?.let { games[id] = it }
             }
             val left = sortedSetOf<String>()
+            val shared = mutableListOf<Pair<ZipEntry, String>>()
             val plan = zip.entries().asSequence().filter { !it.isDirectory }.mapNotNull { entry ->
                 val parts = entry.name.split('/')
                 if (parts.any { it.isEmpty() || it == "." || it == ".." || '\\' in it }) return@mapNotNull null
+                // The iPhone's card for every PS2 game, from before each had its own: kept for the games with none (below).
+                if (parts.size >= 5 && parts.take(4) == listOf("files", "System", "pcsx2", "memcards")) {
+                    shared += entry to parts.drop(4).joinToString("/")
+                    return@mapNotNull null
+                }
                 // Only these places, whatever else a file claims.
                 val (id, place) = when {
                     parts.size == 3 && parts[0] == "files" && parts[1] == "Saves" && parts[2].endsWith(".sav") -> parts[2].removeSuffix(".sav").uppercase() to { game: Game -> "Saves/${game.id}.sav" }
+                    // A PS2 game's own cards, in the game's folder, where ARMSX2 keeps them here (cores/patches/armsx2-0001).
+                    parts.size >= 6 && parts[0] == "files" && parts[1] == "GameSystems" && parts[3] == "pcsx2" && parts[4] == "memcards" ->
+                        parts[2].uppercase() to { game: Game -> if (game.system == GameSystem.Ps2) "Saves/${game.id}/${parts.drop(5).joinToString("/")}" else null }
                     parts.size >= 4 && parts[0] == "android" && parts[1] in setOf("Saves", "States") ->
                         parts[2].uppercase() to { game: Game -> "${parts[1]}/${game.id}/${parts.drop(3).joinToString("/")}" }
                     else -> return@mapNotNull null
                 }
                 val game = games[id]
                 if (game == null) { titles[id]?.let(left::add); return@mapNotNull null }
-                Triple(entry, game, place(game))
-            }.toList()
+                Triple(entry, game, place(game) ?: return@mapNotNull null)
+            }.toList().let { found ->
+                // Each PS2 game with no card of its own, in the backup or here, starts from the shared one.
+                val carded = found.filter { (_, game, path) -> game.system == GameSystem.Ps2 && isCard(path.removePrefix("Saves/${game.id}/").substringBefore('/')) }.map { it.second.id }.toSet()
+                found + games.values.distinctBy { it.id }.filter { it.system == GameSystem.Ps2 && it.id !in carded && ps2Cards(it).isEmpty() }
+                    .flatMap { game -> shared.map { (entry, rest) -> Triple(entry, game, "Saves/${game.id}/$rest") } }
+            }.distinctBy { it.third }
             if (plan.isEmpty()) return Restored(0, 0, left.toList())
             val touched = plan.map { it.second }.distinctBy { it.id }
             before("restore", touched)

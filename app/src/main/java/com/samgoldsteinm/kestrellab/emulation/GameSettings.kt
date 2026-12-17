@@ -193,6 +193,19 @@ enum class SwitchMode(val label: String, val detail: String, val option: String)
     Handheld("Handheld", "As in the hand: a 720p picture, the console's own controls and its touch screen. Lighter for the device.", "Handheld");
 }
 
+/** PS2 on ARMSX2: how the main CPU's floating point is worked out (armsx2_ee_fpu), as the iPhone offers it. Used when the game starts. */
+enum class Ps2EeFloat(val label: String, val detail: String) {
+    Native("Native", "Fast, with the PS2's own limits on numbers. Right for nearly every game."),
+    Exact("Exact", "The PS2's arithmetic to the last bit. Slower; for a game whose physics, camera or menus go wrong.");
+}
+
+/** PS2 on ARMSX2: how the graphics thread waits for the vector unit's work (armsx2_gs_queue_mode). Used when the game starts. */
+enum class Ps2GsQueue(val label: String, val detail: String) {
+    Ordinary("Ordinary", "The emulator's own way."),
+    Park("Park", "Sleeps until the next piece is ready: less heat and battery. May cost a little speed."),
+    Spin("Spin", "Keeps checking: can be smoother on fast phones, at more heat and battery.");
+}
+
 /** One game's own choices. Null follows Settings. */
 data class GameChoices(
     val shape: PictureShape = PictureShape.Original,
@@ -239,6 +252,9 @@ data class GameChoices(
     val switchMode: SwitchMode = SwitchMode.Docked,
     /** Battery saver for this game (BatterySaver); null follows Settings. */
     val batterySaver: BatterySaving? = null,
+    /** PS2: the EE's floating point and the GS's packet queue; null is the emulator's own. */
+    val ps2EeFloat: Ps2EeFloat? = null,
+    val ps2GsQueue: Ps2GsQueue? = null,
 ) {
     /** The Wii U's screen, the Lynx's turn and the Vita's touch: options the emulators read again whenever they change. */
     fun view(system: GameSystem): Map<String, String> = when (system) {
@@ -250,7 +266,9 @@ data class GameChoices(
         else -> emptyMap()
     }
     fun patches(system: GameSystem): Map<String, String> = when (system) {
-        Ps2 -> mapOf("armsx2_widescreen_patches" to if (widescreen) "enabled" else "disabled", "armsx2_no_interlacing_patches" to if (sharper) "enabled" else "disabled")
+        Ps2 -> mapOf("armsx2_widescreen_patches" to if (widescreen) "enabled" else "disabled", "armsx2_no_interlacing_patches" to if (sharper) "enabled" else "disabled",
+            // Always said, so one game's choice never carries over (cores/patches/armsx2-0005 reads them as the game starts).
+            "armsx2_ee_fpu" to (ps2EeFloat ?: Ps2EeFloat.Native).name, "armsx2_gs_queue_mode" to (ps2GsQueue ?: Ps2GsQueue.Ordinary).name)
         // Dolphin's widescreen hack: more of the scene at the sides. Only set when chosen, so the emulator's own default
         // (off) is untouched otherwise; it changes only what is drawn, not the console's memory.
         GameCube, Wii -> if (widescreen) mapOf("dolphin_widescreen_hack" to "enabled") else emptyMap()
@@ -293,6 +311,8 @@ data class GameChoices(
         core?.let { put("core", it) }
         if (switchMode != SwitchMode.Docked) put("switchMode", switchMode.name)
         batterySaver?.let { put("batterySaver", it.name) }
+        ps2EeFloat?.let { put("ps2EeFloat", it.name) }
+        ps2GsQueue?.let { put("ps2GsQueue", it.name) }
     }
 
     companion object {
@@ -303,7 +323,8 @@ data class GameChoices(
             swapScreens = from.optBoolean("swapScreens"), pictureUpright = PicturePlacement.read(from.optString("pictureUpright").ifEmpty { null }),
             pictureSideways = PicturePlacement.read(from.optString("pictureSideways").ifEmpty { null }), performance = from.pick<PerformanceProfile>("performance"),
             core = from.optString("core").ifEmpty { null }, switchMode = from.pick<SwitchMode>("switchMode") ?: SwitchMode.Docked,
-            batterySaver = from.pick<BatterySaving>("batterySaver"))
+            batterySaver = from.pick<BatterySaving>("batterySaver"),
+            ps2EeFloat = from.pick<Ps2EeFloat>("ps2EeFloat"), ps2GsQueue = from.pick<Ps2GsQueue>("ps2GsQueue"))
 
         private fun readFirst(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick<TouchPicture>("touchPicture"),
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),

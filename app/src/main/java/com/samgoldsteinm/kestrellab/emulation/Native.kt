@@ -56,6 +56,12 @@ object Native {
     external fun effectSource(which: Int): String?
     /** How many moments to keep for rewinding, one every 15 frames, and one picture for every so many; 0 for none. */
     external fun remember(limit: Int, pictureEvery: Int)
+    /**
+     * How often a moment is kept for rewinding, in frames (15 unless set). Where `most` is larger, keeping one that takes
+     * more than `budget` frames three times over halves how often, down to one every `most` frames, before rewind turns
+     * itself off; `largest` is the largest state kept, in megabytes (20 unless set).
+     */
+    external fun rewindPace(every: Int, most: Int, budget: Float, largest: Int)
     /** Why there are none (0 no reason, 1 it slowed the game, 2 the game has no states, 3 off), the frame the game is at,
      * then the frame of every moment, oldest first. */
     external fun moments(): IntArray?

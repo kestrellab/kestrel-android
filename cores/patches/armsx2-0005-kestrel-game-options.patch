@@ -1,0 +1,333 @@
+Kestrel Lab: a PS2 game's own EE and GS choices, as the iPhone app offers them, and its HD textures. armsx2_ee_fpu
+(Native|Exact: Exact is EE clamp mode 4, the recompiler's bit-exact model), armsx2_gs_queue_mode (Ordinary|Park|Spin: how
+the GS thread waits for VU1's packets with MTVU on; Park and Spin are the iPhone app's ARMSX2 patch 0019, without its
+environment variable and its log line; Ordinary, ARMSX2's own wait, stays the default here) and
+armsx2_texture_replacements (EmuCore/GS LoadTextureReplacements; the packs are in <system>/pcsx2/textures). The EE and GS
+choices are read before the game starts and put back after it. GPL-3.0, as ARMSX2.
+
+diff --git a/common/boost_spsc_queue.hpp b/common/boost_spsc_queue.hpp
+index 8468d9f..c125bf5 100644
+--- a/common/boost_spsc_queue.hpp
++++ b/common/boost_spsc_queue.hpp
+@@ -48,9 +48,20 @@
+ #include "AlignedMalloc.h"
+ #include "Pcsx2Defs.h"
+ 
+-template <typename T, size_t max_size>
++template <typename T, size_t max_size, bool signal_reader = false>
+ class ringbuffer_base
+ {
++    // A consumer can arm the next publication only while the SPSC ring is empty.
++    // The high bit and the producer index share a modification order.
++    static constexpr size_t waiter_bit = size_t{1} << (sizeof(size_t) * 8 - 1);
++    static_assert(max_size < waiter_bit);
++    static size_t untag(size_t index)
++    {
++        if constexpr (signal_reader)
++            return index & ~waiter_bit;
++        return index;
++    }
++
+     static const int padding_size = __cachelinesize - sizeof(size_t);
+ 
+     std::atomic<size_t> write_index_;
+@@ -100,9 +111,26 @@ public:
+         return ret;
+     }
+ 
+-    bool push(T const & t)
++    bool reader_has_item() const
++    {
++        const size_t written = untag(write_index_.load(std::memory_order_acquire));
++        return written != read_index_.load(std::memory_order_relaxed);
++    }
++
++    // False means a packet arrived before the reservation. The failed acquire
++    // observes the producer's release in that case.
++    bool request_reader_signal()
+     {
+-        const size_t write_index = write_index_.load(std::memory_order_relaxed);  // only written from push thread
++        static_assert(signal_reader);
++        size_t read = read_index_.load(std::memory_order_relaxed);
++        const size_t requested = read | waiter_bit;
++        return write_index_.compare_exchange_strong(read, requested,
++            std::memory_order_acq_rel, std::memory_order_acquire);
++    }
++
++    bool push(T const & t, bool* wake_reader = nullptr)
++    {
++        const size_t write_index = untag(write_index_.load(std::memory_order_relaxed));  // only written from push thread
+         const size_t next = next_index(write_index);
+ 
+         if (next == read_index_.load(std::memory_order_acquire))
+@@ -110,6 +138,15 @@ public:
+ 
+         new (buffer + write_index) T(t); // copy-construct
+ 
++        if constexpr (signal_reader)
++        {
++            if (wake_reader)
++            {
++                const size_t previous = write_index_.exchange(next, std::memory_order_acq_rel);
++                *wake_reader = (previous & waiter_bit) != 0;
++                return true;
++            }
++        }
+         write_index_.store(next, std::memory_order_release);
+ 
+         return true;
+@@ -117,7 +154,7 @@ public:
+ 
+     bool pop (T & ret)
+     {
+-        const size_t write_index = write_index_.load(std::memory_order_acquire);
++        const size_t write_index = untag(write_index_.load(std::memory_order_acquire));
+         const size_t read_index  = read_index_.load(std::memory_order_relaxed); // only written from pop thread
+         if (empty(write_index, read_index))
+             return false;
+@@ -148,7 +185,7 @@ public:
+     template <typename Functor>
+     bool consume_one(Functor & f)
+     {
+-        const size_t write_index = write_index_.load(std::memory_order_acquire);
++        const size_t write_index = untag(write_index_.load(std::memory_order_acquire));
+         const size_t read_index  = read_index_.load(std::memory_order_relaxed); // only written from pop thread
+         if (empty(write_index, read_index))
+             return false;
+@@ -179,7 +216,7 @@ public:
+      * */
+     bool empty(void)
+     {
+-        return empty(write_index_.load(std::memory_order_relaxed), read_index_.load(std::memory_order_relaxed));
++        return empty(untag(write_index_.load(std::memory_order_relaxed)), read_index_.load(std::memory_order_relaxed));
+     }
+ 
+     /**
+@@ -193,7 +230,7 @@ public:
+ 
+     size_t size() const
+     {
+-        const size_t write_index =  write_index_.load(std::memory_order_relaxed);
++        const size_t write_index =  untag(write_index_.load(std::memory_order_relaxed));
+         const size_t read_index = read_index_.load(std::memory_order_relaxed);
+         if (read_index > write_index) {
+             return (write_index + max_size) - read_index;
+diff --git a/pcsx2-libretro/Main.cpp b/pcsx2-libretro/Main.cpp
+index 155a5c3..c07da04 100644
+--- a/pcsx2-libretro/Main.cpp
++++ b/pcsx2-libretro/Main.cpp
+@@ -95,6 +95,7 @@
+ #include "pcsx2/SPU2/spu2.h"
+ #include "pcsx2/Host/AudioStream.h"
+ #include "pcsx2/VMManager.h"
++#include "pcsx2/Gif_Unit.h"
+ 
+ #include "svnrev.h"
+ 
+@@ -451,6 +452,8 @@ void Host::OnVMStarted()
+ 
+ void Host::OnVMDestroyed()
+ {
++	// Kestrel Lab: the next game starts with the GS thread's own wait unless its options say otherwise.
++	TexelSetPacketMode(TexelPacketNotification::Ordinary);
+ }
+ 
+ void Host::OnVMPaused()
+@@ -1070,6 +1073,19 @@ static struct retro_core_option_v2_definition kOptionDefinitions[] = {
+ 		"Loads .pnach cheat files from <system>/pcsx2/cheats for the running game.",
+ 		nullptr, "system",
+ 		{{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}}, "disabled"},
++	// Kestrel Lab: a game's own choices, as the iPhone app offers them (its ARMSX2 patch 0020), and its HD textures.
++	{"armsx2_ee_fpu", "EE Floating Point (restart)", "EE Floating Point (restart)",
++		"Native: the recompiler's fast single-precision math with PS2 clamping. Exact: the EE's bit-exact model, slower, for games whose maths goes wrong.",
++		nullptr, "performance",
++		{{"Native", nullptr}, {"Exact", nullptr}, {nullptr, nullptr}}, "Native"},
++	{"armsx2_gs_queue_mode", "GS Packet Queue (restart)", "GS Packet Queue (restart)",
++		"How the graphics thread waits for VU1's packets with MTVU on. Park sleeps until one is ready, for less heat and power.",
++		nullptr, "performance",
++		{{"Ordinary", nullptr}, {"Park", nullptr}, {"Spin", nullptr}, {nullptr, nullptr}}, "Ordinary"},
++	{"armsx2_texture_replacements", "Texture Replacements", "Texture Replacements",
++		"Loads the game's HD textures from <system>/pcsx2/textures/<serial>/replacements.",
++		nullptr, "system",
++		{{"disabled", nullptr}, {"enabled", nullptr}, {nullptr, nullptr}}, "disabled"},
+ 	{nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, {{nullptr, nullptr}}, nullptr},
+ };
+ 
+@@ -1109,6 +1125,9 @@ static struct retro_variable kCoreVariables[] = {
+ 	{"armsx2_bios", "BIOS (restart); auto"},
+ 	{"armsx2_fast_boot", "Fast boot; enabled|disabled"},
+ 	{"armsx2_cheats", "Enable cheats; disabled|enabled"},
++	{"armsx2_ee_fpu", "EE floating point (restart); Native|Exact"},
++	{"armsx2_gs_queue_mode", "GS packet queue (restart); Ordinary|Park|Spin"},
++	{"armsx2_texture_replacements", "Texture replacements; disabled|enabled"},
+ 	{nullptr, nullptr},
+ };
+ 
+@@ -1395,6 +1414,35 @@ static void ApplyCoreOptions(bool startup)
+ 		var = {"armsx2_cheats", nullptr};
+ 		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+ 			s_base_settings->SetBoolValue("EmuCore", "EnableCheats", !std::strcmp(var.value, "enabled"));
++
++		// Kestrel Lab: HD textures, read from EmuFolders::Textures (<system>/pcsx2/textures), each game's by its serial.
++		var = {"armsx2_texture_replacements", nullptr};
++		if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++			s_base_settings->SetBoolValue("EmuCore/GS", "LoadTextureReplacements", !std::strcmp(var.value, "enabled"));
++
++		// Kestrel Lab: a game's own EE and GS choices, before it starts. Written every time, so one game's choice never
++		// stays in the settings file for the next. Exact is EE clamp mode 4 (iFPUd's double path with the multiplier's
++		// one-ULP deficit), which the game database may still lower for a game it knows.
++		if (startup)
++		{
++			var = {"armsx2_ee_fpu", nullptr};
++			const bool exact = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value && !std::strcmp(var.value, "Exact");
++			s_base_settings->SetBoolValue("EmuCore/CPU/Recompiler", "fpuOverflow", true);
++			s_base_settings->SetBoolValue("EmuCore/CPU/Recompiler", "fpuExtraOverflow", exact);
++			s_base_settings->SetBoolValue("EmuCore/CPU/Recompiler", "fpuFullMode", exact);
++			s_base_settings->SetBoolValue("EmuCore/CPU/Recompiler", "fpuExactMode", exact);
++
++			TexelPacketNotification queue = TexelPacketNotification::Ordinary;
++			var = {"armsx2_gs_queue_mode", nullptr};
++			if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++			{
++				if (!std::strcmp(var.value, "Park"))
++					queue = TexelPacketNotification::Park;
++				else if (!std::strcmp(var.value, "Spin"))
++					queue = TexelPacketNotification::Spin;
++			}
++			TexelSetPacketMode(queue);
++		}
+ 	}
+ 
+ 	if (startup)
+@@ -2157,6 +2205,7 @@ RETRO_API void retro_unload_game(void)
+ 	s_disk_images.clear();
+ 	s_disk_index = 0;
+ 	s_disk_ejected = false;
++	TexelSetPacketMode(TexelPacketNotification::Ordinary);
+ #ifdef ENABLE_VULKAN
+ 	VKLibretro::Shutdown();
+ 	VKLibretro::Active = false;
+diff --git a/pcsx2/Gif_Unit.h b/pcsx2/Gif_Unit.h
+index 26160db..009bfdb 100644
+--- a/pcsx2/Gif_Unit.h
++++ b/pcsx2/Gif_Unit.h
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: GPL-3.0+
+ 
+ #pragma once
++#include <atomic>
+ #include <deque>
+ #include <vector>
+ #include "Gif.h"
+@@ -213,6 +214,25 @@ namespace gif_test_hooks
+ }
+ #endif
+ 
++// Kestrel Lab (from the iPhone app's ARMSX2 patch 0019): how the GS thread waits for VU1's packets with MTVU on, chosen
++// per game by the armsx2_gs_queue_mode core option before the game starts. Ordinary is ARMSX2's own wait and the default
++// here; Park sleeps until a packet is published (less heat and power, measured on an iPhone); Spin spins on the same
++// reservation.
++enum class TexelPacketNotification { Ordinary, Spin, Park };
++inline std::atomic<TexelPacketNotification>& TexelPacketModeStorage()
++{
++	static std::atomic<TexelPacketNotification> s_mode{TexelPacketNotification::Ordinary};
++	return s_mode;
++}
++inline void TexelSetPacketMode(TexelPacketNotification mode)
++{
++	TexelPacketModeStorage().store(mode, std::memory_order_relaxed);
++}
++inline TexelPacketNotification TexelPacketMode()
++{
++	return TexelPacketModeStorage().load(std::memory_order_relaxed);
++}
++
+ struct Gif_Path_MTVU
+ {
+ 	u32 fakePackets; // Fake packets pending to be sent to MTGS
+@@ -220,7 +240,7 @@ struct Gif_Path_MTVU
+ 	// Set a size based on MTGS but keep a factor 2 to avoid too waste to much
+ 	// memory overhead. Note the struct is instantied 3 times (for each gif
+ 	// path)
+-	ringbuffer_base<GS_Packet, MTGS::RingBufferSize / 2> gsPackQueue;
++	ringbuffer_base<GS_Packet, MTGS::RingBufferSize / 2, true> gsPackQueue;
+ 	Gif_Path_MTVU() { Reset(); }
+ 	void Reset()
+ 	{
+@@ -521,16 +541,19 @@ struct Gif_Path
+ 	}
+ 
+ 	// MTVU: Gets called after VU1 execution on MTVU thread
+-	void FinishGSPacketMTVU()
++	bool FinishGSPacketMTVU()
+ 	{
+ 		// Performance note: fetch_add atomic operation might create some stall for atomic
+ 		// operation in gsPack.push
+ 		readAmount.fetch_add(gsPack.size + gsPack.readAmount, std::memory_order_acq_rel);
+-		while (!mtvu.gsPackQueue.push(gsPack))
++		bool wake = true;
++		bool* const reservation = TexelPacketMode() == TexelPacketNotification::Ordinary ? nullptr : &wake;
++		while (!mtvu.gsPackQueue.push(gsPack, reservation))
+ 			;
+ 
+ 		gsPack.Reset();
+ 		gsPack.offset = curOffset;
++		return wake;
+ 	}
+ 
+ 	// MTVU: Gets called by MTGS thread
+diff --git a/pcsx2/MTGS.cpp b/pcsx2/MTGS.cpp
+index 239f070..6814de7 100644
+--- a/pcsx2/MTGS.cpp
++++ b/pcsx2/MTGS.cpp
+@@ -555,15 +555,30 @@ void MTGS::MainLoop()
+ 
+ 				case Command::MTVUGSPacket:
+ 				{
+-					MTVU_LOG("MTGS - Waiting on semaXGkick!");
+-					if (!vu1Thread.semaXGkick.TryWait())
++					Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
++					auto& queue = path.mtvu.gsPackQueue;
++					const auto mode = TexelPacketMode();
++					if (mode == TexelPacketNotification::Ordinary)
++					{
++						if (!vu1Thread.semaXGkick.TryWait())
++						{
++							mtvu_lock.unlock();
++							vu1Thread.semaXGkick.WaitWithSpin();
++							mtvu_lock.lock();
++						}
++					}
++					else if (!queue.reader_has_item())
+ 					{
+ 						mtvu_lock.unlock();
+-						// Wait for MTVU to complete vu1 program
+-						vu1Thread.semaXGkick.WaitWithSpin();
++						if (queue.request_reader_signal())
++						{
++							if (mode == TexelPacketNotification::Park)
++								vu1Thread.semaXGkick.Wait();
++							else
++								vu1Thread.semaXGkick.WaitWithSpin();
++						}
+ 						mtvu_lock.lock();
+ 					}
+-					Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
+ 					GS_Packet gsPack = path.GetGSPacketMTVU(); // Get vu1 program's xgkick packet(s)
+ 					if (gsPack.size)
+ 						GSgifTransfer((u8*)&path.buffer[gsPack.offset], gsPack.size / 16);
+diff --git a/pcsx2/MTVU.cpp b/pcsx2/MTVU.cpp
+index f4e3230..1c22129 100644
+--- a/pcsx2/MTVU.cpp
++++ b/pcsx2/MTVU.cpp
+@@ -157,8 +157,8 @@ void VU_Thread::ExecuteRingBuffer()
+ 						VU1.VI[REG_TPC].UL = addr & 0x7FF;
+ 					CpuVU1->SetStartPC(VU1.VI[REG_TPC].UL << 3);
+ 					CpuVU1->Execute(vu1RunCycles);
+-					gifUnit.gifPath[GIF_PATH_1].FinishGSPacketMTVU();
+-					semaXGkick.Post(); // Tell MTGS a path1 packet is complete
++					if (gifUnit.gifPath[GIF_PATH_1].FinishGSPacketMTVU())
++						semaXGkick.Post();
+ 					vuCycles[vuCycleIdx].store(VU1.cycle, std::memory_order_release);
+ 					vuCycleIdx = (vuCycleIdx + 1) & 3;
+ 					break;

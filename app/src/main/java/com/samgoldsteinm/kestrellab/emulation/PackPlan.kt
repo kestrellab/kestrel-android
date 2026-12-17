@@ -13,6 +13,7 @@ import com.samgoldsteinm.kestrellab.library.GameSystem
  * | PSP              | game ID (ULUS10041)        | .png, .dds, .ktx2 and textures.ini (PPSSPP)        |
  * | 3DS              | title ID (16 hex digits)   | .png and .dds (Azahar)                             |
  * | Nintendo 64      | the name inside the ROM    | .png (GLideN64)                                    |
+ * | PlayStation 2    | serial (SLUS-20946)        | .png, .dds, .ktx and .astc in replacements/ (PCSX2) |
  *
  * Packs often come wrapped in a folder of their own name, or with a top folder named differently: a folder named with an
  * ID is looked for a few levels down, and otherwise single top folders are unwrapped. Anything else (read-mes, previews,
@@ -24,18 +25,26 @@ object PackPlan {
     /** `files`: each kept file's path in the pick, and its path inside the game's pack folder `id`. `left`: files left out. */
     class Plan(val id: String, val files: List<Pair<String, String>>, val left: Int)
 
-    val systems = setOf(GameSystem.GameCube, GameSystem.Wii, GameSystem.Psp, GameSystem.N3ds, GameSystem.N64)
+    val systems = setOf(GameSystem.GameCube, GameSystem.Wii, GameSystem.Psp, GameSystem.N3ds, GameSystem.N64, GameSystem.Ps2)
 
     private val dolphin = Regex("[A-Z0-9]{6}")
     private val dolphinShort = Regex("[A-Z0-9]{3}")
     private val psp = Regex("[A-Z]{4}[0-9]{5}")
     private val n3ds = Regex("0004[0-9A-Fa-f]{12}")
+    private val ps2 = Regex("[A-Z]{4}-[0-9]{5}")
+
+    /** A PS2 disc's serial as PCSX2 names its folders: "SLUS20946" or "SLUS_209.46" is SLUS-20946. Null if it isn't one. */
+    fun ps2Serial(serial: String): String? {
+        val plain = serial.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
+        return if (Regex("[A-Z]{4}[0-9]{5}").matches(plain)) plain.take(4) + "-" + plain.drop(4) else null
+    }
 
     /** Whether a folder name is a game ID as the console's packs name them (N64 packs are named by the ROM's own name). */
     fun isGameId(name: String, system: GameSystem): Boolean = when (system) {
         GameSystem.GameCube, GameSystem.Wii -> dolphin.matches(name) && name.any { it.isLetter() } && name.any { it.isDigit() }
         GameSystem.Psp -> psp.matches(name)
         GameSystem.N3ds -> n3ds.matches(name)
+        GameSystem.Ps2 -> ps2.matches(name)
         else -> false
     }
 
@@ -49,6 +58,7 @@ object PackPlan {
             GameSystem.Psp -> ending in setOf("png", "dds", "ktx2") || name.equals("textures.ini", true)
             GameSystem.N3ds -> ending in setOf("png", "dds")
             GameSystem.N64 -> ending == "png"
+            GameSystem.Ps2 -> ending in setOf("png", "dds", "ktx", "astc")
             else -> false
         }
     }
@@ -92,6 +102,7 @@ object PackPlan {
         if (id == null) {
             id = gameId ?: throw Problem(when (system) {
                 GameSystem.N64 -> "Kestrel Lab couldn't tell which game this pack is for. Name its folder with the name inside the game file, such as SUPER MARIO 64."
+                GameSystem.Ps2 -> "Kestrel Lab couldn't tell which game this pack is for. Name its folder with the game's serial, such as SLUS-20946, and add it again."
                 else -> "Kestrel Lab couldn't tell which game this pack is for. Name its folder with the game's ID (such as GM4E01, ULUS10041 or a 3DS title ID) and add it again."
             })
             // Packs are often wrapped in a folder or two: a single top folder is taken off.
@@ -105,7 +116,11 @@ object PackPlan {
         }
         val lead = prefix!!.joinToString("") { "$it/" }
         val inside = all.filter { it.startsWith(lead) }
-        val kept = inside.filter { keeps(it, system) }.map { it to it.removePrefix(lead) }
+        var kept = inside.filter { keeps(it, system) }.map { it to it.removePrefix(lead) }
+        // PCSX2 reads a game's pack from the replacements folder in its serial's: what is in one is kept, the rest (dumps)
+        // is not, and a pack without one is put in one.
+        if (system == GameSystem.Ps2) kept = kept.filter { it.second.startsWith("replacements/", true) }.map { it.first to "replacements/" + it.second.drop(13) }
+            .ifEmpty { kept.map { it.first to "replacements/" + it.second } }
         if (kept.isEmpty()) throw Problem("There are no textures in it: none of its files are pictures ${system.label} packs use.")
         if (dolphinLike && kept.none { it.second.substringAfterLast('/').startsWith("tex1_") })
             throw Problem("None of its pictures are named tex1_…, the names Dolphin looks for. Is it a pack made for Dolphin?")
@@ -126,7 +141,7 @@ object PackPlan {
             val id = folders.firstOrNull { isGameId(it, GameSystem.GameCube) }
             return GameSystem.GameCube to id
         }
-        for (system in listOf(GameSystem.Psp, GameSystem.N3ds)) folders.firstOrNull { isGameId(it, system) }?.let { return system to it }
+        for (system in listOf(GameSystem.Psp, GameSystem.N3ds, GameSystem.Ps2)) folders.firstOrNull { isGameId(it, system) }?.let { return system to it }
         if (all.any { it.substringAfterLast('/').equals("textures.ini", true) }) return GameSystem.Psp to null
         return null
     }

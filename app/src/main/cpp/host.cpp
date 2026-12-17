@@ -1512,6 +1512,24 @@ public:
             rewind.limit = limit;
             rewind.pictureEvery = std::max(1u, pictureEvery);
             rewindOff = rewindSlow = rewindMisses = sinceMoment = 0;
+            rewindEvery = paceEvery;
+        });
+    }
+
+    // How often a moment is kept, in frames; and, where that may slow the game (Kestrel Labs' rewind on consoles with large
+    // states), how far apart they may grow, how long keeping one may take, in frames, and the largest state kept. Others
+    // keep Rewind's own pace, turned off after eight slow moments as before.
+    void rewindPace(unsigned every, unsigned most, double budget, size_t largest) {
+        call([&] {
+            every = std::max(1u, every);
+            most = std::max(every, most);
+            if (every == paceEvery && most == paceMost && budget == paceBudget && largest == paceLargest) return;
+            paceEvery = rewindEvery = every;
+            paceMost = most;
+            paceBudget = budget;
+            paceLargest = largest;
+            rewind.clear();
+            rewindOff = rewindSlow = rewindMisses = sinceMoment = 0;
         });
     }
 
@@ -1761,7 +1779,7 @@ private:
     // Keeps this moment for rewinding.
     void moment() {
         const size_t size = core.serialize_size();
-        if (size > Rewind::Largest) {
+        if (size > paceLargest) {
             rewindOff = 2;
             return rewind.clear();
         }
@@ -1783,14 +1801,22 @@ private:
     // After every frame. A game that keeping them slows down does without.
     void keepMoment() {
         played++;
-        if (!rewind.limit || rewindOff || ++sinceMoment < Rewind::Every) return;
+        if (!rewind.limit || rewindOff || ++sinceMoment < int(rewindEvery)) return;
         sinceMoment = 0;
         const double began = now();
         moment();
         if (frames < 120) return; // still loading
-        if (now() - began > 0.6 / fps) rewindSlow++;
+        if (now() - began > paceBudget / fps) rewindSlow++;
         else if (rewindSlow > 0) rewindSlow--;
-        if (rewindSlow < 8) return;
+        // Where moments may grow apart, three slow ones halve how often they are kept, until they are as far apart as allowed.
+        const bool adaptive = paceMost > paceEvery;
+        if (rewindSlow < (adaptive ? 3 : 8)) return;
+        if (adaptive && rewindEvery < paceMost) {
+            rewindEvery = std::min(paceMost, rewindEvery * 2);
+            rewindSlow = 0;
+            LOG("rewind: a moment every %u frames, keeping one took %.1f ms", rewindEvery, (now() - began) * 1000);
+            return;
+        }
         LOG("rewind off: keeping a moment took %.1f ms", (now() - began) * 1000);
         rewindOff = 1;
         rewind.clear();
@@ -2332,6 +2358,9 @@ private:
     Rewind rewind;
     uint64_t played = 0; // frames of the game as it stands: goes back with it
     int rewindOff = 0, rewindSlow = 0, rewindMisses = 0, sinceMoment = 0;
+    unsigned paceEvery = Rewind::Every, paceMost = Rewind::Every, rewindEvery = Rewind::Every;
+    double paceBudget = 0.6;           // of a frame
+    size_t paceLargest = Rewind::Largest;
     Pad frozen[4];       // the buttons as they were, for the frames run ahead of the game
 
     // A home computer's keyboard (RETROK codes), from the on-screen one and a real one. The emulators read it two ways:
@@ -2849,6 +2878,10 @@ static jintArray numbers(JNIEnv *env, const std::vector<jint> &all) {
 }
 JNI(void, remember)(JNIEnv *, jobject, jint limit, jint pictureEvery) {
     if (auto host = game()) host->remember(unsigned(std::max(0, limit)), unsigned(std::max(1, pictureEvery)));
+}
+
+JNI(void, rewindPace)(JNIEnv *, jobject, jint every, jint most, jfloat budget, jint largestMegabytes) {
+    if (auto host = game()) host->rewindPace(unsigned(std::max(1, every)), unsigned(std::max(1, most)), double(budget), size_t(std::max(1, largestMegabytes)) << 20);
 }
 JNI(jintArray, moments)(JNIEnv *env, jobject) { auto host = game(); return numbers(env, host ? host->moments() : std::vector<jint>()); }
 JNI(jintArray, momentPicture)(JNIEnv *env, jobject, jint index) {

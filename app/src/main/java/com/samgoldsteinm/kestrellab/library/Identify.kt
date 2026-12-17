@@ -109,6 +109,19 @@ object Identify {
         return GameIndex.find(game.system, listOf(probe))
     }
 
+    /**
+     * A PS2 or PlayStation disc's serial as its SYSTEM.CNF names it, in capitals and digits ("SLUS20946"), read from its
+     * first sectors; null for a packed image (.chd, .cso) or a disc that doesn't say. Off the main thread.
+     */
+    fun discSerial(game: Game): String? {
+        if (game.entry != null) return null
+        for (track in dataFiles(Uri.parse(game.uri), game.fileName, 0)) {
+            if (track.second !in plain) continue
+            withPart(track.first) { part -> GameIndex.discKeys(game.system, part) }.orEmpty().firstOrNull { it.key.startsWith("s") }?.let { return it.key.drop(1) }
+        }
+        return null
+    }
+
     private fun sizeOf(uri: Uri): Long = runCatching {
         KestrelApp.context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0L
     }.getOrDefault(0L)

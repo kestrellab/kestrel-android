@@ -560,9 +560,12 @@ object Session {
         Native.latency(own.latency().milliseconds)
         // Run-ahead only on the console's own emulator, whose states the self-test checks play on exactly.
         Native.ahead(if (core == game.system.core) own.ahead(game.system).ordinal else 0)
-        // Three minutes where states are small, with a picture a second; half a minute elsewhere.
+        // Three minutes where states are small, with a picture a second; half a minute elsewhere. Where they are large, only
+        // with Kestrel Labs' switch, at a slower pace that slows further, then stops, if keeping them slows the game.
         val long = game.system in LONG_REWIND
-        Native.remember(if (community || !Prefs.rewind || !game.system.states || game.system.bigStates) 0 else if (long) 720 else 120, if (long) 4 else 1)
+        val pace = if (com.samgoldsteinm.kestrellab.ui.Labs.rewinds(game.system)) com.samgoldsteinm.kestrellab.ui.Labs.rewindPace(game.system) else null
+        Native.rewindPace(pace?.every ?: 15, pace?.most ?: 15, pace?.budget ?: 0.6f, pace?.largest ?: 20)
+        Native.remember(if (community || !Prefs.rewind || !rewinds(game.system)) 0 else if (long) 720 else 120, if (long) 4 else 1)
         if (game.system == GameSystem.Wii) (own.pointer ?: WII_POINTER).let { Native.pointerReach(it[0], it[1], it[2], it[3]) }
         Pads.use(game.system, Mappings.active(game), own.hold)
         Pads.touchFirst(online == null && TouchPlayerOne.on(game))
@@ -812,7 +815,10 @@ object Session {
     /** The moments this game can go back to, the oldest first and now last, in seconds before now. */
     class Moments(val back: FloatArray, /** Why there are none, in words for the player. */ val none: String)
 
-    val canRewind: Boolean get() = online == null && !community && stage == Stage.Playing && Prefs.rewind && App.playing?.system?.let { it.states && !it.bigStates } == true
+    val canRewind: Boolean get() = online == null && !community && stage == Stage.Playing && Prefs.rewind && App.playing?.system?.let(::rewinds) == true
+
+    /** Consoles whose states are small, and through Kestrel Labs some whose states are large. */
+    fun rewinds(system: GameSystem) = system.states && (!system.bigStates || com.samgoldsteinm.kestrellab.ui.Labs.rewinds(system))
 
     /** The Wii controller this game was started with. */
     var wii by mutableStateOf<WiiController?>(null)

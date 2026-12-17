@@ -93,4 +93,24 @@ class PackPlanTest {
         assertEquals("0004000000ABCD00", PackPlan.n3dsTitle(header))
         assertNull(PackPlan.n3dsTitle(ByteArray(0x200)))
     }
+
+    @Test fun aPs2PackGoesInItsSerialsReplacementsFolder() {
+        val plan = PackPlan.plan(listOf("Kestrel HD/SLUS-20946/replacements/a.png", "Kestrel HD/SLUS-20946/replacements/ui/b.dds",
+            "Kestrel HD/SLUS-20946/dumps/c.png", "Kestrel HD/readme.txt"), GameSystem.Ps2, "SLUS-20946")
+        assertEquals("SLUS-20946", plan.id)
+        assertEquals(listOf("replacements/a.png", "replacements/ui/b.dds"), plan.files.map { it.second })
+        // A pack with its pictures straight in the serial's folder, or wrapped in folders of its own, ends up where PCSX2 reads it.
+        assertEquals(listOf("replacements/a.png"), PackPlan.plan(listOf("SLUS-20946/a.png"), GameSystem.Ps2, "SLUS-20946").files.map { it.second })
+        assertEquals(listOf("replacements/a.ktx"), PackPlan.plan(listOf("pack/Replacements/x/a.ktx"), GameSystem.Ps2, "SLUS-20946").files.map { it.second })
+        assertTrue(problem { PackPlan.plan(listOf("SLES-50330/replacements/a.png"), GameSystem.Ps2, "SLUS-20946") }.contains("not this one"))
+        assertTrue(problem { PackPlan.plan(listOf("pack/a.png"), GameSystem.Ps2, null) }.contains("SLUS-20946"))
+        assertEquals("SLUS-20946", PackPlan.plan(listOf("pack/SLUS-20946/replacements/a.png"), GameSystem.Ps2, null).id)
+    }
+
+    @Test fun aPs2SerialIsWrittenAsPcsx2NamesItsFolders() {
+        assertEquals("SLUS-20946", PackPlan.ps2Serial("SLUS20946"))
+        assertEquals("SCES-50330", PackPlan.ps2Serial("sces_503.30"))
+        assertNull(PackPlan.ps2Serial("GKLE01"))
+        assertEquals(GameSystem.Ps2 to "SLUS-20946", PackPlan.guess(listOf("SLUS-20946/replacements/a.png", "SLUS-20946/replacements/b.png")))
+    }
 }

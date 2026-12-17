@@ -90,9 +90,11 @@ fun AddingGamesScreen() {
                 }
             }
         }
-        Card("HD texture packs", "GameCube, Wii, PSP, 3DS and Nintendo 64.") {
+        Card("HD texture packs", "GameCube, Wii, PSP, 3DS, Nintendo 64 and PS2.") {
             Txt("Some emulators can swap a game's textures for sharper ones made by fans. Open the game's page and add its pack, as a zip, a 7z or a folder, " +
-                "or add the pack in Add files, which works out which game it is for. Consoles that take packs: ${PackPlan.systems.joinToString(", ") { it.label }}.",
+                "or add the pack in Add files, which works out which game it is for. Consoles that take packs: ${PackPlan.systems.joinToString(", ") { it.label }}. " +
+                "Packs are kept in Kestrel Lab's Texture Packs folder, a folder for each console, each pack named with its game's ID: a PS2 game's serial, " +
+                "such as SLUS-20946, with its pictures in replacements. Kestrel Lab never downloads packs: use packs you have.",
                 14f, weight = 500, colour = Wafer.copy(alpha = 0.82f), modifier = Modifier.padding(vertical = 8.dp))
         }
     }

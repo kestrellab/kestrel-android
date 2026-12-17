@@ -24,6 +24,7 @@ import java.util.zip.ZipInputStream
  * | PSP              | `<game ID>/…`       | PPSSPP: `<saves>/PSP/TEXTURES`                   |
  * | 3DS              | `<title ID>/…`      | Azahar: `<saves>/Azahar/load/textures`           |
  * | Nintendo 64      | `<header name>/…`   | GLideN64: `<system>/Mupen64plus/hires_texture`   |
+ * | PlayStation 2    | `<serial>/replacements/…` | ARMSX2: `<system>/pcsx2/textures`          |
  *
  * The emulator's place is a link to the console's folder, made before a game starts, so a pack is kept once.
  * Kestrel Lab comes with no packs.
@@ -39,6 +40,7 @@ object TexturePacks {
         "PSP" to setOf(GameSystem.Psp),
         "3DS" to setOf(GameSystem.N3ds),
         "Nintendo 64" to setOf(GameSystem.N64),
+        "PlayStation 2" to setOf(GameSystem.Ps2),
     )
 
     fun supports(system: GameSystem) = folders.values.any { system in it }
@@ -54,6 +56,8 @@ object TexturePacks {
             GameSystem.N3ds -> mapOf("citra_custom_textures" to value)
             // Full alpha is what packs made for GLideN64 expect.
             GameSystem.N64 -> mapOf("mupen64plus-txHiresEnable" to if (on) "True" else "False", "mupen64plus-txHiresFullAlphaChannel" to if (on) "True" else "False")
+            // cores/patches/armsx2-0005: PCSX2's LoadTextureReplacements.
+            GameSystem.Ps2 -> mapOf("armsx2_texture_replacements" to value)
             else -> emptyMap()
         }
     }
@@ -66,6 +70,7 @@ object TexturePacks {
             GameSystem.Psp -> File(saves, "PSP/TEXTURES")
             GameSystem.N3ds -> File(saves, "Azahar/load/textures")
             GameSystem.N64 -> File(systemFolder, "Mupen64plus/hires_texture")
+            GameSystem.Ps2 -> File(systemFolder, "pcsx2/textures")
             else -> return
         }
         try {
@@ -73,8 +78,9 @@ object TexturePacks {
             val there = runCatching { Os.readlink(place.path) }.getOrNull()
             if (there == shown.path) return
             if (there != null) place.delete()
-            // A real folder the player or the emulator made is left alone: nothing in it is ever moved or removed.
-            else if (place.exists()) { if (place.isDirectory && place.list().isNullOrEmpty()) place.delete() else return }
+            // A real folder the player or the emulator made is left alone: nothing in it is ever moved or removed. ARMSX2
+            // makes its own with only a .nomedia in it, which keeps pictures out of the gallery.
+            else if (place.exists()) { if (place.isDirectory && place.list().orEmpty().all { it == ".nomedia" }) place.deleteRecursively() else return }
             Os.symlink(shown.path, place.path)
         } catch (error: Exception) {
             Log.w(TAG, "no link for ${system.label}: ${error.javaClass.simpleName}")
@@ -116,7 +122,7 @@ object TexturePacks {
     /** The game's ID as its console's packs name it, read from the game file, else the one its last pack went under. Off the main thread. */
     fun gameId(game: Game): String? = readId(game) ?: names.getString(game.id, null)
 
-    /** The ID in the game file: a GameCube or Wii disc's, a 3DS card's title ID, the name in an N64 ROM. Null when the file doesn't say. */
+    /** The ID in the game file: a GameCube or Wii disc's, a 3DS card's title ID, the name in an N64 ROM, a PS2 disc's serial. Null when the file doesn't say. */
     fun readId(game: Game): String? = runCatching {
         val uri = Uri.parse(game.uri)
         fun head(count: Int): ByteArray? = if (game.entry != null) null else KestrelApp.context.contentResolver.openInputStream(uri)?.use { input ->
@@ -129,6 +135,8 @@ object TexturePacks {
             GameSystem.GameCube, GameSystem.Wii -> if (game.entry == null) Discs.wiiCode(uri) else null
             GameSystem.N3ds -> head(0x200)?.let(PackPlan::n3dsTitle)
             GameSystem.N64 -> head(0x40)?.let(PackPlan::n64Name)
+            // SLUS_209.46 in SYSTEM.CNF is SLUS-20946, as PCSX2 names a game's texture folder.
+            GameSystem.Ps2 -> com.samgoldsteinm.kestrellab.library.Identify.discSerial(game)?.let(PackPlan::ps2Serial)
             else -> null
         }
     }.getOrNull()

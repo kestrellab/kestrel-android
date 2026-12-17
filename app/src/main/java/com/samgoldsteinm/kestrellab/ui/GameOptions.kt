@@ -36,6 +36,8 @@ import com.samgoldsteinm.kestrellab.emulation.Mappings
 import com.samgoldsteinm.kestrellab.emulation.PadSource
 import com.samgoldsteinm.kestrellab.emulation.Pads
 import com.samgoldsteinm.kestrellab.emulation.PictureShape
+import com.samgoldsteinm.kestrellab.emulation.Ps2EeFloat
+import com.samgoldsteinm.kestrellab.emulation.Ps2GsQueue
 import com.samgoldsteinm.kestrellab.emulation.Resolution
 import com.samgoldsteinm.kestrellab.emulation.PerformanceProfile
 import com.samgoldsteinm.kestrellab.emulation.RunAhead
@@ -152,6 +154,11 @@ fun GameSettingsRows(game: Game) {
     if (system == GameSystem.Ps2) {
         SwitchRow("Widescreen", "Uses the game's widescreen patch, where there is one. Used the next time this game starts.", own.widescreen) { GameSettings.change(game) { copy(widescreen = it) } }
         SwitchRow("Sharper picture", "Uses the game's patch against flickering lines, where there is one. Used the next time this game starts.", own.sharper) { GameSettings.change(game) { copy(sharper = it) } }
+        // As the iPhone's Game settings has them; only ARMSX2 reads them.
+        PickRow("EE floating point", listOf(Option<Ps2EeFloat?>(null, "Default (Native)")) + Ps2EeFloat.entries.map { Option(it, it.label, it.detail) },
+            own.ps2EeFloat, "ARMSX2 only. Used the next time this game starts") { GameSettings.change(game) { copy(ps2EeFloat = it) } }
+        PickRow("GS packet queue", listOf(Option<Ps2GsQueue?>(null, "Default (Ordinary)")) + Ps2GsQueue.entries.map { Option(it, it.label, it.detail) },
+            own.ps2GsQueue, "ARMSX2 only. Used the next time this game starts") { GameSettings.change(game) { copy(ps2GsQueue = it) } }
     }
     if (TexturePacks.supports(system)) SwitchRow("HD textures", "Uses this game's HD texture pack, if one is in Texture Packs (synced from your other devices). Big packs need a lot of memory. Used the next time this game starts.",
         own.hdTextures) { GameSettings.change(game) { copy(hdTextures = it) } }
