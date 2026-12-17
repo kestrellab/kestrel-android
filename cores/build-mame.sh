@@ -103,7 +103,10 @@ echo "MAME drivers: $sources"
 # compilers itself; ARCH and CC from the environment would confuse it.
 unset ARCH CC CXX
 log="$root/build/mame.log"
+# ARCHOPTS goes on every compile line (scripts/genie.lua): nothing fused, as the PC's build and online rooms' other devices
+# (clang joins a multiplication and an addition into one step unless told not to; docs/online-cores.md, "Fractions").
 if ! make -C "$src" -f Makefile.libretro -j"$jobs" platform=android-arm64 SUBTARGET=arcade "SOURCES=$sources" \
+    ARCHOPTS=-ffp-contract=off \
     PYTHON_EXECUTABLE=python3 ANDROID_NDK_HOME="$ANDROID_NDK_HOME" ANDROID_NDK_ROOT="$ANDROID_NDK_HOME" \
     "LDOPTS=-Wl,-z,max-page-size=16384" > "$log" 2>&1; then
   grep -n -B2 -A8 'error:' "$log" | head -200 >&2 || true
@@ -111,6 +114,9 @@ if ! make -C "$src" -f Makefile.libretro -j"$jobs" platform=android-arm64 SUBTAR
   exit 1
 fi
 tail -5 "$log"
+grep -rq -- '-ffp-contract=off' "$src/build/projects" --include='*.make' \
+  || { echo "error: MAME's compile lines don't have -ffp-contract=off" >&2; exit 1; }
+echo "MAME's compile lines: $(grep -rl -- '-ffp-contract=off' "$src/build/projects" --include='*.make' | wc -l) project files with -ffp-contract=off"
 built=$(find "$src" -maxdepth 1 -name '*_libretro_android.so' | head -1)
 [[ -n "$built" ]] || { echo "error: no library was built for $core" >&2; ls "$src" >&2; exit 1; }
 library="$out/lib${core}_libretro.so"
@@ -131,4 +137,5 @@ for lib in $needed; do
   case $lib in libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so|libEGL.so|libGLESv1_CM.so|libGLESv2.so) ;;
     *) echo "error: needs $lib" >&2; exit 1 ;; esac
 done
+echo "$(basename "$library"): $("$tools/llvm-objdump" -d --no-show-raw-insn "$library" | grep -cE '\b(fmadd|fmsub|fnmadd|fnmsub|fmla|fmls)\b' || true) fused multiply-adds"
 ls -la "$out"

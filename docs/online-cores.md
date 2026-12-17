@@ -286,7 +286,10 @@ fused multiply-adds left in the old builds: Saturn 98 among 2.0 million instruct
 (its recompilers, the usual way to play, write their own code, and its own `std::fma` stays). Nintendo 64's usual core
 had 791 and keeps them, with its recompiler; rooms load the second copy, `-ffp-contract=off -fno-fast-math
 -fno-unsafe-math-optimizations` (its makefile adds no fast-math for 64-bit ARM). The iPhone builds with clang too, which
-fuses unless told not to: it needs the same flags for these three.
+fuses unless told not to: it needs the same flags for these three. MAME (cores/build-mame.sh) too: `ARCHOPTS=-ffp-contract=off`
+on every compile line; the old build had 34,660 fused multiply-adds among 14.4 million instructions; the Arcade
+self-test's speed line is the check that it costs nothing measurable. Its label stays `mame_libretro@cbcc8281+k2:interp`,
+as no Android build with k2 had been released.
 
 **If an interpreter is too slow on a device**, that device doesn't list the build. The message then says so, instead of
 offering a match that stutters for everybody.
