@@ -38,6 +38,8 @@ case "${1:-}" in
   # applewin-0002 lets it start where its build folder doesn't exist (every phone).
   applewin)   url=https://github.com/audetto/AppleWin;              rev=6e6df2cb7503af105422a01cfa08a0ebc48486a3; build=cmake
               args=(-DBUILD_LIBRETRO=ON -DBUILD_APPLEN=OFF -DBUILD_QAPPLE=OFF -DBUILD_SA2=OFF -DENABLE_NETWORKING=OFF) ;;
+  # Atari 8-bit: the player's OS and BASIC when there are, otherwise Altirra's free ones, built in.
+  atari800)   url=https://github.com/libretro/libretro-atari800;    rev=87ed799f7c7f4366f4253169a1cddc7efb9ab80d; license=atari800/COPYING ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1

@@ -1,3 +1,4 @@
+- Atari 8-bit, on atari800 as a 130XE: disks, cartridges, tapes and programs (.atr, .xex, .car, .cas and more), on Altirra's free OS, or your own.
 - Apple II, on AppleWin, as an enhanced Apple //e: disks (.dsk, .do, .po, .woz, .nib, .2mg). It uses your own Apple ROMs, added in System files.
 - Commodore PET, on VICE, as an 8032: programs and disks, found by where a program loads or by a folder named PET. It uses your own PET ROMs.
 - DOS, on DOSBox Pure: a game's zip as it is, or its disk image, with the controller mapped to its keys. No system file needed. A second DOS game restarts the app first.

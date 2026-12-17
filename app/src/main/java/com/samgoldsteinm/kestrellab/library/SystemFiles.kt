@@ -97,6 +97,8 @@ object SystemFiles {
         SystemFile("applewin/Apple2e_Enhanced.rom", GameSystem.AppleII, true, "The enhanced Apple //e's own program", "Apple2e_Enhanced.rom").size("16 KB"),
         SystemFile("applewin/Apple2e_Enhanced_Video.rom", GameSystem.AppleII, true, "Its characters", "Apple2e_Enhanced_Video.rom").size("4 KB"),
         SystemFile("applewin/DISK2.rom", GameSystem.AppleII, true, "The Disk II card's own program, for disks", "DISK2.rom").size("256 bytes"),
+        SystemFile("ATARIXL.ROM", GameSystem.Atari8bit, false, "The XL and XE's own system. Without it, Altirra's, which comes with the emulator").size("16 KB"),
+        SystemFile("ATARIBAS.ROM", GameSystem.Atari8bit, false, "Atari BASIC. Without it, Altirra's").size("8 KB"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),

@@ -8,7 +8,7 @@ package com.samgoldsteinm.kestrellab.library
 object Computers {
     val systems by lazy {
         setOf(
-            GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet, GameSystem.AppleII)
+            GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet, GameSystem.AppleII, GameSystem.Atari8bit)
     }
 
     /** Those whose emulators open the game's file themselves and write to it: each plays from a copy of its own (Session). */
@@ -22,6 +22,7 @@ object Computers {
             "crt" to listOf(GameSystem.C64),
             "nib" to listOf(GameSystem.AppleII, GameSystem.C64),
             "dsk" to listOf(GameSystem.Msx, GameSystem.AppleII),
+            "cas" to listOf(GameSystem.Msx, GameSystem.Atari8bit),
             "fdi" to listOf(GameSystem.Amiga),
             "img" to listOf(GameSystem.Dos),
         )
@@ -46,6 +47,7 @@ object Computers {
             Rule("prg", GameSystem.Pet) { it.word(0) == 0x0401 },
             Rule("nib", GameSystem.C64) { it.text(0, 13) == "MNIB-1541-RAW" },
             Rule("fdi", GameSystem.Amiga) { it.text(0, 20) == "Formatted Disk Image" },
+            Rule("cas", GameSystem.Atari8bit) { it.text(0, 4) == "FUJI" },
             Rule("dsk", GameSystem.AppleII) { it.size == 143_360L },
         )
     }
@@ -61,7 +63,8 @@ object Computers {
         listOf(
             "commodorepet" to GameSystem.Pet, "c64" to GameSystem.C64, "commodore64" to GameSystem.C64, "amiga" to GameSystem.Amiga,
             "msdos" to GameSystem.Dos, "dosbox" to GameSystem.Dos, "appleii" to GameSystem.AppleII, "apple2" to GameSystem.AppleII,
-            "msx" to GameSystem.Msx)
+            "atari8bit" to GameSystem.Atari8bit, "atari800" to GameSystem.Atari8bit, "atarixl" to GameSystem.Atari8bit,
+            "atarixe" to GameSystem.Atari8bit, "msx" to GameSystem.Msx)
     }
 
     /** Short names that are a computer's only when they are the whole name, or with "games" after them ("PET", "Mac games"). */

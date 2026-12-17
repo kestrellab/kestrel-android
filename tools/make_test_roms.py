@@ -803,6 +803,15 @@ def dos() -> bytes:
     return out.getvalue()
 
 
+def atari8bit() -> bytes:
+    """A program file (.xex) at 0x2000: the background blue, the playfield off, then a loop."""
+    code = bytes([0xA9, 0x8A, 0x8D, 0xC8, 0x02,   # LDA #$8A, STA COLOR4
+                  0xA9, 0x00, 0x8D, 0x2F, 0x02,   # LDA #0, STA SDMCTL
+                  0x4C, 0x0A, 0x20])              # JMP $200A
+    return (b"\xFF\xFF" + (0x2000).to_bytes(2, "little") + (0x2000 + len(code) - 1).to_bytes(2, "little") + code +
+            bytes([0xE0, 0x02, 0xE1, 0x02, 0x00, 0x20]))  # RUNAD: 0x2000
+
+
 # The computers' test files, by name.
 COMPUTERS = {
     "PC-FX/selftest.cue": lambda: cue("fx.bin", "MODE1/2048"),
@@ -812,6 +821,7 @@ COMPUTERS = {
     "DOS/selftest.zip": dos,
     "selftest-pet.prg": lambda: bytes([0x01, 0x04, 0, 0]),
     "selftest.do": lambda: bytes(143360),
+    "selftest.xex": atari8bit,
 }
 
 

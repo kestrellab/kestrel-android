@@ -65,7 +65,7 @@ enum class GameSystem(
     GameGear("gameGear", "Game Gear", "GG", "gearsystem", setOf("gg"), 0.71f, arc(3.5f), "Sega_-_Game_Gear", 1990),
     NeoGeo("neoGeo", "Neo Geo", "NEO GEO", "geolith", setOf("neo"), 0.71f, arc(18f), "SNK_-_Neo_Geo", 1990, mapOf("geolith_aspect" to "4:3")),
     // A home computer: cartridges start on C-BIOS, which comes with the app; disks and tapes need the player's MSX2+ ROMs.
-    Msx("msx", "MSX", "MSX", "bluemsx", setOf("mx1", "mx2", "cas"), 0.71f, arc(4.25f), "Microsoft_-_MSX", 1983,
+    Msx("msx", "MSX", "MSX", "bluemsx", setOf("mx1", "mx2"), 0.71f, arc(4.25f), "Microsoft_-_MSX", 1983,
         mapOf("bluemsx_msxtype" to "Auto")),
     // Its discs, played by the Genesis's emulator with a startup program of its own: no system file is needed.
     SegaCd("segaCD", "Sega CD", "SCD", "clownmdemu", emptySet(), 1f, arc(2.5f), "Sega_-_Mega-CD_-_Sega_CD", 1991),
@@ -162,6 +162,10 @@ enum class GameSystem(
     // AppleWin with the player's own Apple ROMs (system/applewin).
     AppleII("appleII", "Apple II", "APPLE II", "applewin", setOf("do", "po", "woz", "2mg", "2img", "hdv"), 0.71f, 0.02f, "Apple_-_II", 1977,
         mapOf("applewin_machine" to "Apple //e (enhanced)")),
+    // atari800 with Altirra's free OS and BASIC built in, or the player's own.
+    Atari8bit("atari8bit", "Atari 8-bit", "A8", "atari800", setOf("xfd", "atr", "dcm", "atx", "car", "xex"), 0.71f, 0.04f, "Atari_-_8-bit", 1979,
+        mapOf("atari800_ntscpal" to "NTSC", "atari800_system" to "130XE (128K)", "atari800_keyboard" to "poll", "atari800_vkbd_enabled" to "disabled",
+            "atari800_sioaccel" to "enabled", "atari800_cassboot" to "enabled")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),
@@ -244,7 +248,8 @@ enum class GameSystem(
         private val shared = listOf("channelf" to ChannelF, "2600" to Atari2600, "5200" to Atari5200, "7800" to Atari7800, "odyssey" to Odyssey2,
             "videopac" to Odyssey2, "intellivision" to Intellivision, "creativision" to CreatiVision, "coleco" to ColecoVision, "vectrex" to Vectrex,
             "sg1000" to Sg1000, "cassettevision" to SuperCassetteVision, "mastersystem" to MasterSystem, "gamegear" to GameGear,
-            "supervision" to Supervision, "megaduck" to MegaDuck, "virtualboy" to VirtualBoy, "myvision" to MyVision, "vmu" to Vmu, "msx" to Msx)
+            "supervision" to Supervision, "megaduck" to MegaDuck, "virtualboy" to VirtualBoy, "myvision" to MyVision, "vmu" to Vmu, "msx" to Msx,
+            "atari8bit" to Atari8bit, "atari800" to Atari8bit, "atarixl" to Atari8bit, "atarixe" to Atari8bit)
         val sharedExtensions = setOf("bin", "rom")
 
         /** The consoles a .bin or .rom may be for. */

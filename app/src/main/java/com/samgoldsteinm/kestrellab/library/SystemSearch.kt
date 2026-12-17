@@ -80,6 +80,7 @@ object SystemSearch {
         GameSystem.Dos -> Facts("Microsoft", listOf("ms-dos", "msdos", "pc", "ibm pc", "dosbox"))
         GameSystem.Pet -> Facts("Commodore", listOf("pet", "cbm"))
         GameSystem.AppleII -> Facts("Apple", listOf("apple 2", "apple ][", "apple iie", "apple //e"))
+        GameSystem.Atari8bit -> Facts("Atari", listOf("atari 800", "800xl", "130xe", "atari xl", "atari xe"))
         // A console added later, until it has its own line here.
         else -> Facts(null)
     }
