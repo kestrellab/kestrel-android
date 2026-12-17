@@ -811,6 +811,7 @@ COMPUTERS = {
     "selftest.adf": amiga,
     "DOS/selftest.zip": dos,
     "selftest-pet.prg": lambda: bytes([0x01, 0x04, 0, 0]),
+    "selftest.do": lambda: bytes(143360),
 }
 
 

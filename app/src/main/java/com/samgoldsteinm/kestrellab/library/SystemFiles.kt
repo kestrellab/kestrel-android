@@ -94,6 +94,9 @@ object SystemFiles {
         SystemFile("vice/PET/edit-4-80-b-50Hz.901474-04_.bin", GameSystem.Pet, true, "The 8032's screen editor", "edit-4-80-b-50Hz.901474-04_.bin").size("2 KB"),
         SystemFile("vice/PET/characters-2.901447-10.bin", GameSystem.Pet, true, "The PET's characters", "characters-2.901447-10.bin").size("2 KB"),
         SystemFile("vice/DRIVES/dos2031-901484-03+05.bin", GameSystem.Pet, false, "The 2031 disk drive's own program, for disks", "dos2031-901484-03+05.bin").size("16 KB"),
+        SystemFile("applewin/Apple2e_Enhanced.rom", GameSystem.AppleII, true, "The enhanced Apple //e's own program", "Apple2e_Enhanced.rom").size("16 KB"),
+        SystemFile("applewin/Apple2e_Enhanced_Video.rom", GameSystem.AppleII, true, "Its characters", "Apple2e_Enhanced_Video.rom").size("4 KB"),
+        SystemFile("applewin/DISK2.rom", GameSystem.AppleII, true, "The Disk II card's own program, for disks", "DISK2.rom").size("256 bytes"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),

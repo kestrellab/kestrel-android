@@ -65,7 +65,7 @@ enum class GameSystem(
     GameGear("gameGear", "Game Gear", "GG", "gearsystem", setOf("gg"), 0.71f, arc(3.5f), "Sega_-_Game_Gear", 1990),
     NeoGeo("neoGeo", "Neo Geo", "NEO GEO", "geolith", setOf("neo"), 0.71f, arc(18f), "SNK_-_Neo_Geo", 1990, mapOf("geolith_aspect" to "4:3")),
     // A home computer: cartridges start on C-BIOS, which comes with the app; disks and tapes need the player's MSX2+ ROMs.
-    Msx("msx", "MSX", "MSX", "bluemsx", setOf("mx1", "mx2", "dsk", "cas"), 0.71f, arc(4.25f), "Microsoft_-_MSX", 1983,
+    Msx("msx", "MSX", "MSX", "bluemsx", setOf("mx1", "mx2", "cas"), 0.71f, arc(4.25f), "Microsoft_-_MSX", 1983,
         mapOf("bluemsx_msxtype" to "Auto")),
     // Its discs, played by the Genesis's emulator with a startup program of its own: no system file is needed.
     SegaCd("segaCD", "Sega CD", "SCD", "clownmdemu", emptySet(), 1f, arc(2.5f), "Sega_-_Mega-CD_-_Sega_CD", 1991),
@@ -159,6 +159,9 @@ enum class GameSystem(
         mapOf("dosbox_pure_mouse_input" to "virtual", "dosbox_pure_voodoo_perf" to "1", "dosbox_pure_savestate" to "on",
             "dosbox_pure_auto_mapping" to "true")),
     Pet("pet", "Commodore PET", "PET", "vice_xpet", emptySet(), 0.71f, 0.0f, "Commodore_-_PET", 1977, vice + ("vice_pet_model" to "8032")),
+    // AppleWin with the player's own Apple ROMs (system/applewin).
+    AppleII("appleII", "Apple II", "APPLE II", "applewin", setOf("do", "po", "woz", "2mg", "2img", "hdv"), 0.71f, 0.02f, "Apple_-_II", 1977,
+        mapOf("applewin_machine" to "Apple //e (enhanced)")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),

@@ -1,3 +1,4 @@
+- Apple II, on AppleWin, as an enhanced Apple //e: disks (.dsk, .do, .po, .woz, .nib, .2mg). It uses your own Apple ROMs, added in System files.
 - Commodore PET, on VICE, as an 8032: programs and disks, found by where a program loads or by a folder named PET. It uses your own PET ROMs.
 - DOS, on DOSBox Pure: a game's zip as it is, or its disk image, with the controller mapped to its keys. No system file needed. A second DOS game restarts the app first.
 - Amiga, on PUAE: floppies, hard disk files and WHDLoad games (.adf, .adz, .dms, .hdf, .lha), on your own Kickstart or, without one, AROS, which comes with the emulator.

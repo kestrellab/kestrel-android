@@ -34,6 +34,10 @@ case "${1:-}" in
   puae)       url=https://github.com/libretro/libretro-uae;         rev=f239f06419b39829881cd3b4d4511ea4a54df4a3 ;;
   # DOS: DOSBox Pure 1.0-preview8, with its ARM recompiler (allowed here, as on the PC).
   dosbox_pure) url=https://github.com/libretro/dosbox-pure;         rev=e39497e7c2a32c67c26e6598dd14f6d58c384bfd ;;
+  # Apple II: AppleWin with only its own firmware inside (applewin-0001); Apple's ROMs come from system/applewin.
+  # applewin-0002 lets it start where its build folder doesn't exist (every phone).
+  applewin)   url=https://github.com/audetto/AppleWin;              rev=6e6df2cb7503af105422a01cfa08a0ebc48486a3; build=cmake
+              args=(-DBUILD_LIBRETRO=ON -DBUILD_APPLEN=OFF -DBUILD_QAPPLE=OFF -DBUILD_SA2=OFF -DENABLE_NETWORKING=OFF) ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1

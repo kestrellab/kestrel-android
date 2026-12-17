@@ -32,6 +32,8 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
     built without Commodore's ROMs (cores/patches/vice-*)
   PUAE (Amiga): https://github.com/libretro/libretro-uae, GPL-2.0-or-later, with the AROS ROM (AROS Public License)
   DOSBox Pure (DOS): https://github.com/libretro/dosbox-pure, GPL-2.0-or-later
+  AppleWin, in its Linux and libretro port (Apple II): https://github.com/audetto/AppleWin, GPL-2.0-or-later, built
+    without Apple's ROMs (cores/patches/applewin-0001)
   melonDS (Nintendo DS): https://github.com/libretro/melonDS, GPL-3.0
   PokeMini (Pokémon Mini, with its free BIOS): https://github.com/libretro/PokeMini, GPL-3.0
   FreeIntv (Intellivision): https://github.com/libretro/FreeIntv, GPL-2.0-or-later
