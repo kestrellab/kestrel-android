@@ -3372,7 +3372,9 @@ object SelfTest {
                 input.sendKeySync(event(android.view.KeyEvent.ACTION_UP, down))
             }.onFailure { if (!remoteSaid) { remoteSaid = true; say("keys can't go through Android's input from inside the app: handed to the window, as a real key reaches it") } }.isSuccess
         }
-        if (!sent) screen?.let { window ->
+        // Back, from a real remote, goes from Android's input straight to the app's back callbacks, not through its keys.
+        if (!sent && code == android.view.KeyEvent.KEYCODE_BACK) (screen as? androidx.activity.ComponentActivity)?.onBackPressedDispatcher?.onBackPressed()
+        else if (!sent) screen?.let { window ->
             // As Android does with a real key: out of thinking in touches, so the focus can be moved and shown.
             if (window.window.decorView.isInTouchMode) window.window.decorView.requestFocusFromTouch()
             val down = android.os.SystemClock.uptimeMillis()

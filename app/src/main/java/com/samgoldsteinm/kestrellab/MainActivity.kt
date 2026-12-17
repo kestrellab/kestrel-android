@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(state)
         Pads.watch()
         // A TV has no touch screen: the menus start as they are for a controller, with the first place lit.
-        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) App.controller = true
+        if (!Pads.touchScreen) App.controller = true
         KestrelApp.scope.launch {
             Library.load()
             // A game's home screen shortcut that started the app (not again when Android makes the window again).

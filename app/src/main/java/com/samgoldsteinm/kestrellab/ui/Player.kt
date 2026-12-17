@@ -157,7 +157,8 @@ fun Player(game: Game) {
         val right = cutout.getRight(density, direction)
         val top = cutout.getTop(density)
         val upright = size.height > size.width
-        val touch = !Pads.connected || Pads.touchFirst
+        // No touch buttons on a TV, nor while a remote or a keyboard plays (until the screen is touched again).
+        val touch = (!Pads.connected && Pads.touchScreen && !App.controller) || Pads.touchFirst
         // A TV or monitor shows the game; this device keeps only the buttons.
         val tv = TvScreen.display?.takeIf { TvScreen.suits(game.system) }
         // The console's own housing around the picture, unless the player chose the glass buttons.

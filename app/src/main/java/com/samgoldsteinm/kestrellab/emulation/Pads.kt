@@ -225,6 +225,9 @@ object Pads {
     fun isController(device: InputDevice) =
         !device.isVirtual && (device.supportsSource(InputDevice.SOURCE_GAMEPAD) || device.supportsSource(InputDevice.SOURCE_JOYSTICK))
 
+    /** Whether the device has a touch screen at all: a TV doesn't, and gets no touch buttons. */
+    val touchScreen: Boolean by lazy { KestrelApp.context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN) }
+
     fun isPadKey(event: KeyEvent) = KeyEvent.isGamepadButton(event.keyCode) || event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
         event.isFromSource(InputDevice.SOURCE_DPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
 
