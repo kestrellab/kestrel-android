@@ -2544,6 +2544,9 @@ object SelfTest {
             App.notice = null
             Session.play(psp, fresh = true)
             if (!wait(90) { Session.stage != Session.Stage.Loading } || Session.stage != Session.Stage.Playing) { leave(); return null }
+            // Translated and without a graphics chip, its first frames take a while here; it is measured once it runs.
+            if (!wait(120) { Native.frames() > 60 }) say("the PSP made only ${Native.frames()} frames in two minutes")
+            delay(1500)
             return Native.options().toList().chunked(2).filter { it.size == 2 }.associate { it[0] to it[1] }
         }
         try {
