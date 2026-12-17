@@ -185,6 +185,9 @@ enum class GameSystem(
         mapOf("cap32_combokey" to "disabled", "cap32_statusbar" to "disabled", "cap32_autorun" to "enabled", "cap32_model" to "6128")),
     Plus4("plus4", "Commodore Plus/4", "+4", "vice_xplus4", emptySet(), 0.71f, 0.232f, "Commodore_-_Plus-4", 1984,
         vice + ("vice_plus4_model" to "PLUS4 PAL")),
+    // Mini vMac as a Macintosh II, with the player's own MacII.ROM. It can't keep a place.
+    Mac("mac", "Macintosh", "MAC", "minivmac", setOf("hvf"), 0.71f, 0.249f, "Apple_-_Macintosh", 1984,
+        mapOf("minivmac_kbdtype" to "Callback", "minivmac_Statusbar" to "disabled"), states = false),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),

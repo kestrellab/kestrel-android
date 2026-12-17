@@ -1,3 +1,4 @@
+- Macintosh, on Mini vMac as a Macintosh II: disk images (.dsk, .img, .hvf). It uses your own MacII.ROM.
 - Commodore Plus/4, on VICE: tapes, programs, cartridges and disks. It uses your own Plus/4 ROMs.
 - Amstrad CPC, on Caprice32 as a 6128, with its ROMs built in: disks, tapes, snapshots and cartridges (.dsk, .cdt, .sna, .cpr).
 - PC-98, on Neko Project II kai: floppies and hard disks (.d88, .fdi, .hdm, .hdi and more), with your own BIOS and font if you have them. A second PC-98 game restarts the app first.

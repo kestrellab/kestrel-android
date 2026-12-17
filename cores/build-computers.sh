@@ -50,6 +50,8 @@ case "${1:-}" in
               args=(SUPPORT_ASYNC_CPU=0 SUPPORT_NET=0) ;;
   # Amstrad CPC: its ROMs are built in, with the same permission as the Spectrum's. cap32-0002 lets a second game start.
   cap32)      url=https://github.com/libretro/libretro-cap32;       rev=06ad0da5d003ab8f2359300ebce4cf31d4c55b6e; license=cap32/COPYING.txt ;;
+  # Macintosh II: the player's own MacII.ROM (system).
+  minivmac)   url=https://github.com/libretro/libretro-minivmac;    rev=babdf7b53d361a7225858b68a8a64efe8b06f5e5; license=minivmac/COPYING.txt ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1

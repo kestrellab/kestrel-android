@@ -43,6 +43,7 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
     (cores/patches/np2kai-0001)
   Caprice32 (Amstrad CPC): https://github.com/libretro/libretro-cap32, GPL-2.0, with the CPC's ROMs, which Amstrad lets
     emulators share
+  Mini vMac (Macintosh): https://github.com/libretro/libretro-minivmac, GPL-2.0
   melonDS (Nintendo DS): https://github.com/libretro/melonDS, GPL-3.0
   PokeMini (Pokémon Mini, with its free BIOS): https://github.com/libretro/PokeMini, GPL-3.0
   FreeIntv (Intellivision): https://github.com/libretro/FreeIntv, GPL-2.0-or-later
