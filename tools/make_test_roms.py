@@ -868,6 +868,15 @@ def amstrad_cpc() -> bytes:
     return bytes(head + ram)
 
 
+def crt(kind: bytes) -> bytes:
+    """An empty cartridge file of VICE's kind, its header naming the machine."""
+    head = bytearray(0x40)
+    head[0:len(kind)] = kind
+    head[0x10:0x14] = (0x40).to_bytes(4, "big")
+    head[0x14:0x16] = bytes([1, 0])
+    return bytes(head) + b"CHIP" + (0x2010).to_bytes(4, "big") + bytes(4) + (0x8000).to_bytes(2, "big") + (0x2000).to_bytes(2, "big") + bytes(0x2000)
+
+
 # The computers' test files, by name.
 COMPUTERS = {
     "PC-FX/selftest.cue": lambda: cue("fx.bin", "MODE1/2048"),
@@ -886,6 +895,7 @@ COMPUTERS = {
     "selftest-cpc.sna": amstrad_cpc,
     "selftest.tap": lambda: b"C16-TAPE-RAW" + bytes(20),
     "selftest.hvf": lambda: bytes(819200),
+    "selftest-128.crt": lambda: crt(b"C128 CARTRIDGE  "),
 }
 
 

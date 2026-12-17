@@ -1,3 +1,4 @@
+- Commodore 128, on VICE: its own programs and disks, and C64 mode. It uses your own C128 ROMs, and your C64's KERNAL and BASIC.
 - Macintosh, on Mini vMac as a Macintosh II: disk images (.dsk, .img, .hvf). It uses your own MacII.ROM.
 - Commodore Plus/4, on VICE: tapes, programs, cartridges and disks. It uses your own Plus/4 ROMs.
 - Amstrad CPC, on Caprice32 as a 6128, with its ROMs built in: disks, tapes, snapshots and cartridges (.dsk, .cdt, .sna, .cpr).

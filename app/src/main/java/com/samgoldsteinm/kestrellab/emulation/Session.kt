@@ -362,6 +362,11 @@ object Session {
                     }
                     // Neko Project II kai keeps its settings and its states' scratch files in its own folder, which it can't make.
                     if (game.system == GameSystem.Pc98) File(SystemFiles.folder, "np2kai").mkdirs()
+                    // The C128 starts as a C64 too, on the C64's own KERNAL and BASIC, which VICE looks for beside the C128's.
+                    if (game.system == GameSystem.C128) for (name in listOf("kernal-901227-03.bin", "basic-901226-01.bin")) {
+                        val mine = File(SystemFiles.folder, "vice/C64/$name")
+                        if (mine.isFile) mine.copyTo(File(SystemFiles.folder, "vice/C128/$name"), overwrite = true)
+                    }
                     // The GameCube's IPL where Dolphin looks for it, while its start-up screen is to be shown.
                     StartupScreens.prepare(game.system, core, online != null, system)
                     if (game.system == GameSystem.Ps2) Native.env("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path)

@@ -89,6 +89,7 @@ object SystemSearch {
         GameSystem.AmstradCpc -> Facts("Amstrad", listOf("cpc", "cpc 464", "cpc 6128"))
         GameSystem.Plus4 -> Facts("Commodore", listOf("plus 4", "c16", "commodore 16"))
         GameSystem.Mac -> Facts("Apple", listOf("macintosh", "classic mac", "mac ii"))
+        GameSystem.C128 -> Facts("Commodore", listOf("c128", "commodore 128"))
         // A console added later, until it has its own line here.
         else -> Facts(null)
     }

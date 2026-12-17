@@ -9,7 +9,8 @@ object Computers {
     val systems by lazy {
         setOf(
             GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet, GameSystem.AppleII, GameSystem.Atari8bit, GameSystem.Vic20,
-            GameSystem.Zx81, GameSystem.ZxSpectrum, GameSystem.X1, GameSystem.Pc98, GameSystem.AmstradCpc, GameSystem.Plus4, GameSystem.Mac)
+            GameSystem.Zx81, GameSystem.ZxSpectrum, GameSystem.X1, GameSystem.Pc98, GameSystem.AmstradCpc, GameSystem.Plus4, GameSystem.Mac,
+            GameSystem.C128)
     }
 
     /** Those whose emulators open the game's file themselves and write to it: each plays from a copy of its own (Session). */
@@ -18,9 +19,9 @@ object Computers {
     /** Each shared ending and the computers it may be for, the likeliest first. A disk image of any kind (.img): by its folder only. */
     private val shared by lazy {
         mapOf(
-            "prg" to listOf(GameSystem.C64, GameSystem.Vic20, GameSystem.Plus4, GameSystem.Pet),
-            "tap" to listOf(GameSystem.ZxSpectrum, GameSystem.C64, GameSystem.Vic20, GameSystem.Plus4, GameSystem.AmstradCpc),
-            "crt" to listOf(GameSystem.C64, GameSystem.Vic20, GameSystem.Plus4),
+            "prg" to listOf(GameSystem.C64, GameSystem.Vic20, GameSystem.C128, GameSystem.Plus4, GameSystem.Pet),
+            "tap" to listOf(GameSystem.ZxSpectrum, GameSystem.C64, GameSystem.Vic20, GameSystem.C128, GameSystem.Plus4, GameSystem.AmstradCpc),
+            "crt" to listOf(GameSystem.C64, GameSystem.Vic20, GameSystem.C128, GameSystem.Plus4),
             "nib" to listOf(GameSystem.AppleII, GameSystem.C64),
             "dsk" to listOf(GameSystem.Msx, GameSystem.AmstradCpc, GameSystem.ZxSpectrum, GameSystem.AppleII, GameSystem.Mac),
             "cas" to listOf(GameSystem.Msx, GameSystem.Atari8bit),
@@ -56,8 +57,10 @@ object Computers {
             Rule("tap", GameSystem.C64) { it.text(0, 12) == "C64-TAPE-RAW" },
             Rule("tap", GameSystem.Plus4) { it.text(0, 12) == "C16-TAPE-RAW" },
             Rule("sna", GameSystem.AmstradCpc) { it.text(0, 8) == "MV - SNA" },
+            Rule("crt", GameSystem.C128) { it.text(0, 14) == "C128 CARTRIDGE" },
             Rule("crt", GameSystem.Vic20) { it.text(0, 15) == "VIC20 CARTRIDGE" },
             Rule("crt", GameSystem.Plus4) { it.text(0, 5) == "PLUS4" || it.text(0, 3) == "C16" },
+            Rule("prg", GameSystem.C128) { it.word(0) == 0x1C01 },
             Rule("prg", GameSystem.Vic20) { it.word(0) == 0x1201 || it.word(0) == 0x1001 },
             Rule("prg", GameSystem.Pet) { it.word(0) == 0x0401 },
             Rule("nib", GameSystem.C64) { it.text(0, 13) == "MNIB-1541-RAW" },
@@ -80,13 +83,13 @@ object Computers {
     /** Folder names that mean a computer, however written ("Commodore 64", "c64", "ZX Spectrum"), the most particular first. */
     private val folders by lazy {
         listOf(
-            "vic20" to GameSystem.Vic20, "plus4" to GameSystem.Plus4, "c16" to GameSystem.Plus4, "commodore16" to GameSystem.Plus4,
-            "commodorepet" to GameSystem.Pet, "c64" to GameSystem.C64, "commodore64" to GameSystem.C64, "amiga" to GameSystem.Amiga,
-            "msdos" to GameSystem.Dos, "dosbox" to GameSystem.Dos, "appleii" to GameSystem.AppleII, "apple2" to GameSystem.AppleII,
-            "macintosh" to GameSystem.Mac, "atari8bit" to GameSystem.Atari8bit, "atari800" to GameSystem.Atari8bit,
-            "atarixl" to GameSystem.Atari8bit, "atarixe" to GameSystem.Atari8bit, "zx81" to GameSystem.Zx81, "spectrum" to GameSystem.ZxSpectrum,
-            "sharpx1" to GameSystem.X1, "pc98" to GameSystem.Pc98, "pc9801" to GameSystem.Pc98, "amstrad" to GameSystem.AmstradCpc,
-            "cpc" to GameSystem.AmstradCpc, "msx" to GameSystem.Msx)
+            "c128" to GameSystem.C128, "commodore128" to GameSystem.C128, "vic20" to GameSystem.Vic20, "plus4" to GameSystem.Plus4,
+            "c16" to GameSystem.Plus4, "commodore16" to GameSystem.Plus4, "commodorepet" to GameSystem.Pet, "c64" to GameSystem.C64,
+            "commodore64" to GameSystem.C64, "amiga" to GameSystem.Amiga, "msdos" to GameSystem.Dos, "dosbox" to GameSystem.Dos,
+            "appleii" to GameSystem.AppleII, "apple2" to GameSystem.AppleII, "macintosh" to GameSystem.Mac, "atari8bit" to GameSystem.Atari8bit,
+            "atari800" to GameSystem.Atari8bit, "atarixl" to GameSystem.Atari8bit, "atarixe" to GameSystem.Atari8bit, "zx81" to GameSystem.Zx81,
+            "spectrum" to GameSystem.ZxSpectrum, "sharpx1" to GameSystem.X1, "pc98" to GameSystem.Pc98, "pc9801" to GameSystem.Pc98,
+            "amstrad" to GameSystem.AmstradCpc, "cpc" to GameSystem.AmstradCpc, "msx" to GameSystem.Msx)
     }
 
     /** Short names that are a computer's only when they are the whole name, or with "games" after them ("PET", "Mac games"). */

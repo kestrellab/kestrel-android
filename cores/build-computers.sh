@@ -27,7 +27,7 @@ case "${1:-}" in
               disc=1 ;;
   # Commodore 64, VIC-20, PET, Plus/4 and C128: VICE, one source, one core per machine, with no Commodore ROMs inside
   # (patches vice-0002 and vice-0003): the player's own come from system/vice/<machine> and system/vice/DRIVES.
-  vice_x64sc|vice_xpet|vice_xvic|vice_xplus4)
+  vice_x64sc|vice_xpet|vice_xvic|vice_xplus4|vice_x128)
               url=https://github.com/libretro/vice-libretro;        rev=9dba3735d988a857a596cabcc0281ad20bcc90e4; patchset=vice
               args=("EMUTYPE=${1#vice_}") ;;
   # Amiga: PUAE, with AROS built in when the player has no Kickstart of their own.

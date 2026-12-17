@@ -115,6 +115,11 @@ object SystemFiles {
         SystemFile("vice/PLUS4/3plus1-317053-01.bin", GameSystem.Plus4, true, "Its built-in programs, first half", "3plus1-317053-01.bin").size("16 KB"),
         SystemFile("vice/PLUS4/3plus1-317054-01.bin", GameSystem.Plus4, true, "Its built-in programs, second half", "3plus1-317054-01.bin").size("16 KB"),
         SystemFile("MacII.ROM", GameSystem.Mac, true, "The Macintosh II's own ROM").size("256 KB"),
+        SystemFile("vice/C128/kernal-318020-05.bin", GameSystem.C128, true, "The C128's KERNAL", "kernal-318020-05.bin").size("16 KB"),
+        SystemFile("vice/C128/basiclo-318018-04.bin", GameSystem.C128, true, "The C128's BASIC, first half", "basiclo-318018-04.bin").size("16 KB"),
+        SystemFile("vice/C128/basichi-318019-04.bin", GameSystem.C128, true, "The C128's BASIC, second half", "basichi-318019-04.bin").size("16 KB"),
+        SystemFile("vice/C128/chargen-390059-01.bin", GameSystem.C128, true, "The C128's characters", "chargen-390059-01.bin").size("8 KB"),
+        SystemFile("vice/DRIVES/dos1571-310654-05.bin", GameSystem.C128, false, "The 1571 disk drive's own program, for disks", "dos1571-310654-05.bin").size("32 KB"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),
