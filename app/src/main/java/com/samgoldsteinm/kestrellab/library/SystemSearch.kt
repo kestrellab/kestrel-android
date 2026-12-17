@@ -86,6 +86,7 @@ object SystemSearch {
         GameSystem.ZxSpectrum -> Facts("Sinclair", listOf("spectrum", "zx", "speccy"))
         GameSystem.X1 -> Facts("Sharp", listOf("x1 turbo"))
         GameSystem.Pc98 -> Facts("NEC", listOf("pc-9801", "pc9801", "pc98"))
+        GameSystem.AmstradCpc -> Facts("Amstrad", listOf("cpc", "cpc 464", "cpc 6128"))
         // A console added later, until it has its own line here.
         else -> Facts(null)
     }

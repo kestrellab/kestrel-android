@@ -1,0 +1,14 @@
+diff --git a/libretro/libretro-core.c b/libretro/libretro-core.c
+index 9eac322..9833fdb 100644
+--- a/libretro/libretro-core.c
++++ b/libretro/libretro-core.c
+@@ -1752,6 +1752,9 @@ void retro_deinit(void)
+    retro_free(work_buffer);
+    #endif
+ 
++   // The next game starts from nothing: the settings read before it is built must not rebuild this one, now freed.
++   emu_status = COMPUTER_OFF;
++
+    LOGI("Retro DeInit\n");
+ }
+ 

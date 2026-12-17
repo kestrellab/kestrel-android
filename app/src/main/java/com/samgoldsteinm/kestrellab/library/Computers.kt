@@ -9,7 +9,7 @@ object Computers {
     val systems by lazy {
         setOf(
             GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet, GameSystem.AppleII, GameSystem.Atari8bit, GameSystem.Vic20,
-            GameSystem.Zx81, GameSystem.ZxSpectrum, GameSystem.X1, GameSystem.Pc98)
+            GameSystem.Zx81, GameSystem.ZxSpectrum, GameSystem.X1, GameSystem.Pc98, GameSystem.AmstradCpc)
     }
 
     /** Those whose emulators open the game's file themselves and write to it: each plays from a copy of its own (Session). */
@@ -19,12 +19,12 @@ object Computers {
     private val shared by lazy {
         mapOf(
             "prg" to listOf(GameSystem.C64, GameSystem.Vic20, GameSystem.Pet),
-            "tap" to listOf(GameSystem.ZxSpectrum, GameSystem.C64, GameSystem.Vic20),
+            "tap" to listOf(GameSystem.ZxSpectrum, GameSystem.C64, GameSystem.Vic20, GameSystem.AmstradCpc),
             "crt" to listOf(GameSystem.C64, GameSystem.Vic20),
             "nib" to listOf(GameSystem.AppleII, GameSystem.C64),
-            "dsk" to listOf(GameSystem.Msx, GameSystem.ZxSpectrum, GameSystem.AppleII),
+            "dsk" to listOf(GameSystem.Msx, GameSystem.AmstradCpc, GameSystem.ZxSpectrum, GameSystem.AppleII),
             "cas" to listOf(GameSystem.Msx, GameSystem.Atari8bit),
-            "sna" to listOf(GameSystem.ZxSpectrum),
+            "sna" to listOf(GameSystem.ZxSpectrum, GameSystem.AmstradCpc),
             "tzx" to listOf(GameSystem.ZxSpectrum, GameSystem.Zx81),
             "fdi" to listOf(GameSystem.Pc98, GameSystem.Amiga),
             "d88" to listOf(GameSystem.Pc98, GameSystem.X1),
@@ -54,6 +54,7 @@ object Computers {
     private val rules by lazy {
         listOf<Rule>(
             Rule("tap", GameSystem.C64) { it.text(0, 12) == "C64-TAPE-RAW" },
+            Rule("sna", GameSystem.AmstradCpc) { it.text(0, 8) == "MV - SNA" },
             Rule("crt", GameSystem.Vic20) { it.text(0, 15) == "VIC20 CARTRIDGE" },
             Rule("prg", GameSystem.Vic20) { it.word(0) == 0x1201 || it.word(0) == 0x1001 },
             Rule("prg", GameSystem.Pet) { it.word(0) == 0x0401 },
@@ -62,6 +63,7 @@ object Computers {
             Rule("cas", GameSystem.Atari8bit) { it.text(0, 4) == "FUJI" },
             Rule("d88", GameSystem.X1) { it.byte(0x1B) == 0 },
             Rule("88d", GameSystem.X1) { it.byte(0x1B) == 0 },
+            Rule("dsk", GameSystem.AmstradCpc) { it.text(0, 8) == "MV - CPC" || it.text(0, 16) == "EXTENDED CPC DSK" },
             Rule("dsk", GameSystem.AppleII) { it.size == 143_360L },
         )
     }
@@ -79,7 +81,8 @@ object Computers {
             "amiga" to GameSystem.Amiga, "msdos" to GameSystem.Dos, "dosbox" to GameSystem.Dos, "appleii" to GameSystem.AppleII,
             "apple2" to GameSystem.AppleII, "atari8bit" to GameSystem.Atari8bit, "atari800" to GameSystem.Atari8bit,
             "atarixl" to GameSystem.Atari8bit, "atarixe" to GameSystem.Atari8bit, "zx81" to GameSystem.Zx81, "spectrum" to GameSystem.ZxSpectrum,
-            "sharpx1" to GameSystem.X1, "pc98" to GameSystem.Pc98, "pc9801" to GameSystem.Pc98, "msx" to GameSystem.Msx)
+            "sharpx1" to GameSystem.X1, "pc98" to GameSystem.Pc98, "pc9801" to GameSystem.Pc98, "amstrad" to GameSystem.AmstradCpc,
+            "cpc" to GameSystem.AmstradCpc, "msx" to GameSystem.Msx)
     }
 
     /** Short names that are a computer's only when they are the whole name, or with "games" after them ("PET", "Mac games"). */

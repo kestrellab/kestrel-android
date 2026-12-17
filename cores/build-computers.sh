@@ -48,6 +48,8 @@ case "${1:-}" in
   # PC-98: without fmgen (its licence forbids commercial use) and without MAME's GPL FM code (np2kai-0001).
   np2kai)     url=https://github.com/libretro/NP2kai;               rev=1ea561cd7fd62b33f4e7b3f1c2e30fc3e6089f28
               args=(SUPPORT_ASYNC_CPU=0 SUPPORT_NET=0) ;;
+  # Amstrad CPC: its ROMs are built in, with the same permission as the Spectrum's. cap32-0002 lets a second game start.
+  cap32)      url=https://github.com/libretro/libretro-cap32;       rev=06ad0da5d003ab8f2359300ebce4cf31d4c55b6e; license=cap32/COPYING.txt ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1

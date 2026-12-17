@@ -1,3 +1,4 @@
+- Amstrad CPC, on Caprice32 as a 6128, with its ROMs built in: disks, tapes, snapshots and cartridges (.dsk, .cdt, .sna, .cpr).
 - PC-98, on Neko Project II kai: floppies and hard disks (.d88, .fdi, .hdm, .hdi and more), with your own BIOS and font if you have them. A second PC-98 game restarts the app first.
 - Sharp X1, on X Millennium: its disks (.2d, .d88, .dx1). It uses your own IPLROM.X1, added in System files.
 - ZX Spectrum, on Fuse, with its ROMs built in: tapes, snapshots and disks (.tap, .tzx, .z80, .sna, .dsk, .trd and more), a Kempston joystick and its keyboard on the screen.

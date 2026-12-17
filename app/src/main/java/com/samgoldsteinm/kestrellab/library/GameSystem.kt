@@ -180,6 +180,9 @@ enum class GameSystem(
     // Neko Project II kai, without fmgen or MAME's FM code.
     Pc98("pc98", "PC-98", "PC-98", "np2kai", setOf("d98", "98d", "nfd", "fdd", "thd", "nhd", "hdi"), 0.71f, 0.198f, "NEC_-_PC-98", 1982,
         mapOf("np2kai_joynp2menu" to "OFF")),
+    // Caprice32, with the CPC's ROMs built in.
+    AmstradCpc("amstradCPC", "Amstrad CPC", "CPC", "cap32", setOf("cdt", "cpr"), 0.71f, 0.215f, "Amstrad_-_CPC", 1984,
+        mapOf("cap32_combokey" to "disabled", "cap32_statusbar" to "disabled", "cap32_autorun" to "enabled", "cap32_model" to "6128")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),

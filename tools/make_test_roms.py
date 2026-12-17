@@ -851,6 +851,23 @@ def d98() -> bytes:
     return bytes(head)
 
 
+def amstrad_cpc() -> bytes:
+    """A 64K snapshot (.sna, version 1): every ink and the border the hardware's blue, the program a loop at 0x4000."""
+    head = bytearray(0x100)
+    head[0:8] = b"MV - SNA"
+    head[0x10] = 1
+    head[0x21:0x23] = (0xC000).to_bytes(2, "little")  # SP
+    head[0x23:0x25] = (0x4000).to_bytes(2, "little")  # PC
+    head[0x25] = 1                                     # interrupt mode 1
+    head[0x2F:0x40] = bytes([0x15]) * 17               # sixteen inks and the border: bright blue
+    head[0x40] = 0x8D                                  # mode 1, both ROMs off
+    head[0x43:0x55] = bytes([63, 40, 46, 0x8E, 38, 0, 25, 30, 0, 7, 0, 0, 0x30, 0, 0xC0, 0, 0, 0])  # the CRTC as the firmware sets it
+    head[0x6B:0x6D] = (64).to_bytes(2, "little")
+    ram = bytearray(0x10000)
+    ram[0x4000:0x4002] = bytes([0x18, 0xFE])           # JR $
+    return bytes(head + ram)
+
+
 # The computers' test files, by name.
 COMPUTERS = {
     "PC-FX/selftest.cue": lambda: cue("fx.bin", "MODE1/2048"),
@@ -866,6 +883,7 @@ COMPUTERS = {
     "selftest.z80": zx_spectrum,
     "selftest.2d": lambda: bytes(348160),
     "selftest.d98": d98,
+    "selftest-cpc.sna": amstrad_cpc,
 }
 
 

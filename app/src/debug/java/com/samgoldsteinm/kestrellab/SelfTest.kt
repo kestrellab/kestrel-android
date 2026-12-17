@@ -1312,7 +1312,7 @@ object SelfTest {
     }
 
     /** The computers' programs of ours that turn the screen blue (tools/make_test_roms.py). */
-    private val computersBlue = setOf(GameSystem.Dos, GameSystem.ZxSpectrum)
+    private val computersBlue = setOf(GameSystem.Dos, GameSystem.ZxSpectrum, GameSystem.AmstradCpc)
 
     /**
      * The home computers and the PC-FX ("computers"): each is found, by its ending or, for the endings several share, by
