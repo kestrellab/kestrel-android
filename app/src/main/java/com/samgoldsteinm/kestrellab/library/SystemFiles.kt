@@ -89,6 +89,11 @@ object SystemFiles {
             "dos1541ii-251968-03.bin", "dos1541-325302-01+901229-05.bin").size("16 KB"),
         SystemFile("kick34005.A500", GameSystem.Amiga, false, "The Amiga 500's Kickstart 1.3, which most games were made for. Without one, AROS, which comes with the emulator").size("256 KB"),
         SystemFile("kick40068.A1200", GameSystem.Amiga, false, "The Amiga 1200's Kickstart 3.1, for its games (AGA)").size("512 KB"),
+        SystemFile("vice/PET/kernal-4.901465-22.bin", GameSystem.Pet, true, "The PET's KERNAL", "kernal-4.901465-22.bin").size("4 KB"),
+        SystemFile("vice/PET/basic-4.901465-23-20-21.bin", GameSystem.Pet, true, "The PET's BASIC 4", "basic-4.901465-23-20-21.bin").size("12 KB"),
+        SystemFile("vice/PET/edit-4-80-b-50Hz.901474-04_.bin", GameSystem.Pet, true, "The 8032's screen editor", "edit-4-80-b-50Hz.901474-04_.bin").size("2 KB"),
+        SystemFile("vice/PET/characters-2.901447-10.bin", GameSystem.Pet, true, "The PET's characters", "characters-2.901447-10.bin").size("2 KB"),
+        SystemFile("vice/DRIVES/dos2031-901484-03+05.bin", GameSystem.Pet, false, "The 2031 disk drive's own program, for disks", "dos2031-901484-03+05.bin").size("16 KB"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),

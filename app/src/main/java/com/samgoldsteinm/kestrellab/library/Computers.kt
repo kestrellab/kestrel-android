@@ -8,7 +8,7 @@ package com.samgoldsteinm.kestrellab.library
 object Computers {
     val systems by lazy {
         setOf(
-            GameSystem.C64, GameSystem.Amiga, GameSystem.Dos)
+            GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet)
     }
 
     /** Those whose emulators open the game's file themselves and write to it: each plays from a copy of its own (Session). */
@@ -17,7 +17,7 @@ object Computers {
     /** Each shared ending and the computers it may be for, the likeliest first. A disk image of any kind (.img): by its folder only. */
     private val shared by lazy {
         mapOf(
-            "prg" to listOf(GameSystem.C64),
+            "prg" to listOf(GameSystem.C64, GameSystem.Pet),
             "tap" to listOf(GameSystem.C64),
             "crt" to listOf(GameSystem.C64),
             "nib" to listOf(GameSystem.C64),
@@ -42,6 +42,7 @@ object Computers {
     private val rules by lazy {
         listOf<Rule>(
             Rule("tap", GameSystem.C64) { it.text(0, 12) == "C64-TAPE-RAW" },
+            Rule("prg", GameSystem.Pet) { it.word(0) == 0x0401 },
             Rule("nib", GameSystem.C64) { it.text(0, 13) == "MNIB-1541-RAW" },
             Rule("fdi", GameSystem.Amiga) { it.text(0, 20) == "Formatted Disk Image" },
         )
@@ -56,13 +57,13 @@ object Computers {
     /** Folder names that mean a computer, however written ("Commodore 64", "c64", "ZX Spectrum"), the most particular first. */
     private val folders by lazy {
         listOf(
-            "c64" to GameSystem.C64, "commodore64" to GameSystem.C64, "amiga" to GameSystem.Amiga, "msdos" to GameSystem.Dos,
-            "dosbox" to GameSystem.Dos, "msx" to GameSystem.Msx)
+            "commodorepet" to GameSystem.Pet, "c64" to GameSystem.C64, "commodore64" to GameSystem.C64, "amiga" to GameSystem.Amiga,
+            "msdos" to GameSystem.Dos, "dosbox" to GameSystem.Dos, "msx" to GameSystem.Msx)
     }
 
     /** Short names that are a computer's only when they are the whole name, or with "games" after them ("PET", "Mac games"). */
     private val words by lazy {
-        listOf<Pair<String, GameSystem>>("dos" to GameSystem.Dos)
+        listOf<Pair<String, GameSystem>>("pet" to GameSystem.Pet, "dos" to GameSystem.Dos)
     }
 
     fun forFolder(folder: String): GameSystem? {

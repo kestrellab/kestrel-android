@@ -158,6 +158,7 @@ enum class GameSystem(
     Dos("dos", "DOS", "DOS", "dosbox_pure", setOf("dosz", "jrc", "ima", "vhd"), 0.71f, 0.18f, "DOS", 1981,
         mapOf("dosbox_pure_mouse_input" to "virtual", "dosbox_pure_voodoo_perf" to "1", "dosbox_pure_savestate" to "on",
             "dosbox_pure_auto_mapping" to "true")),
+    Pet("pet", "Commodore PET", "PET", "vice_xpet", emptySet(), 0.71f, 0.0f, "Commodore_-_PET", 1977, vice + ("vice_pet_model" to "8032")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),

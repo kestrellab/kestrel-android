@@ -810,6 +810,7 @@ COMPUTERS = {
     "selftest.d64": lambda: bytes(174848),
     "selftest.adf": amiga,
     "DOS/selftest.zip": dos,
+    "selftest-pet.prg": lambda: bytes([0x01, 0x04, 0, 0]),
 }
 
 
