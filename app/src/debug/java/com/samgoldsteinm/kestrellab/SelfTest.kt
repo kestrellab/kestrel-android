@@ -2359,7 +2359,11 @@ object SelfTest {
                 val height = screen?.window?.decorView?.height ?: return false
                 val y = node.boundsInWindow.center.y
                 if (y in 120f..height - 120f) return true
-                swipe(if (y > height) 0.3f else -0.3f); delay(900)
+                // Scrolled by the list holding it, as a screen reader scrolls it.
+                var holder: androidx.compose.ui.semantics.SemanticsNode? = node.parent
+                while (holder != null && holder.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) == null) holder = holder.parent
+                val scroll = holder?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsActions.ScrollBy)?.action ?: return false
+                scroll(0f, y - height / 2f); delay(900)
             }
             return false
         }
