@@ -343,9 +343,10 @@ private fun PartOptions(game: Game, id: String, title: String, spot: OverlaySpot
         val mine = draft.colours[id]
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Choice("Overall", mine == null) { layout(draft.copy(colours = draft.colours - id)) }
-            for (colour in TouchControls.tints(system) + listOf(0xFFFFFFFF.toInt())) {
+            for ((i, colour) in (TouchControls.tints(system) + listOf(0xFFFFFFFF.toInt())).withIndex()) {
                 val on = colour == mine
-                Box(Modifier.size(30.dp).tap(15.dp) { layout(draft.copy(colours = draft.colours + (id to colour))) }.background(Color(colour), CircleShape)
+                val name = if (colour == 0xFFFFFFFF.toInt()) "White" else if (i == 0) "The console's colour" else "Colour ${i + 1}"
+                Box(Modifier.size(30.dp).tap(15.dp, label = if (on) "$name, chosen" else name) { layout(draft.copy(colours = draft.colours + (id to colour))) }.background(Color(colour), CircleShape)
                     .border(if (on) 3.dp else 1.dp, Color.White.copy(alpha = if (on) 1f else 0.4f), CircleShape))
             }
         }
