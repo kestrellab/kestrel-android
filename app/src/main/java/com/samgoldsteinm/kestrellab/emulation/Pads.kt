@@ -36,6 +36,8 @@ object Pad {
     fun key(i: Int) = 1 shl (16 + i)
     /** Not the console's: a controller button mapped to it fast-forwards while it is held. Never sent to the game. */
     const val FAST = 1 shl 30
+    /** Not the console's either: a controller button mapped to it saves the last 30 seconds (Replay). Never sent to the game. */
+    const val REPLAY = 1 shl 29
 }
 
 /** Controllers and the touch buttons, gathered into what each player is holding. */
@@ -322,7 +324,8 @@ object Pads {
         val port = pad?.port ?: 0
         var buttons = meaning((pad?.keys ?: 0) or (pad?.sticks ?: 0)) or if (port == 0) (touch and hold.inv()) or latched else 0
         fast(port, buttons and Pad.FAST != 0)
-        buttons = buttons and Pad.FAST.inv()
+        replay(port, buttons and Pad.REPLAY != 0)
+        buttons = buttons and Pad.FAST.inv() and Pad.REPLAY.inv()
         if (analogTriggers) {
             // The depth the game is given: the trigger's own, or all the way when L2 or R2 is pressed some other way.
             buttons = buttons and 0xFFFF
@@ -349,6 +352,15 @@ object Pads {
         fasting = next
     }
 
+    /** The players holding a button mapped to Save the last 30 seconds, a bit each: it saves once each time one is pressed. */
+    private var replaying = 0
+
+    private fun replay(port: Int, on: Boolean) {
+        val bit = 1 shl port
+        if (on && replaying and bit == 0 && Replay.held) Session.saveReplay()
+        replaying = if (on) replaying or bit else replaying and bit.inv()
+    }
+
     /** Lets go of everything: nothing stays pressed while the menu is open or when the next game starts. */
     fun release() {
         touch = 0
@@ -361,6 +373,7 @@ object Pads {
             fasting = 0
             Session.holdFast(false)
         }
+        replaying = 0
         held.values.forEach { it.keys = 0; it.sticks = 0; it.axes.fill(0); it.left = 0; it.right = 0 }
         point(null)
         first = IntArray(5)

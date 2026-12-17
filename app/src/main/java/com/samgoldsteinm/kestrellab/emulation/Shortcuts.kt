@@ -13,6 +13,8 @@ enum class Shortcut(val label: String) {
     Load("Load last save"),
     FastForward("Fast forward"),
     Screenshot("Screenshot"),
+    /** With Keep a 30-second replay on (Replay). */
+    Replay("Save last 30 seconds"),
     Menu("Game menu");
 
     companion object {

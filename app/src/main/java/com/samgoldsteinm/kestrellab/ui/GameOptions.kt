@@ -86,6 +86,9 @@ fun EffectPreviewHeader() {
         colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 6.dp))
 }
 fun performanceOptions() = PerformanceProfile.entries.map { Option(it, it.label, it.detail) }
+fun batteryOptions() = com.samgoldsteinm.kestrellab.emulation.BatterySaving.entries.map { Option(it, it.label, it.detail) }
+const val BATTERY_SAVER_DETAIL = "For GameCube, Wii, PS2, PSP, 3DS, Wii U, Vita, Dreamcast, N64, Saturn and Xbox. About 30 pictures a second instead of 60, " +
+    "with the game at its full speed, and the console's own resolution, which changes when a game starts. Never in online rooms. A game can have its own."
 fun latencyOptions() = SoundLatency.entries.map { Option(it, it.label, it.detail) }
 fun aheadOptions() = RunAhead.entries.map { Option(it, it.label) }
 fun touchPictureOptions() = TouchPicture.entries.map { Option(it, it.label, it.detail) }
@@ -115,6 +118,11 @@ fun GameSettingsRows(game: Game) {
     val sharpness = Resolution.choices(system)
     if (PerformanceProfile.supports(system)) PickRow("Performance", following(Prefs.performance, performanceOptions()), own.performance,
         if (own.resolution != null) "This game's own resolution wins over it" else "Used the next time this game starts") { GameSettings.change(game) { copy(performance = it) } }
+    if (com.samgoldsteinm.kestrellab.emulation.BatterySaver.supports(system)) PickRow("Battery saver", following(Prefs.batterySaver, batteryOptions()), own.batterySaver,
+        "About 30 pictures a second, the game at its full speed; the console's own resolution from the next start. Never in online rooms.") {
+        GameSettings.change(game) { copy(batterySaver = it) }
+        com.samgoldsteinm.kestrellab.emulation.Session.batterySetting()
+    }
     val ownAt = sharpness.indexOf(Resolution.own(system))
     if (sharpness.isNotEmpty()) PickRow("Resolution", listOf(Option<String?>(null, "Default (${Resolution.label(system, Resolution.usual(system).orEmpty())})")) + sharpness.mapIndexed { index, it ->
             Option(it, Resolution.label(system, it), when { index == ownAt -> "The console's own"; index < ownAt -> "Below the console's own: lighter, less sharp"
@@ -224,7 +232,8 @@ fun MappingScreen(system: GameSystem?, mapping: String?) {
 private fun MappingEditor(mapping: Mapping) {
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    val jobs = listOf(Option(0, "Nothing")) + consoleButtons(mapping.system).map { Option(it.first, it.second) } + Option(com.samgoldsteinm.kestrellab.emulation.Pad.FAST, "Fast forward while held")
+    val jobs = listOf(Option(0, "Nothing")) + consoleButtons(mapping.system).map { Option(it.first, it.second) } + Option(com.samgoldsteinm.kestrellab.emulation.Pad.FAST, "Fast forward while held") +
+            Option(com.samgoldsteinm.kestrellab.emulation.Pad.REPLAY, "Save the last 30 seconds", "With Keep a 30-second replay on")
     SettingsPage(mapping.name) {
         Card("${mapping.system.label}: what each button does") {
             PadSource.entries.forEach { source ->

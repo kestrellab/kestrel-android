@@ -338,6 +338,11 @@ private fun QuickMenu() {
                 }
             }
             QuickControls()
+            // The last game's replay, kept until the next game starts (Replay).
+            if (com.samgoldsteinm.kestrellab.emulation.Replay.held && App.playing == null)
+                com.samgoldsteinm.kestrellab.ui.LinkRow("Save the last 30 seconds", "Of ${com.samgoldsteinm.kestrellab.emulation.Replay.heldTitle}, to Movies › Kestrel Lab") {
+                    Session.saveReplay()
+                }
             SwitchRow("Console grid", "One full-screen grid, made for a controller.", App.grid) { App.useGrid(it) }
             SwitchRow("Hide game names", "", Prefs.hideNames) { Prefs.hideNames = it }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

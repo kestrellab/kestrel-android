@@ -253,5 +253,9 @@ object Prefs {
     /** Quality, Balanced or Performance for every game whose console has a choice of resolution; a game can have its own. */
     var performance by choice("performanceProfile", com.samgoldsteinm.kestrellab.emulation.PerformanceProfile.Balanced)
     var volume by number("sound.volume", 1f)
+    /** Battery saver for the heavy consoles (emulation/BatterySaver.kt); a game can have its own. */
+    var batterySaver by choice("batterySaver", com.samgoldsteinm.kestrellab.emulation.BatterySaving.Auto)
+    /** Keep a 30-second replay (emulation/Replay.kt). Off until the player turns it on: encoding takes battery. */
+    var keepReplay by flag("replay.keep", false)
     var settingsPart by choice("settings.part", SettingsPart.Display)
 }

@@ -180,6 +180,10 @@ fun SettingsScreen() {
                     SwitchRow("Smooth picture", "Softens the pixels instead of keeping them sharp. Not used with a screen effect.", Prefs.smoothPicture) { Prefs.smoothPicture = it }
                     PickRow("Performance", performanceOptions(), Prefs.performance, "For N64, Dreamcast, PSP, GameCube, Wii, 3DS, PS2 and Vita. A game can have its own; " +
                         "a resolution chosen for a game wins. Used the next time a game starts.") { Prefs.performance = it }
+                    PickRow("Battery saver", batteryOptions(), Prefs.batterySaver, BATTERY_SAVER_DETAIL) {
+                        Prefs.batterySaver = it
+                        com.samgoldsteinm.kestrellab.emulation.Session.batterySetting()
+                    }
                     SwitchRow("Ambient glow", "The game's own colours, blurred and dimmed, around the picture. NES, SNES, Game Boy, N64 and PSP.", Prefs.ambientGlow) { Prefs.ambientGlow = it }
                 }
                 Card("While playing") {
@@ -195,6 +199,9 @@ fun SettingsScreen() {
                             Option(it, if (it == 0) "Off" else "Every " + com.samgoldsteinm.kestrellab.emulation.SaveStates.intervalLabel(it)) },
                         Prefs.autoSave, "A save every so often while you play, the last ${com.samgoldsteinm.kestrellab.emulation.SaveStates.SERIES_KEPT} kept for the " +
                             "rewind timeline in the pause menu. Not for the consoles whose saves are large, such as N64, PSP and GameCube.") { Prefs.autoSave = it }
+                    SwitchRow("Keep a 30-second replay", "The last 30 seconds of play are kept, so Save last 30 seconds in the pause menu, a shortcut or a controller " +
+                        "button makes a video of them in Movies › Kestrel Lab, with the screen effect and the sound. Uses more battery while you play. Not in online rooms.",
+                        Prefs.keepReplay) { com.samgoldsteinm.kestrellab.emulation.Session.replaySetting(it) }
                     PickRow("Game language", languageOptions(), Prefs.language, "For consoles that had a language setting: DS, Neo Geo Pocket, WonderSwan") { Prefs.language = it }
                 }
                 Card("Response", "Run-ahead plays a frame or two ahead out of sight to hide a game's own lag. It takes more power, works on the lighter consoles, " +

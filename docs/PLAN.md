@@ -51,6 +51,7 @@ and how far the work is. It is kept up to date with each build.
 | Controllers, remapping, several players | Standard Android controllers, with mappings for a console or a game, rumble and held touch buttons |
 | Save states, resume | Written. Each records its core; another core refuses it with a sentence |
 | Run-ahead, screen effects, sound delay, language, per-game settings, clock, frame rate | Written. The offer to turn one off when a game slows, with Keep per game: written. The effects' live preview in their list (the same shader, on a sample or the game's picture): written |
+| Battery saver, a 30-second replay | Written (emulation/BatterySaver.kt, emulation/Replay.kt): the self-test's "power" part checks both on the CI's emulator. Not tried on a real device: heat, battery and the encoder's cost there are unknown |
 | Rewind and its timeline | Written: the moments are kept in the host, `ui/Rewind.kt` shows them |
 | Cheats, picture adjust, core options | To do (step 5) |
 | Save backup and import | Written: `library/SaveFiles.kt`. A backup has the iPhone's layout; save states are only for this app |

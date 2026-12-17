@@ -68,6 +68,22 @@ object Native {
     external fun pace(): Float
     /** The console's own speed, in frames a second. */
     external fun rate(): Float
+    /** Battery saver: about half the pictures shown of a 50 or 60 a second game; every frame is still made. */
+    external fun cap(on: Boolean)
+    /** How many pictures the game loop has shown, for the self-test. */
+    external fun shown(): Long
+    /** The game's picture's shape, width over height, as it is turned. */
+    external fun aspect(): Float
+
+    // ---- The replay (Replay.kt) ----
+
+    /** The picture drawn into the video encoder's surface too, `width` by `height`, and the sound copied; null stops both. */
+    external fun record(surface: android.view.Surface?, width: Int, height: Int): Boolean
+    /** The sound copied since the last call, two 16-bit samples a frame, at [recordRate]: how many frames. */
+    external fun recordSound(into: ShortArray): Int
+    external fun recordRate(): Int
+    /** The replay's clock, in seconds: the device's (System.nanoTime's), without the time the game was paused. */
+    external fun recordClock(): Double
     external fun shaderProblems(): Int
     external fun memoryPiece(index: Int, count: Int): ByteArray?
     external fun aimRaw(x: Float, y: Float)

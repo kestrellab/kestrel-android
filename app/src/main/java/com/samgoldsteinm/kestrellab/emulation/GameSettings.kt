@@ -234,6 +234,8 @@ data class GameChoices(
     val core: String? = null,
     /** Switch and Switch 2: docked or handheld. */
     val switchMode: SwitchMode = SwitchMode.Docked,
+    /** Battery saver for this game (BatterySaver); null follows Settings. */
+    val batterySaver: BatterySaving? = null,
 ) {
     /** The Wii U's screen, the Lynx's turn and the Vita's touch: options the emulators read again whenever they change. */
     fun view(system: GameSystem): Map<String, String> = when (system) {
@@ -252,6 +254,7 @@ data class GameChoices(
         else -> emptyMap()
     }
     fun performance() = performance ?: Prefs.performance
+    fun batterySaving() = batterySaver ?: Prefs.batterySaver
     fun effect(system: GameSystem) = (effect?.takeIf { it.suits(system) } ?: ScreenEffect.default(system)).takeIf { ScreenEffect.supports(system) } ?: ScreenEffect.None
     fun ahead(system: GameSystem) = if (system in RunAhead.systems) runAhead ?: Prefs.runAhead else RunAhead.Off
     fun smooth() = smooth ?: Prefs.smoothPicture
@@ -286,6 +289,7 @@ data class GameChoices(
         performance?.let { put("performance", it.name) }
         core?.let { put("core", it) }
         if (switchMode != SwitchMode.Docked) put("switchMode", switchMode.name)
+        batterySaver?.let { put("batterySaver", it.name) }
     }
 
     companion object {
@@ -295,7 +299,8 @@ data class GameChoices(
             vitaTouch = from.pick<VitaTouch>("vitaTouch") ?: VitaTouch.Front, screens = from.pick<ScreenLayout>("screens") ?: ScreenLayout.Automatic,
             swapScreens = from.optBoolean("swapScreens"), pictureUpright = PicturePlacement.read(from.optString("pictureUpright").ifEmpty { null }),
             pictureSideways = PicturePlacement.read(from.optString("pictureSideways").ifEmpty { null }), performance = from.pick<PerformanceProfile>("performance"),
-            core = from.optString("core").ifEmpty { null }, switchMode = from.pick<SwitchMode>("switchMode") ?: SwitchMode.Docked)
+            core = from.optString("core").ifEmpty { null }, switchMode = from.pick<SwitchMode>("switchMode") ?: SwitchMode.Docked,
+            batterySaver = from.pick<BatterySaving>("batterySaver"))
 
         private fun readFirst(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick<TouchPicture>("touchPicture"),
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),

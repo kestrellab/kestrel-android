@@ -313,8 +313,12 @@ object Session {
                     CommunityOnline.apply(community)
                     withContext(Dispatchers.Main) { this@Session.community = community.on; keepsPlace = !elsewhere }
                     if (community.on) AppLog.write("online", "${game.system.label} online through community servers, on lib${community.core}_libretro.so")
+                    val sharpness = Resolution.options(game.system, GameSettings[game].resolution, GameSettings[game].performance())
+                    // Battery saver: the console's own resolution, when it is on as the game starts. Never in a room.
+                    val saving = if (guest) null else BatterySaver.resolution(game, online != null, sharpness)
+                    withContext(Dispatchers.Main) { lowered = saving != null }
                     val chosen = if (guest) online!!.options else game.system.options() + GameLanguage.options(game.system, GameSettings[game].language) +
-                        Resolution.options(game.system, GameSettings[game].resolution, GameSettings[game].performance()) + GameSettings[game].patches(game.system) + GameSettings[game].view(game.system) +
+                        (saving ?: sharpness) + GameSettings[game].patches(game.system) + GameSettings[game].view(game.system) +
                         CoreChoice.options(core) +
                         // The console's start-up screen, from the player's own file, unless its switch is off; never in a room.
                         StartupScreens.options(game.system, core, online != null) + listOfNotNull(CoreChoice.controller(core, game.system)?.let { "kestrel_device" to it.toString() }) +
@@ -412,6 +416,8 @@ object Session {
                 Native.volume(Prefs.volume)
                 surface?.let(Native::surface)
                 applySettings()
+                BatterySaver.started(game, online != null, lowered)
+                if (Prefs.keepReplay && online == null) startReplay(game)
                 if (online != null && this@Session.online === online) {
                     Native.speed(1f)
                     Native.room(online.room)
@@ -510,6 +516,7 @@ object Session {
                         savesChanged++
                     }
                 }
+                BatterySaver.tick(game, online != null)
                 val now = Native.frames()
                 val at = System.nanoTime()
                 rate = (now - frames) * 1e9f / (at - time)
@@ -643,6 +650,7 @@ object Session {
         Reports.playing(null)
         AppLog.write("game", "leaving the ${game.system.label} game" + if (!running) " before it started" else if (since != 0L) " after ${(System.currentTimeMillis() - since) / 1000} s" else "")
         countTime()
+        BatterySaver.ended()
         App.playing = null
         DiscSwitch.forget()
         PictureAdjust.finish(save = false)
@@ -657,6 +665,7 @@ object Session {
                 shadersLent = false
                 withContext(Dispatchers.IO) {
                     if (keep && match == null) SaveStates.write(game.id, automatic = true)
+                    Replay.stop()
                     Native.stop()
                     ArcadeSets.release()
                     // A host's match ran on its own emulator, so what the match saved is its save now. A guest keeps nothing.
@@ -749,6 +758,38 @@ object Session {
                 val picture = Screenshots.take() ?: return@withContext "There's no picture to save yet."
                 Screenshots.save(picture, game.title)
             }
+        }
+    }
+
+    /** Battery saver started this game at the console's own resolution. */
+    private var lowered = false
+
+    /** The replay starts keeping this game's play, off the main thread, while it is still the one playing. */
+    private fun startReplay(game: Game) {
+        KestrelApp.scope.launch {
+            lock.withLock { if (App.playing?.id == game.id && stage == Stage.Playing && online == null) withContext(Dispatchers.IO) { Replay.start(game) } }
+        }
+    }
+
+    /** Keep a 30-second replay turned on or off in Settings: it starts or stops for the game being played. */
+    fun replaySetting(on: Boolean) {
+        Prefs.keepReplay = on
+        val game = App.playing
+        if (on && game != null && stage == Stage.Playing && online == null) startReplay(game)
+        if (!on) KestrelApp.scope.launch(Dispatchers.IO) { Replay.drop() }
+    }
+
+    /** Battery saver changed in Settings or the game's settings while it plays. */
+    fun batterySetting() {
+        val game = App.playing ?: return
+        if (stage == Stage.Playing) BatterySaver.changed(game, online != null)
+    }
+
+    /** Save the last 30 seconds: the replay as a video in Movies/Kestrel Lab, with a word for the player. */
+    fun saveReplay() {
+        KestrelApp.scope.launch {
+            App.notice = "Saving the replay…"
+            App.notice = withContext(Dispatchers.IO) { Replay.save() }
         }
     }
 

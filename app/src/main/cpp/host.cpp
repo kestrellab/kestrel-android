@@ -10,6 +10,7 @@
 #include <android/log.h>
 #include <android/native_window_jni.h>
 #include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 #include <algorithm>
 #include <atomic>
@@ -192,6 +193,7 @@ public:
         const double step = sourceRate / outRate * (1.0 + nudge);
         uint64_t write = head.load(std::memory_order_relaxed);
         const uint64_t limit = tail.load(std::memory_order_acquire) + capacity;
+        const bool tapOn = tapping.load(std::memory_order_relaxed);
         for (size_t i = 0; i < frames; i++) {
             for (int c = 0; c < 2; c++) {
                 history[0][c] = history[1][c];
@@ -201,15 +203,21 @@ public:
             }
             // Cubic (Hermite) between the two middle samples.
             while (position < 1.0) {
-                if (write < limit) {
+                if (write < limit || tapOn) {
                     const float t = float(position);
+                    int16_t made[2];
                     for (int c = 0; c < 2; c++) {
                         const float a = history[0][c], b = history[1][c], d = history[2][c], e = history[3][c];
                         const float m0 = (d - a) * 0.5f, m1 = (e - b) * 0.5f;
                         const float v = b + t * (m0 + t * ((3 * (d - b) - 2 * m0 - m1) + t * (2 * (b - d) + m0 + m1)));
-                        ring[(write % capacity) * 2 + c] = int16_t(std::clamp(v, -32768.0f, 32767.0f));
+                        made[c] = int16_t(std::clamp(v, -32768.0f, 32767.0f));
                     }
-                    write++;
+                    if (write < limit) {
+                        ring[(write % capacity) * 2] = made[0];
+                        ring[(write % capacity) * 2 + 1] = made[1];
+                        write++;
+                    }
+                    if (tapOn) keep(made);
                 }
                 position += step;
             }
@@ -223,7 +231,34 @@ public:
     bool muted = false; // the frames run-ahead plays out of sight; the game's thread only
     std::atomic<int> peak{0}; // loudest sample so far, for the self-test
 
+    // The replay's copy of what is heard (emulation/Replay.kt), at the device's rate: only while one is kept.
+    std::atomic<bool> tapping{false};
+    int rate() const { return outRate; }
+    // Up to `frames` of it into `out`, oldest first; how many. From the replay's thread.
+    size_t take(int16_t *out, size_t frames) {
+        const uint64_t read = tapTail.load(std::memory_order_relaxed);
+        const size_t count = size_t(std::min<uint64_t>(frames, tapHead.load(std::memory_order_acquire) - read));
+        for (size_t i = 0; i < count; i++) {
+            out[i * 2] = tap[((read + i) % tapCapacity) * 2];
+            out[i * 2 + 1] = tap[((read + i) % tapCapacity) * 2 + 1];
+        }
+        tapTail.store(read + count, std::memory_order_release);
+        return count;
+    }
+
 private:
+    static constexpr uint64_t tapCapacity = 65536;
+    std::vector<int16_t> tap = std::vector<int16_t>(tapCapacity * 2);
+    std::atomic<uint64_t> tapHead{0}, tapTail{0};
+    // The game's thread: a full copy (the replay stopped reading) loses the newest, not what is being read.
+    void keep(const int16_t made[2]) {
+        const uint64_t at = tapHead.load(std::memory_order_relaxed);
+        if (at - tapTail.load(std::memory_order_acquire) >= tapCapacity) return;
+        tap[(at % tapCapacity) * 2] = made[0];
+        tap[(at % tapCapacity) * 2 + 1] = made[1];
+        tapHead.store(at + 1, std::memory_order_release);
+    }
+
     static constexpr uint64_t capacity = 16384;
 
     void aim() {
@@ -387,6 +422,7 @@ public:
     }
 
     void close() {
+        stopRecording();
         detach();
         if (coreContext != EGL_NO_CONTEXT) {
             eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -516,48 +552,143 @@ public:
                 glViewport(at.x, sh - at.y - vh, vw, vh);
                 glScissor(at.cutX, sh - at.cutY - at.cutH, at.cutW, at.cutH);
                 glEnable(GL_SCISSOR_TEST);
-                const float across = float(turn & 1 ? vh : vw), down = float(turn & 1 ? vw : vh);
-                const float partX = frame.drawn3d ? float(frame.width) / float(targetWidth) : 1.0f;
-                const float partY = frame.drawn3d ? float(frame.height) / float(targetHeight) : 1.0f;
-                if (effect > 0 && effect <= 6) {
-                    const Look &look = ready(effect);
-                    glUseProgram(look.program);
-                    // The frame before, for the soft LCD; the same frame until there is one of the same size.
-                    glActiveTexture(GL_TEXTURE1);
-                    glBindTexture(GL_TEXTURE_2D, trail && before && beforeWidth == texWidth && beforeHeight == texHeight && beforeWide == texWide
-                        ? before : frame.drawn3d ? targetColour : texture);
-                    glActiveTexture(GL_TEXTURE0);
-                    glUniform1i(look.picture, 0);
-                    glUniform1i(look.before, 1);
-                    // Pictures of 480 lines or more are drawn on a grid of half as many, or a quarter, so the lines stay the
-                    // size of the console's own.
-                    float part = 1.0f;
-                    while (!twoScreens && frame.height * part > 300) part *= 0.5f;
-                    glUniform2f(look.grid, frame.width * part, frame.height * part);
-                    glUniform2f(look.output, across, down);
-                    glUniform1i(look.turn, turn);
-                    glUniform1i(look.swapped, frame.wide && !frame.drawn3d);
-                    glUniform1i(look.unlit, unlit);
-                    glUniform1i(look.flipped, frame.drawn3d && upward);
-                    glUniform2f(look.part, partX, partY);
-                } else {
-                    glUseProgram(program);
-                    glUniform2f(sizeSlot, float(frame.width), float(frame.height));
-                    glUniform2f(scaleSlot, std::max(1.0f, across / float(frame.width)), std::max(1.0f, down / float(frame.height)));
-                    glUniform1i(turnSlot, turn);
-                    glUniform1i(swapSlot, frame.wide && !frame.drawn3d);
-                    glUniform1i(smoothSlot, smooth || frame.drawn3d);
-                    glUniform1i(flipSlot, frame.drawn3d && upward);
-                    glUniform2f(partSlot, partX, partY);
-                }
-                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                paint(frame, vw, vh, trail);
             }
             glDisable(GL_SCISSOR_TEST);
         }
         eglSwapBuffers(display, surface);
+        if (recSurface != EGL_NO_SURFACE) recordFrame(frame, aspect); // the shape it was shown at
         rest();
     }
 
+    // ---- The replay (emulation/Replay.kt): the same picture again, smaller, into the video encoder's surface ----------
+
+    // Starts drawing into `next` (the encoder's surface, `width` by `height`), or stops with null. On the game's thread.
+    bool record(ANativeWindow *next, int width, int height) {
+        stopRecording();
+        if (!next) return true;
+        prepare();
+        // A configuration the encoder can take, if there is one; else the screen's.
+        EGLConfig recordable = config;
+        const EGLint want[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
+                               EGL_BLUE_SIZE, 8, EGL_RECORDABLE_ANDROID, EGL_TRUE, EGL_NONE};
+        EGLint count = 0;
+        if (!eglChooseConfig(display, want, &recordable, 1, &count) || count < 1) recordable = config;
+        for (const EGLConfig tried : {recordable, config}) {
+            recSurface = eglCreateWindowSurface(display, tried, next, nullptr);
+            if (recSurface == EGL_NO_SURFACE) continue;
+            if (eglMakeCurrent(display, recSurface, recSurface, context)) break;
+            eglDestroySurface(display, recSurface);
+            recSurface = EGL_NO_SURFACE;
+            if (tried == config) break;
+        }
+        if (recSurface == EGL_NO_SURFACE) {
+            LOG("the replay's surface couldn't be drawn on: %x", eglGetError());
+            ANativeWindow_release(next);
+            back();
+            rest();
+            return false;
+        }
+        // The encoder never holds the game back: a picture it has no room for is left out.
+        eglSwapInterval(display, 0);
+        if (!program) build();
+        recWindow = next;
+        recWidth = width;
+        recHeight = height;
+        recLast = -1;
+        back();
+        rest();
+        return true;
+    }
+
+    void stopRecording() {
+        if (recSurface != EGL_NO_SURFACE) {
+            if (eglGetCurrentSurface(EGL_DRAW) == recSurface) eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            eglDestroySurface(display, recSurface);
+            recSurface = EGL_NO_SURFACE;
+            back();
+            rest();
+        }
+        if (recWindow) {
+            ANativeWindow_release(recWindow);
+            recWindow = nullptr;
+        }
+    }
+
+    // The replay's clock (the host's, without the time paused), set before each picture is drawn.
+    double recordAt = 0;
+
+private:
+    // The picture just shown, fitted into the encoder's surface, at most 30 a second, stamped with the replay's clock.
+    void recordFrame(const Frame &frame, double shown) {
+        if (!frame.width || !frame.height || recordAt < recLast + 1.0 / 30 - 0.002) return;
+        if (!eglMakeCurrent(display, recSurface, recSurface, context)) return;
+        recLast = recordAt;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDisable(GL_SCISSOR_TEST);
+        glViewport(0, 0, recWidth, recHeight);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        int pw = recWidth, ph = int(std::lround(recWidth / shown));
+        if (ph > recHeight) { ph = recHeight; pw = int(std::lround(recHeight * shown)); }
+        glViewport((recWidth - pw) / 2, (recHeight - ph) / 2, pw, ph);
+        glBindTexture(GL_TEXTURE_2D, frame.drawn3d ? targetColour : texture);
+        paint(frame, pw, ph, effect == 5 && !frame.drawn3d);
+        using Stamp = EGLBoolean (*)(EGLDisplay, EGLSurface, EGLnsecsANDROID);
+        static const auto stamp = reinterpret_cast<Stamp>(eglGetProcAddress("eglPresentationTimeANDROID"));
+        if (stamp) stamp(display, recSurface, EGLnsecsANDROID(recordAt * 1e9));
+        eglSwapBuffers(display, recSurface);
+        back();
+    }
+
+    // Our own context on the screen again, when there is one.
+    void back() { if (surface != EGL_NO_SURFACE) eglMakeCurrent(display, surface, surface, context); }
+
+    ANativeWindow *recWindow = nullptr;
+    EGLSurface recSurface = EGL_NO_SURFACE;
+    int recWidth = 0, recHeight = 0;
+    double recLast = -1;
+
+    // The picture, `vw` by `vh` where the viewport is, with the screen effect. The frame's texture is bound.
+    void paint(const Frame &frame, int vw, int vh, bool trail) {
+        const float across = float(turn & 1 ? vh : vw), down = float(turn & 1 ? vw : vh);
+        const float partX = frame.drawn3d ? float(frame.width) / float(targetWidth) : 1.0f;
+        const float partY = frame.drawn3d ? float(frame.height) / float(targetHeight) : 1.0f;
+        if (effect > 0 && effect <= 6) {
+            const Look &look = ready(effect);
+            glUseProgram(look.program);
+            // The frame before, for the soft LCD; the same frame until there is one of the same size.
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, trail && before && beforeWidth == texWidth && beforeHeight == texHeight && beforeWide == texWide
+                ? before : frame.drawn3d ? targetColour : texture);
+            glActiveTexture(GL_TEXTURE0);
+            glUniform1i(look.picture, 0);
+            glUniform1i(look.before, 1);
+            // Pictures of 480 lines or more are drawn on a grid of half as many, or a quarter, so the lines stay the
+            // size of the console's own.
+            float part = 1.0f;
+            while (!twoScreens && frame.height * part > 300) part *= 0.5f;
+            glUniform2f(look.grid, frame.width * part, frame.height * part);
+            glUniform2f(look.output, across, down);
+            glUniform1i(look.turn, turn);
+            glUniform1i(look.swapped, frame.wide && !frame.drawn3d);
+            glUniform1i(look.unlit, unlit);
+            glUniform1i(look.flipped, frame.drawn3d && upward);
+            glUniform2f(look.part, partX, partY);
+        } else {
+            glUseProgram(program);
+            glUniform2f(sizeSlot, float(frame.width), float(frame.height));
+            glUniform2f(scaleSlot, std::max(1.0f, across / float(frame.width)), std::max(1.0f, down / float(frame.height)));
+            glUniform1i(turnSlot, turn);
+            glUniform1i(swapSlot, frame.wide && !frame.drawn3d);
+            glUniform1i(smoothSlot, smooth || frame.drawn3d);
+            glUniform1i(flipSlot, frame.drawn3d && upward);
+            glUniform2f(partSlot, partX, partY);
+        }
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+public:
     int left = 0, top = 0, right = 0, bottom = 0;
     bool smooth = false;
     GLuint target = 0;              // where a core that uses the graphics chip draws
@@ -1183,6 +1314,17 @@ public:
     std::atomic<int> aheadNews{0};        // what run-ahead has to tell the player: 1 stepped down, 2 too slow, 3 can't go back, 4 no states, 5 the emulator gave up on the game
     int ahead = 0, aheadSlow = 0, aheadMisses = 0;
     std::atomic<uint64_t> frames{0};
+    // Battery saver (emulation/BatterySaver.kt): at most about 30 pictures a second shown of a 50 or 60 a second game,
+    // which still makes every frame. And how many the game loop has shown, for the self-test.
+    std::atomic<bool> capped{false};
+    std::atomic<uint64_t> presented{0};
+    double shownRate() const { return capped && fps > 40 ? fps / 2 : fps; }
+    // The replay's clock: the device's, in seconds, without the time the game was paused.
+    std::atomic<double> pausedAt{0}, pausedFor{0};
+    double clock() const {
+        const double at = pausedAt.load();
+        return (at > 0 ? at : now()) - pausedFor.load();
+    }
     std::string coreName;
     double aspect = 4.0 / 3.0, fps = 60;
     // A game on several discs (a .m3u): how its emulator changes them, when it can. The extended interface begins with the
@@ -1317,6 +1459,11 @@ public:
         {
             std::lock_guard<std::mutex> hold(lock);
             running = on;
+            if (!on && pausedAt.load() == 0) pausedAt = now();
+            if (on && pausedAt.load() > 0) {
+                pausedFor = pausedFor.load() + now() - pausedAt.load();
+                pausedAt = 0;
+            }
         }
         sound.silent = !on;
         wake.notify_all();
@@ -1605,7 +1752,10 @@ public:
         return out;
     }
 
-    void present(bool changed) { picture.draw(frame, aspect, changed); }
+    void present(bool changed) {
+        picture.recordAt = clock();
+        picture.draw(frame, aspect, changed);
+    }
 
 private:
     // Keeps this moment for rewinding.
@@ -1857,7 +2007,7 @@ private:
         if (uses3d) picture.makeTarget(std::max(av.geometry.max_width, moving ? 1920u : 0u), std::max(av.geometry.max_height, moving ? 1440u : 0u));
         geometry(av.geometry);
         fps = av.timing.fps > 1 ? av.timing.fps : 60;
-        picture.rate(fps);
+        picture.rate(shownRate());
         sound.open(av.timing.sample_rate);
     }
 
@@ -1930,8 +2080,11 @@ private:
             // Running fast, the screen only needs its own rate. And when the screen can't keep up, pictures are left
             // out, down to ten a second, before the game or its sound slows.
             const bool late = time > next + 0.03;
-            if (drawn && time - shown > (late ? 0.1 : pace > 1.01f ? 1.0 / 70 : 0.0)) {
+            // Battery saver: every other picture of a 50 or 60 a second game.
+            const double gap = late ? 0.1 : pace > 1.01f ? 1.0 / 70 : capped.load(std::memory_order_relaxed) && fps > 40 ? 0.025 : 0.0;
+            if (drawn && time - shown > gap) {
                 present(true);
+                presented++;
                 shown = now();
             }
             if (frames % 300 == 0) flush();
@@ -2524,7 +2677,7 @@ JNI(void, surface)(JNIEnv *env, jobject, jobject surface) {
     host->call([window, &host] {
         host->picture.attach(window);
         if (!window) return;
-        host->picture.rate(host->fps);
+        host->picture.rate(host->shownRate());
         host->present(true);
     });
 }
@@ -2642,6 +2795,42 @@ JNI(jboolean, load)(JNIEnv *env, jobject, jstring path) { auto host = game(); re
 JNI(jfloat, rate)(JNIEnv *, jobject) { auto host = game(); return host ? jfloat(host->fps) : 0; }
 JNI(jlong, frames)(JNIEnv *, jobject) { auto host = game(); return host ? jlong(host->frames.load()) : 0; }
 // How many of the console's frames the loop runs in the time of one, out of an online room (which keeps 1).
+// Battery saver: about half the pictures shown of a 50 or 60 a second game, which still makes every frame.
+JNI(void, cap)(JNIEnv *, jobject, jboolean on) {
+    auto host = game();
+    if (!host || host->capped == bool(on)) return;
+    host->capped = on;
+    host->call([&host] { host->picture.rate(host->shownRate()); });
+}
+JNI(jlong, shown)(JNIEnv *, jobject) { auto host = game(); return host ? jlong(host->presented.load()) : 0; }
+JNI(jfloat, aspect)(JNIEnv *, jobject) {
+    auto host = game();
+    return host ? jfloat(host->picture.turn & 1 ? 1.0 / host->aspect : host->aspect) : 0;
+}
+
+// The replay (emulation/Replay.kt): the picture drawn into the encoder's surface too, and the sound copied, or neither.
+JNI(jboolean, record)(JNIEnv *env, jobject, jobject surface, jint width, jint height) {
+    auto host = game();
+    if (!host) return false;
+    ANativeWindow *window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
+    bool ok = false, ran = false;
+    host->call([&] { ran = true; ok = host->picture.record(window, width, height); });
+    if (!ran && window) ANativeWindow_release(window);
+    host->sound.tapping = ok && window;
+    return ok;
+}
+JNI(jint, recordSound)(JNIEnv *env, jobject, jshortArray into) {
+    auto host = game();
+    if (!host) return 0;
+    const jsize room = env->GetArrayLength(into) / 2;
+    std::vector<int16_t> taken(size_t(room) * 2);
+    const size_t count = host->sound.take(taken.data(), size_t(room));
+    if (count) env->SetShortArrayRegion(into, 0, jsize(count * 2), taken.data());
+    return jint(count);
+}
+JNI(jint, recordRate)(JNIEnv *, jobject) { auto host = game(); return host ? host->sound.rate() : 0; }
+JNI(jdouble, recordClock)(JNIEnv *, jobject) { auto host = game(); return host ? host->clock() : 0; }
+
 JNI(jfloat, pace)(JNIEnv *, jobject) { auto host = game(); return host ? std::max(0.1f, host->speed.load()) : 0; }
 JNI(jint, peak)(JNIEnv *, jobject) { auto host = game(); return host ? host->sound.peak.load() : 0; }
 // The shared log's file for the emulator's lines (emulation/AppLog.kt), opened once.

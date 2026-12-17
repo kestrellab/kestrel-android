@@ -52,6 +52,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
@@ -518,6 +519,9 @@ private fun PauseCard(game: Game) {
                     }
                     ActionRow {
                         Action(Icons.Rounded.PhotoCamera, "Screenshot", Modifier.weight(1f)) { Session.screenshot() }
+                        // Keep a 30-second replay (Settings › Playing): the last half minute as a video.
+                        if (com.samgoldsteinm.kestrellab.emulation.Replay.held && !room)
+                            Action(Icons.Rounded.Videocam, "Save last 30 seconds", Modifier.weight(1f)) { Session.saveReplay() }
                         // Local players only: in a room each device is its own player.
                         if (!room && Pads.seats().size > 1) Action(Icons.Rounded.SwapHoriz, "Pass Player 1", Modifier.weight(1f)) {
                             Pads.passPlayerOne()?.let { App.notice = "Player 1: $it" }
@@ -710,7 +714,8 @@ private fun ButtonsPanel(game: Game, back: () -> Unit) {
     }
     if (active != null) {
         Txt("${active.name}: what each button does", 14f, weight = 600, colour = Wafer.copy(alpha = 0.6f), modifier = Modifier.padding(top = 10.dp))
-        val jobs = listOf(Option(0, "Nothing")) + consoleButtons(system).map { Option(it.first, it.second) } + Option(com.samgoldsteinm.kestrellab.emulation.Pad.FAST, "Fast forward while held")
+        val jobs = listOf(Option(0, "Nothing")) + consoleButtons(system).map { Option(it.first, it.second) } + Option(com.samgoldsteinm.kestrellab.emulation.Pad.FAST, "Fast forward while held") +
+            Option(com.samgoldsteinm.kestrellab.emulation.Pad.REPLAY, "Save the last 30 seconds", "With Keep a 30-second replay on")
         PadSource.entries.forEach { source ->
             PickRow(source.label, jobs, active.job(source)) { job -> Mappings.update(active.copy(jobs = active.jobs + (source to job))) }
         }

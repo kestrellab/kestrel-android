@@ -162,7 +162,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "features-after" -> featuresAfter(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -2485,6 +2485,222 @@ object SelfTest {
         check("the game's page says how it ran here", wait(10) { shown("Usually ") && shown("fps") }, seen("Usually") ?: seen("Play it for"))
         check("with a verdict", shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Well.words) || shown(com.samgoldsteinm.kestrellab.emulation.HowItRuns.Verdict.Slow.words), seen(" here"))
         shot("68-how-it-runs"); App.back(); delay(700)
+    }
+
+    /**
+     * The power part ("power"): battery saver and the 30-second replay. Battery saver on the PSP test program, Off, On and
+     * Automatic with a warm device made up by its test hook: the resolution it starts with, the notice, about half the
+     * pictures shown, and the game's own pace and frame rate unchanged. The replay on the NES test program: saved from the
+     * pause menu and a shortcut into Movies/Kestrel Lab, its length, its picture and sound tracks, and a picture from it
+     * in the program's blue. Then the new settings, upright and sideways.
+     */
+    private suspend fun power() {
+        library()
+        batterySaverTest()
+        replayTest()
+        powerSettings()
+    }
+
+    private suspend fun batterySaverTest() {
+        val saver = com.samgoldsteinm.kestrellab.emulation.BatterySaver
+        val psp = Library.games.firstOrNull { it.system == GameSystem.Psp && it.fileName.startsWith("selftest") }
+            ?: return check("the PSP test program is there", false)
+        val key = "ppsspp_internal_resolution"
+        val was = Prefs.batterySaver
+        GameSettings.change(psp) { copy(performance = null, resolution = null, batterySaver = null) }
+        /** Frames made and pictures shown a second, over four seconds. */
+        suspend fun rates(): Pair<Double, Double> {
+            val frames = Native.frames(); val shown = Native.shown(); val began = System.nanoTime()
+            delay(4000)
+            val seconds = (System.nanoTime() - began) / 1e9
+            return (Native.frames() - frames) / seconds to (Native.shown() - shown) / seconds
+        }
+        suspend fun start(): Map<String, String>? {
+            App.notice = null
+            Session.play(psp, fresh = true)
+            if (!wait(90) { Session.stage != Session.Stage.Loading } || Session.stage != Session.Stage.Playing) { leave(); return null }
+            return Native.options().toList().chunked(2).filter { it.size == 2 }.associate { it[0] to it[1] }
+        }
+        try {
+            saver.testThermal = android.os.PowerManager.THERMAL_STATUS_NONE
+            saver.testLowBattery = false
+            Prefs.batterySaver = com.samgoldsteinm.kestrellab.emulation.BatterySaving.Off
+            val off = start() ?: return check("the PSP test program starts", false, Session.problem)
+            check("battery saver off: the PSP starts at its usual resolution", off[key] == "960x544", off[key])
+            delay(3000)
+            val (madeOff, shownOff) = rates()
+            check("and it is not on", !saver.active)
+            say("battery saver off: %.1f frames a second made, %.1f shown".format(madeOff, shownOff))
+            leave()
+
+            Prefs.batterySaver = com.samgoldsteinm.kestrellab.emulation.BatterySaving.On
+            val on = start() ?: return check("the PSP test program starts with battery saver on", false, Session.problem)
+            check("battery saver on: the PSP starts at the console's own resolution", on[key] == "480x272", on[key])
+            check("it says so", wait(5) { App.notice?.startsWith("Battery saver is on") == true }, App.notice)
+            shot("80-battery-saver-on")
+            delay(1000)
+            val (madeOn, shownOn) = rates()
+            say("battery saver on: %.1f frames a second made, %.1f shown".format(madeOn, shownOn))
+            check("the game keeps its pace and speed", Native.pace() == 1f && Session.speed == 1f && Native.rate() > 59f, "${Native.pace()}, ${Native.rate()}")
+            check("it makes as many frames as with battery saver off", madeOn >= madeOff * 0.8, "%.1f against %.1f".format(madeOn, madeOff))
+            // Only where it makes more than 40 a second does leaving pictures out apply.
+            check("about 30 pictures a second are shown", shownOn <= 34.0 && (madeOn < 42 || shownOn < madeOn * 0.7), "%.1f of %.1f".format(shownOn, madeOn))
+            leave()
+
+            Prefs.batterySaver = com.samgoldsteinm.kestrellab.emulation.BatterySaving.Auto
+            val cool = start() ?: return check("the PSP test program starts with battery saver automatic", false, Session.problem)
+            check("automatic, the device cool and the battery fine: the usual resolution", cool[key] == "960x544" && !saver.active, cool[key])
+            delay(2000)
+            saver.testThermal = android.os.PowerManager.THERMAL_STATUS_MODERATE
+            check("the device warm: it comes on by itself while the game plays", wait(12) { saver.active }, saver.active)
+            check("with a notice that says why", wait(3) { App.notice?.contains("the device is warm") == true }, App.notice)
+            shot("81-battery-saver-warm")
+            delay(1000)
+            val (madeWarm, shownWarm) = rates()
+            say("battery saver warm: %.1f frames a second made, %.1f shown".format(madeWarm, shownWarm))
+            check("and the game keeps its pace", Native.pace() == 1f && madeWarm >= madeOff * 0.8, "%.1f, pace ${Native.pace()}".format(madeWarm))
+            leave()
+            check("it is off once the game ends", !saver.active)
+            val warmStart = start()
+            check("started warm, the PSP is at its own resolution", warmStart?.get(key) == "480x272", warmStart?.get(key))
+            leave()
+
+            saver.testThermal = android.os.PowerManager.THERMAL_STATUS_NONE
+            saver.testLowBattery = true
+            check("a low battery not charging turns it on too", saver.reason(psp) == "the battery is low", saver.reason(psp))
+            check("never in an online room", saver.resolution(psp, room = true, chosen = mapOf(key to "960x544")) == null)
+            val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" }
+            check("and not for a light console", nes != null && saver.reason(nes) == null)
+            GameSettings.change(psp) { copy(batterySaver = com.samgoldsteinm.kestrellab.emulation.BatterySaving.Off) }
+            check("a game's own Off wins", saver.reason(psp) == null)
+        } finally {
+            saver.testThermal = null
+            saver.testLowBattery = null
+            Prefs.batterySaver = was
+            GameSettings.change(psp) { copy(batterySaver = null) }
+        }
+    }
+
+    private suspend fun replayTest() {
+        val replay = com.samgoldsteinm.kestrellab.emulation.Replay
+        val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("the NES test program is there", false)
+        val resolver = KestrelApp.context.contentResolver
+        val videos = android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        fun clips(): List<Uri> = resolver.query(videos, arrayOf(android.provider.MediaStore.Video.Media._ID),
+            "${android.provider.MediaStore.Video.Media.RELATIVE_PATH} LIKE ?", arrayOf("Movies/${replay.FOLDER}%"), null)?.use { rows ->
+            buildList { while (rows.moveToNext()) add(android.content.ContentUris.withAppendedId(videos, rows.getLong(0))) }
+        }.orEmpty()
+        /** A saved clip: its length in seconds, its tracks' kinds and the colour in the middle of a picture from its middle. */
+        fun look(uri: Uri): Triple<Double, List<String>, Int> {
+            val tracks = android.media.MediaExtractor().run {
+                try { setDataSource(KestrelApp.context, uri, null); (0 until trackCount).map { getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME).orEmpty() } }
+                finally { release() }
+            }
+            val reader = android.media.MediaMetadataRetriever()
+            return try {
+                reader.setDataSource(KestrelApp.context, uri)
+                val length = (reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0) / 1000.0
+                val picture = reader.getFrameAtTime((length * 500_000).toLong(), android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                Triple(length, tracks, picture?.let { colourAt(it, it.width / 2f, it.height / 2f) } ?: 0)
+            } finally { reader.release() }
+        }
+        val before = withContext(Dispatchers.IO) { clips() }
+        val made = mutableListOf<Uri>()
+        try {
+            Prefs.keepReplay = false
+            Session.play(nes, fresh = true)
+            if (!wait(30) { Session.stage == Session.Stage.Playing }) return check("the NES test program starts", false, Session.problem)
+            delay(2000)
+            check("with Keep a 30-second replay off, nothing is recorded", !replay.running)
+            val plain = Native.frames()
+            Session.replaySetting(true)
+            check("turned on, the replay starts", wait(10) { replay.running }, replay.running)
+            delay(12_000)
+            check("about 12 seconds are kept", replay.keptSeconds() in 9.0..14.0, replay.keptSeconds())
+            check("the game keeps its pace", Native.pace() == 1f && Native.frames() > plain + 300, Native.frames() - plain)
+            Session.pause(); delay(1500)
+            check("the pause menu offers Save last 30 seconds", shown("Save last 30 seconds"), seen("Save last"))
+            shot("82-replay-pause-menu")
+            check("Save last 30 seconds is pressed", press("Save last 30 seconds"))
+            check("it is saved", wait(20) { App.notice?.startsWith("Saved the last") == true }, App.notice)
+            val first = withContext(Dispatchers.IO) { clips() }.filter { it !in before }
+            made += first
+            check("one video is in Movies, Kestrel Lab", first.size == 1, first.size)
+            first.firstOrNull()?.let { uri ->
+                val (length, tracks, colour) = withContext(Dispatchers.IO) { look(uri) }
+                check("as long as the time played (12 s)", length in 9.0..14.5, length)
+                check("with a picture track and a sound track", "video/avc" in tracks && "audio/mp4a-latm" in tracks, tracks)
+                check("and the test program's blue in its picture", blue(colour), "#%06X".format(colour))
+            }
+            Session.resume(); delay(1500)
+            // The shortcut, with a clip made shorter than what is kept, so the oldest is left out as after 30 seconds.
+            replay.seconds = 5.0
+            Prefs.shortcutsShown = true
+            Prefs.shortcutSlots = Shortcut.write(listOf(Shortcut.Replay, Shortcut.Save, Shortcut.Load, Shortcut.FastForward))
+            TouchControls.setFullView(nes.system, true)
+            delay(2500)
+            shot("83-replay-shortcut")
+            App.notice = null
+            check("Save last 30 seconds on the strip saves", press(Shortcut.Replay.label) && wait(20) { App.notice?.startsWith("Saved the last") == true }, App.notice)
+            val second = withContext(Dispatchers.IO) { clips() }.filter { it !in before && it !in made }
+            made += second
+            second.firstOrNull()?.let { uri ->
+                val (length, tracks, colour) = withContext(Dispatchers.IO) { look(uri) }
+                check("only the last of it: the oldest is left out", length in 3.5..5.5, length)
+                check("again with both tracks and the blue", tracks.size == 2 && blue(colour), "$tracks, #%06X".format(colour))
+            } ?: check("a second video is there", false)
+            replay.seconds = 30.0
+            Prefs.shortcutSlots = ""
+            Prefs.setConsoleChoice("display", nes.system, null)
+            leave()
+            check("after the game, what was kept can still be saved", replay.held && !replay.running, "${replay.held}, ${replay.running}")
+            App.quickMenu = true; delay(1500)
+            check("from the quick menu", shown("Save the last 30 seconds"), seen("Save the last"))
+            shot("84-replay-quick-menu")
+            App.quickMenu = false; delay(700)
+            Session.replaySetting(false)
+            check("turned off, nothing is kept", wait(5) { !replay.held && !replay.running })
+        } finally {
+            replay.seconds = 30.0
+            Prefs.keepReplay = false
+            if (App.playing != null) leave()
+            // Only the videos this test made.
+            withContext(Dispatchers.IO) { made.forEach { runCatching { resolver.delete(it, null, null) } } }
+        }
+    }
+
+    /** The new rows, upright and sideways: Settings › Display (battery saver), Settings › Playing (replay), a PSP game's own. */
+    private suspend fun powerSettings() {
+        val activity = screen ?: return
+        val psp = Library.games.firstOrNull { it.system == GameSystem.Psp && it.fileName.startsWith("selftest") }
+        try {
+            for ((side, turn) in listOf("upright" to android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+                    "sideways" to android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)) {
+                activity.requestedOrientation = turn
+                delay(3000)
+                Prefs.settingsPart = SettingsPart.Display
+                App.open(Page.Settings); delay(1500)
+                check("Settings › Display has Battery saver ($side)", shown("Battery saver"))
+                swipe(0.45f)
+                shot("85-battery-saver-setting-$side")
+                App.back(); delay(700)
+                Prefs.settingsPart = SettingsPart.Playing
+                App.open(Page.Settings); delay(1500)
+                check("Settings › Playing has Keep a 30-second replay ($side)", shown("Keep a 30-second replay"))
+                shot("87-replay-setting-$side")
+                App.back(); delay(700)
+                if (psp != null) {
+                    App.open(Page.GameSettings(psp.id)); delay(1500)
+                    check("a PSP game's own settings have Battery saver ($side)", shown("Battery saver"))
+                    shot("88-battery-saver-game-$side")
+                    App.back(); delay(700)
+                }
+            }
+        } finally {
+            activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            Prefs.settingsPart = SettingsPart.Display
+            delay(2000)
+        }
     }
 
     /** Adjust picture (smaller and moved) and ambient glow, seen in the pixels of the screen. */

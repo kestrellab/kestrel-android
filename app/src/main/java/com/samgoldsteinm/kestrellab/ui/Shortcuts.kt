@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
@@ -55,6 +56,7 @@ val Shortcut.icon: ImageVector? get() = when (this) {
     Shortcut.Load -> Icons.Rounded.Upload
     Shortcut.FastForward -> Icons.Rounded.FastForward
     Shortcut.Screenshot -> Icons.Rounded.PhotoCamera
+    Shortcut.Replay -> Icons.Rounded.Videocam
     Shortcut.Menu -> Icons.Rounded.Menu
 }
 
@@ -70,6 +72,7 @@ private fun Shortcut.works(game: Game) = when (this) {
     Shortcut.Load -> game.system.states && Session.online == null
     Shortcut.FastForward -> Session.online == null
     Shortcut.Screenshot, Shortcut.Menu -> true
+    Shortcut.Replay -> com.samgoldsteinm.kestrellab.emulation.Replay.held
 }
 
 private fun Shortcut.run(game: Game) {
@@ -84,6 +87,7 @@ private fun Shortcut.run(game: Game) {
         }
         Shortcut.FastForward -> Session.changeSpeed(if (Session.speed == 1f) 2f else 1f)
         Shortcut.Screenshot -> Session.screenshot()
+        Shortcut.Replay -> Session.saveReplay()
         Shortcut.Menu -> Session.pause()
     }
 }
