@@ -66,11 +66,11 @@ object OnlinePlay {
     /**
      * This device's build of a console's emulator (docs/online-cores.md, section 1): the core, its revision from the scripts in cores,
      * the patch set every app has the same (`k1`, or `k2` where it changed: MAME, whose rooms run its interpreted CPU cores with
-     * -nodrc since mame-0003 took that line; Nintendo 64, Saturn and GameCube, built with nothing fused since 2026-12-17, and
+     * -nodrc since mame-0003 took that line, and `k3` since mame-0004 numbers its disabled timers; Nintendo 64, Saturn and GameCube, built with nothing fused since 2026-12-17, and
      * Nintendo 64's room clock and seed, mupen64plus_next-0003) and the processor mode. Only interpreters here so far.
      */
     fun build(system: GameSystem): String? = BuildConfig.CORE_REVISIONS.split(',').firstOrNull { it.startsWith("${system.core}=") }
-        ?.substringAfter('=')?.let { "${system.core}_libretro@$it+${if (system in patchSetK2) "k2" else "k1"}:interp" }
+        ?.substringAfter('=')?.let { "${system.core}_libretro@$it+${if (system == GameSystem.Arcade) "k3" else if (system in patchSetK2) "k2" else "k1"}:interp" }
     private val patchSetK2 = setOf(GameSystem.Arcade, GameSystem.N64, GameSystem.Saturn, GameSystem.GameCube)
 
     /** The room, while there is one. */

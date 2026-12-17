@@ -242,7 +242,7 @@ stella-0001 for the iOS 18 SDK, Android's for its compiler) don't count, and eac
 | `neoGeo` | geolith @ b165a0df, interp | small, to be measured | `geolith_system_type` as the host's | same BIOS |
 | `neoGeoCD` | the same | large | the same | the same, and the disc |
 | `msx` | blueMSX @ 75de53a3, interp | small | `bluemsx_msxtype` fixed by the host | Android has no core yet; its machine files must be the same everywhere |
-| `arcade` | mame @ cbcc8281, 0001 to 0003, interp | large | software lists, mouse, cheats, button profiles, boot to OSD off; rotation internal | on in Android (2026-12-16): the package is the set's NVRAM files by name (MAME's mame/nvram/<set>/), checked by state every 600 frames, clock by KESTREL_NETPLAY_RTC; contentKey `mame:<set>:<sha256 of the set's and its parent, BIOS and device sets' CRC-32s present, sorted, hex, one a line>`. E:\Kestrel\notes\arcade-online-android.md. The iPhone and PC need 0003 |
+| `arcade` | `mame_libretro@cbcc8281+k3:interp`: 0001 to 0004 | large | software lists, mouse, cheats, button profiles, boot to OSD off; rotation internal | on in Android (2026-12-16): the package is the set's NVRAM files by name (MAME's mame/nvram/<set>/), checked by state every 600 frames, clock by KESTREL_NETPLAY_RTC; contentKey `mame:<set>:<sha256 of the set's and its parent, BIOS and device sets' CRC-32s present, sorted, hex, one a line>`. E:\Kestrel\notes\arcade-online-android.md. The iPhone and PC need 0003 |
 | `ps1` | pcsx_rearmed @ 7b0e8f8f, interp | large (small way while builds are the same) | `pcsx_rearmed_drc=disabled`; `pcsx_rearmed_bios=HLE` for now | on in Android and Windows, the small way, memory card with the state; the interpreter's speed on real phones to be seen |
 | `saturn` | `mednafen_saturn_libretro@673f3e5b+k2:interp`: 0001, nothing fused | large | `kestrel_rtc` the room's clock | same BIOS; Yabause is never matched with Beetle; speed on Android. `k2` because Android's builds before 2026-12-17 fused (k1) |
 | `n64` | `mupen64plus_next_libretro@15bada85+k2:interp`: 0003, nothing fused, no fast-math. Android and the PC play rooms on a second copy (Android's libmupen64plus_next_online_libretro.so); the label still names the core | large | cached interpreter, RSP hle, GLideN64, `ThreadedRenderer` False, those below, `kestrel_rtc` and `kestrel_seed` | speed on Android; whether the picture ever feeds back into the game |
@@ -288,8 +288,12 @@ had 791 and keeps them, with its recompiler; rooms load the second copy, `-ffp-c
 -fno-unsafe-math-optimizations` (its makefile adds no fast-math for 64-bit ARM). The iPhone builds with clang too, which
 fuses unless told not to: it needs the same flags for these three. MAME (cores/build-mame.sh) too: `ARCHOPTS=-ffp-contract=off`
 on every compile line; the old build had 34,660 fused multiply-adds among 14.4 million instructions; the Arcade
-self-test's speed line is the check that it costs nothing measurable. Its label stays `mame_libretro@cbcc8281+k2:interp`,
-as no Android build with k2 had been released.
+self-test's speed line is the check that it costs nothing measurable. Its label was `mame_libretro@cbcc8281+k2:interp`.
+
+**MAME, 2026-12-17, k3** (mame-0004, from the PC): MAME saves every timer's index, but numbered only the running ones, so a
+disabled timer kept leftover memory there and two identical machines wrote different states (Space Invaders: 114 bytes,
+rooms stopped at the first check). The disabled timers are numbered too and a new timer starts at 0; loading and playing are
+unchanged. A k2 build still writes leftover bytes, so it never meets a k3 one: `mame_libretro@cbcc8281+k3:interp` on every app.
 
 **If an interpreter is too slow on a device**, that device doesn't list the build. The message then says so, instead of
 offering a match that stutters for everybody.
