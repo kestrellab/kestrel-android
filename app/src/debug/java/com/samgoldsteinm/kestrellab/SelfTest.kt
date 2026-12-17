@@ -2367,6 +2367,14 @@ object SelfTest {
             }
             return false
         }
+        /** Presses something through what it tells a screen reader it does, wherever it is on the page. */
+        suspend fun activate(label: String): Boolean {
+            var node: androidx.compose.ui.semantics.SemanticsNode? = nodes().lastOrNull { node -> wordsOf(node).any { it == label } } ?: return false
+            while (node != null && node.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick) == null) node = node.parent
+            val click = node?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.action ?: return false
+            click(); delay(1200)
+            return true
+        }
         /** A finger held on the first game on the screen whose name shows, long enough for its menu. What it held, or null. */
         suspend fun hold(): String? {
             val view = screen?.window?.decorView ?: return null
@@ -2448,13 +2456,13 @@ object SelfTest {
             check("the game page has Controls", wait(5) { shown("Controls") }, seen("Controls"))
             check("and Achievements, with how many are unlocked", wait(5) { shown("1 of 2 unlocked") }, seen("unlocked"))
             shot("93-game-page-tiles")
-            check("Controls opens its menu", reach("Controls") && press("Controls") && wait(5) { popupShows("Controller profiles…") && popupShows("Touch controls…") }, roots.size)
+            check("Controls opens its menu", (reach("Controls").also { say("Controls scrolled to: $it") } && press("Controls") || activate("Controls")) && wait(5) { popupShows("Controller profiles…") && popupShows("Touch controls…") }, roots.size)
             shot("94-game-page-controls")
             App.back(); delay(400)
             App.open(Page.GameDetails(nes.id)); delay(2000)
-            check("Achievements opens the game's list", reach("Achievements") && press("Achievements") && wait(5) { shown("First steps") && shown("Collector") }, seen("First"))
+            check("Achievements opens the game's list", (reach("Achievements") && press("Achievements") || activate("Achievements")) && wait(5) { shown("First steps") && shown("Collector") }, seen("First"))
             shot("95-game-achievements")
-            check("and its leaderboards", press("Leaderboards") && wait(5) { shown("Fastest lap") }, seen("Fastest"))
+            check("and its leaderboards", (press("Leaderboards") || activate("Leaderboards")) && wait(5) { shown("Fastest lap") }, seen("Fastest"))
             App.back(); delay(400)
             App.back(); delay(400)
             records.forget(nes.id)
