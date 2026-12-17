@@ -25,6 +25,11 @@ case "${1:-}" in
   # PC-FX discs, read where they are (cores/files.c). Also listed in build-more.sh, which no workflow builds it from.
   mednafen_pcfx) url=https://github.com/libretro/beetle-pcfx-libretro; rev=c1650bad5fbdcc3c3ccd45e29e3983e1ccf16cff; build=make
               disc=1 ;;
+  # Commodore 64, VIC-20, PET, Plus/4 and C128: VICE, one source, one core per machine, with no Commodore ROMs inside
+  # (patches vice-0002 and vice-0003): the player's own come from system/vice/<machine> and system/vice/DRIVES.
+  vice_x64sc)
+              url=https://github.com/libretro/vice-libretro;        rev=9dba3735d988a857a596cabcc0281ad20bcc90e4; patchset=vice
+              args=("EMUTYPE=${1#vice_}") ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1

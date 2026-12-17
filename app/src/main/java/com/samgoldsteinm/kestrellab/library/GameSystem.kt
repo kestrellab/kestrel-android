@@ -5,6 +5,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.samgoldsteinm.kestrellab.KestrelApp
 
+/**
+ * VICE's settings for every Commodore, as on the iPhone: keys as they are named, not where they sit; the joystick in the
+ * second port, where most games read it; Select a menu key of its own, Start Return; nothing drawn over the picture.
+ */
+private val vice = mapOf("vice_keyboard_keymap" to "symbolic", "vice_read_vicerc" to "disabled", "vice_statusbar_startup" to "disabled",
+    "vice_mapper_reset" to "---", "vice_mapper_statusbar" to "---", "vice_mapper_vkbd" to "---", "vice_mapper_select" to "RETROK_F1",
+    "vice_mapper_start" to "RETROK_RETURN", "vice_floppy_write_protection" to "disabled", "vice_joyport" to "2")
+
 /** A console's place on the iPhone app's colour arc, from teal to rose. */
 private fun arc(place: Float) = 0.47f + 0.48f * place / 17f
 
@@ -137,6 +145,11 @@ enum class GameSystem(
     // NEC's last console: its discs, read where they are, with the player's own pcfx.rom.
     PcFx("pcfx", "PC-FX", "PC-FX", "mednafen_pcfx", emptySet(), 1f, arc(5.25f), "NEC_-_PC-FX", 1994),
 
+    // Home computers after the MSX, as the iPhone lists them, each with its keyboard. Endings several of them share (.dsk,
+    // .tap, .d88) are in Computers, which tells them apart. VICE plays the Commodores, with the player's own ROMs.
+    C64("c64", "Commodore 64", "C64", "vice_x64sc", setOf("d64", "d71", "d80", "d81", "d82", "g64", "g41", "x64", "t64", "p00", "d6z", "d7z", "d8z",
+        "g6z", "g4z", "x6z", "nbz", "d2m", "d4m", "tcrt"), 0.71f, 0.11f, "Commodore_-_64", 1982, vice),
+
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),
     Pico8("pico8", "PICO-8", "PICO-8", "fake08", setOf("p8"), 1f, 0.22f, "", 2015),
@@ -186,7 +199,7 @@ enum class GameSystem(
     val experimental: Boolean get() = this == Switch || this == Switch2
 
     /** A home computer: it has a keyboard, drawn on the screen when there is no real one. */
-    val computer get() = this == Msx
+    val computer get() = this == Msx || this in Computers.systems
 
     /** The controller the console is told it has, in libretro's numbers: for PlayStation, the one with sticks. */
     val controller: Int? get() = if (this == Ps1) (2 shl 8) or 5 else null
@@ -233,11 +246,14 @@ enum class GameSystem(
             return if ("switch2" in plain || plain == "ns2" || plain.startsWith("ns2")) Switch2 else Switch
         }
 
-        /** The consoles a file with this ending may be for, beyond the one its ending names: a Switch game's may be the Switch 2's. */
-        fun alsoFor(ending: String): List<GameSystem> = if (ending.lowercase() in Switch.extensions) listOf(Switch2) else emptyList()
+        /**
+         * The consoles a file with this ending may be for, beyond the one its ending names: a Switch game's may be the Switch
+         * 2's, and a .dsk or .tap any of the computers that use one.
+         */
+        fun alsoFor(ending: String): List<GameSystem> = if (ending.lowercase() in Switch.extensions) listOf(Switch2) else Computers.choices(ending.lowercase())
 
         /** Games of consoles that are coming later: counted when a folder is added, so nothing goes missing silently. */
-        val comingLater = setOf("32x", "d64", "adf", "tap", "tzx")
+        val comingLater = setOf("32x", "adf", "tzx")
 
         private fun hsb(h: Float, s: Float, v: Float) = Color.hsv(((h % 1f) + 1f) % 1f * 360f, s, v)
     }

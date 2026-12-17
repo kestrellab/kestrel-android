@@ -28,6 +28,8 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
   blueMSX (MSX): https://github.com/libretro/blueMSX-libretro, its own zlib-style licence, with parts under the GPL;
     C-BIOS, a free MSX BIOS, with it (BSD-2-Clause).
   Beetle PC-FX, from Mednafen (PC-FX): https://github.com/libretro/beetle-pcfx-libretro, GPL-2.0-or-later
+  VICE (Commodore 64, VIC-20, PET, Plus/4, Commodore 128): https://github.com/libretro/vice-libretro, GPL-2.0-or-later,
+    built without Commodore's ROMs (cores/patches/vice-*)
   melonDS (Nintendo DS): https://github.com/libretro/melonDS, GPL-3.0
   PokeMini (Pokémon Mini, with its free BIOS): https://github.com/libretro/PokeMini, GPL-3.0
   FreeIntv (Intellivision): https://github.com/libretro/FreeIntv, GPL-2.0-or-later

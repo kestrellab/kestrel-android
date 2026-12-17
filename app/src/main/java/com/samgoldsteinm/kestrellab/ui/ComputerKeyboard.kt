@@ -30,8 +30,8 @@ import com.samgoldsteinm.kestrellab.emulation.ComputerKeys
 import com.samgoldsteinm.kestrellab.library.GameSystem
 
 /**
- * A home computer's keyboard over the game (MSX), opened with the keyboard button. A PC layout with a top row of the
- * machine's own keys. Shift, Ctrl and GRAPH stay down after a tap until the next key, so one finger can type a capital or
+ * A home computer's keyboard over the game, opened with the keyboard button. A PC layout with a top row of the machine's
+ * own keys (the MSX's), or of function keys. Shift, Ctrl and GRAPH stay down after a tap until the next key, so one finger can type a capital or
  * a Ctrl combination; a second tap lets go. With a controller, the d-pad moves between keys, A presses one, B closes it.
  */
 object ComputerKeyboard {
@@ -55,12 +55,18 @@ object ComputerKeyboard {
 
     private fun letters(text: String) = text.map { Key(it.uppercase(), it.code) }
 
+    private val commodores = setOf("c64", "vic20", "c128", "plus4", "pet")
+
     fun rows(system: GameSystem): List<List<Key>> {
         val k = ComputerKeys
         // blueMSX: STOP is End, SELECT Page Up, HOME Home, GRAPH Left Alt (as on the iPhone).
-        val top = listOf(Key("Esc", k.ESCAPE)) + (1..5).map { Key("F$it", k.F1 + it - 1) } + listOf(
+        val top = if (system == GameSystem.Msx) listOf(Key("Esc", k.ESCAPE)) + (1..5).map { Key("F$it", k.F1 + it - 1) } + listOf(
             Key("STOP", k.END, 1.3f), Key("SEL", k.PAGE_UP), Key("HOME", k.HOME, 1.3f), Key("INS", k.INSERT), Key("DEL", k.DELETE),
             Key("GRAPH", k.LEFT_ALT, 1.4f, sticky = true))
+            // The other computers take a PC's keys for their own, each as its emulator names them: on a Commodore, Esc is
+            // RUN/STOP and Ctrl the Commodore key (VICE); on a Spectrum, Ctrl is Symbol Shift (Fuse).
+            else listOf(Key(if (system.id in commodores) "STOP" else "Esc", k.ESCAPE, 1.2f)) + (1..8).map { Key("F$it", k.F1 + it - 1) } +
+                listOf(Key("HOME", k.HOME, 1.3f), Key("INS", k.INSERT), Key("DEL", k.DELETE), Key("Alt", k.LEFT_ALT, 1.2f, sticky = true))
         val numbers = listOf(Key("`", '`'.code)) + letters("1234567890") + listOf(Key("-", '-'.code), Key("=", '='.code), Key("⌫", k.BACKSPACE, 1.6f))
         val upper = listOf(Key("Tab", k.TAB, 1.4f)) + letters("qwertyuiop") + listOf(Key("[", '['.code), Key("]", ']'.code), Key("\\", '\\'.code, 1.2f))
         val home = listOf(Key("Caps", k.CAPS, 1.6f)) + letters("asdfghjkl") + listOf(Key(";", ';'.code), Key("'", '\''.code), Key("Return", k.RETURN, 2f))

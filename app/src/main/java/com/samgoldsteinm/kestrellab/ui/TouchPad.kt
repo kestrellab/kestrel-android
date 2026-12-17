@@ -161,6 +161,9 @@ internal fun faces(system: GameSystem, wii: WiiController? = null): Faces =
     GameSystem.Msx -> Faces(listOf(Pad.B to "2", Pad.A to "1"), select = null, start = null)
     // Its pad's six buttons, III II I below and IV V VI above, as Beetle PC-FX reads them.
     GameSystem.PcFx -> Faces(listOf(Pad.X to "III", Pad.B to "II", Pad.A to "I", Pad.Y to "IV", Pad.L to "V", Pad.R to "VI"), start = "RUN")
+    // The home computers' joysticks: one fire button; Select and Start are keys the games ask for (VICE's F1 and Return,
+    // PUAE's Esc and Return). The keyboard button opens the rest.
+    GameSystem.C64 -> Faces(listOf(Pad.B to "FIRE"), select = "F1", start = "RETURN")
     GameSystem.Sg1000 -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null, start = "PAUSE")
     GameSystem.MasterSystem -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = "RESET", start = "PAUSE")
     GameSystem.GameGear -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null)

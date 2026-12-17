@@ -304,6 +304,10 @@ object Session {
                     }
                     val saves = File(context.filesDir, "Saves").apply { mkdirs() }
                     val own = if (CoreChoice.ownFolder(core)) File(saves, game.id).apply { mkdirs() } else saves
+                    // A computer writes to its disks as it is played: each game plays from a copy of its own in its folder, kept
+                    // from one play to the next, as on the iPhone. The player's own file is never written to.
+                    val working = if (game.system !in com.samgoldsteinm.kestrellab.library.Computers.workingCopies) null
+                        else File(own, game.fileName.substringAfterLast('/')).also { if (!it.isFile) it.writeBytes(data) }
                     // For the few emulators that only open files: a copy that lasts as long as the game is being played.
                     val content = File(context.cacheDir, "Playing").apply { deleteRecursively(); mkdirs() }
                     // The emulator tells a CreatiVision game from a ColecoVision one by this, whatever the player's file is called.
@@ -368,8 +372,8 @@ object Session {
                     Achievements.prepare(game.system, online != null)
                     // The same start, with another save folder and save file and more options: a large console's match.
                     val begin = { folder: String, battery: String, more: Array<String> ->
-                        Native.start("lib${core}_libretro.so", data,
-                            if (disc) GameFiles.FOLDER + (discList ?: file) else staged?.path ?: "${saves.path}/${game.id}.$ending",
+                        Native.start("lib${core}_libretro.so", if (working != null) ByteArray(0) else data,
+                            if (disc) GameFiles.FOLDER + (discList ?: file) else staged?.path ?: working?.path ?: "${saves.path}/${game.id}.$ending",
                             // blueMSX reads its machines straight from the folder it is given; the others add their own name.
                             if (game.system == GameSystem.Msx) File(system, "bluemsx").path else system.path,
                             folder, battery, content.path, options + more, online != null)

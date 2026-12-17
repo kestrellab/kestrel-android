@@ -682,7 +682,7 @@ object SelfTest {
             // Played on 64-bit ARM only, and only in builds that have their emulators: the features part checks what they say.
             if (system.experimental) { say("${system.label} was not tried: its emulator runs on 64-bit ARM only, with the player's own keys"); continue }
             if (system == GameSystem.Xbox) { say("Xbox was not tried: its emulator needs Vulkan, which this emulator lacks, and there is no program of our own for it"); continue }
-            if (system == GameSystem.PcFx) { say("${system.label} is tried in the computers part"); continue }
+            if (system == GameSystem.PcFx || system in com.samgoldsteinm.kestrellab.library.Computers.systems) { say("${system.label} is tried in the computers part"); continue }
             // An arcade game is found by MAME's name for its set: ours is a program for the Space Invaders board.
             val game = Library.games.firstOrNull { it.system == system && (it.fileName.startsWith("selftest") || system == GameSystem.Arcade && it.fileName == "invaders.zip") }
             if (game == null) say("$system was not tried") else if (system in thorough) play(game) else tryOut(game)
@@ -1323,7 +1323,7 @@ object SelfTest {
         library()
         // A fresh install's window can be made again in its first seconds; the first game waits for that to pass.
         delay(8000)
-        val systems = listOf(GameSystem.PcFx)
+        val systems = GameSystem.entries.filter { it == GameSystem.PcFx || it in com.samgoldsteinm.kestrellab.library.Computers.systems }
         for (system in systems) {
             val game = Library.games.firstOrNull { it.system == system && it.fileName.startsWith("selftest") }
             check("${system.label}: our test file is found as one of its games", game != null, Library.games.filter { it.fileName.startsWith("selftest") }
@@ -1353,6 +1353,9 @@ object SelfTest {
             // Memory it spoiled would show here, by the game that spoiled it, rather than in the next.
             Runtime.getRuntime().gc(); delay(1500)
         }
+        // Played without its ROMs in a test, the C64 would only be guessed at: the message names all three.
+        check("the C64 names its three ROMs", SystemFiles.missing(GameSystem.C64)?.let { it.contains("kernal-901227-03.bin") && it.contains("basic-901226-01.bin") &&
+            it.contains("chargen-901225-01.bin") } == true, SystemFiles.missing(GameSystem.C64))
         // A computer's keyboard, on the first that plays our program: over the game, upright and sideways.
         val keyed = played.firstOrNull() ?: return
         Session.play(keyed, fresh = true)

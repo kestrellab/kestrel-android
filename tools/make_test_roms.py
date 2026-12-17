@@ -781,6 +781,7 @@ def pcfx_track() -> bytes:
 COMPUTERS = {
     "PC-FX/selftest.cue": lambda: cue("fx.bin", "MODE1/2048"),
     "PC-FX/fx.bin": pcfx_track,
+    "selftest.d64": lambda: bytes(174848),
 }
 
 

@@ -652,7 +652,7 @@ object Library {
             (SystemFiles.has("${SystemFiles.PS2}/${found.name}") || runCatching { SystemFiles.keep(found.uri, found.name) }.getOrDefault(false))) return emptyList()
         // The folder it is in, from the path Android gives a document.
         // In the cloud that says nothing, and the folders' names have to do more: the nearest one that names a console.
-        val folder = if (found.cloud) found.folders.lastOrNull { GameSystem.forFolder(it) != null || Discs.forFolder(it) != null }.orEmpty()
+        val folder = if (found.cloud) found.folders.lastOrNull { GameSystem.forFolder(it) != null || Discs.forFolder(it) != null || Computers.forFolder(it) != null }.orEmpty()
             // A file of the app's own (Kestrel Lab's Games folder): its folder is in its path.
             else if (found.uri.scheme == "file") File(found.uri.path.orEmpty()).parentFile?.name.orEmpty()
             else found.uri.lastPathSegment.orEmpty().substringBeforeLast('/', "").substringAfterLast('/').substringAfterLast(':')
@@ -680,6 +680,8 @@ object Library {
                 }
                 null -> if (ArcadeSets.notIncluded(found.name, items) != null) { tally.arcade = ArcadeSets.notIncluded(found.name, items); return emptyList() }
             }
+            // A DOS game is its zip as a whole, played as it is (DOSBox Pure opens it).
+            if (Computers.isDos(inside.map { it.first }, folder)) return listOf(make(found, null, found.name, GameSystem.of("dos")!!, found.size))
             val games = inside.mapNotNull { (name, size) ->
                 val short = name.substringAfterLast('/')
                 val system = consoleOf(short, folder, size, found.cloud || found.disc) { open(found.uri, name) } ?: return@mapNotNull null
@@ -736,6 +738,8 @@ object Library {
         if (extension == "md" || extension == "bin") if (looksLikeGenesis(open)) return GameSystem.Genesis
         // With no folder named for a console, the lists of cartridges may know the file.
         // Only a small file on the device is read whole for that: never one in the cloud, nor a track beside a disc's sheet.
+        // An ending several home computers share: by the folder, else by the file's first bytes, read only where that is cheap.
+        if (extension in Computers.endings) return Computers.consoleOf(extension, folder, size) { if (dear) null else open().use { it.readNBytes(64) } }
         if (extension in GameSystem.sharedExtensions) return GameSystem.forFolder(folder)
             ?: if (dear || size !in 1..Identify.SHARED_LIMIT) null else runCatching { Identify.consoleByChecksum(open) }.getOrNull()
         return if (extension == "md") null else GameSystem.forName(name)?.let { GameSystem.inFolder(it, folder) }

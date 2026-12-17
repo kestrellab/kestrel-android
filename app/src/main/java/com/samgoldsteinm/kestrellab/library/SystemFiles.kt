@@ -81,6 +81,12 @@ object SystemFiles {
         SystemFile("MSX2PEXT.rom", GameSystem.Msx, false, "Its extension, with the one above").size("16 KB"),
         SystemFile("PANASONICDISK.rom", GameSystem.Msx, false, "Its disk drive's, with the two above").size("16 KB"),
         SystemFile("pcfx.rom", GameSystem.PcFx, true, "The console's startup program").size("1 MB"),
+        // The home computers' own ROMs, where their emulators look: VICE in vice/<machine>, AppleWin in applewin.
+        SystemFile("vice/C64/kernal-901227-03.bin", GameSystem.C64, true, "The C64's KERNAL", "kernal-901227-03.bin").size("8 KB"),
+        SystemFile("vice/C64/basic-901226-01.bin", GameSystem.C64, true, "The C64's BASIC", "basic-901226-01.bin").size("8 KB"),
+        SystemFile("vice/C64/chargen-901225-01.bin", GameSystem.C64, true, "The C64's characters", "chargen-901225-01.bin").size("4 KB"),
+        SystemFile("vice/DRIVES/dos1541ii-251968-03.bin", GameSystem.C64, false, "The 1541-II disk drive's own program, for disks, on the C64, VIC-20 and Plus/4",
+            "dos1541ii-251968-03.bin", "dos1541-325302-01+901229-05.bin").size("16 KB"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),
@@ -167,9 +173,11 @@ object SystemFiles {
             if (has("sega_101.bin") || has("mpr-17933.bin")) return null
             "mpr-17933.bin (American and European games) or sega_101.bin (Japanese games)"
         } else {
-            all.filter { it.system == system && it.needed && !has(it.name) }.ifEmpty { return null }.joinToString(" and ") { it.name }
+            // By the name the player knows it by, not the folder its emulator keeps it in (vice/C64/...).
+            all.filter { it.system == system && it.needed && !has(it.name) }.ifEmpty { return null }.joinToString(" and ") { it.name.substringAfterLast('/') }
         }
-        return "${system.label} games need a file from the console itself: $names. If you have yours, add it in Settings, under System files."
+        val machine = if (system.computer) "computer" else "console"
+        return "${system.label} games need a file from the $machine itself: $names. If you have yours, add it in Settings, under System files."
     }
 
     /** Keeps a copy of one of the player's files. Off the main thread. False when it isn't a file any console uses. */
