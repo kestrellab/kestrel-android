@@ -58,6 +58,8 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         var pinged = 0L
         var welcomed = false
         var hello = false
+        /** A joiner's 10 hello waits for its lobby hello signal to be ahead of it (sayHelloSoon). */
+        var helloLater = false
         var ready = false
         var inGame = false
 
@@ -135,6 +137,8 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private var attached = false
     private var accepted = false
     private var greeted = false
+    /** When this joiner's lobby hello signal went out (now()); 0 before. */
+    private var greetedAt = 0L
     private var frameRate = 60.0
     private var joinBy = now() + 30 * SECOND
     /** The joiner: the host can change emulator (its welcome said v 2), and this device is waiting for its second welcome. */
@@ -662,12 +666,44 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         for ((id, message) in messages) run { lobby.signal(id, message) }
     }
 
+    /**
+     * The joiner's 10 hello, once its path to the host is open. In a lobby room it goes 300 ms after the lobby's hello
+     * signal (which says "v": 3), so the host never meets this device's 10 first and takes it for an older app.
+     */
+    private fun sayHelloSoon(player: Player) {
+        fun ripe() = !lobbyRoom || (greetedAt != 0L && now() - greetedAt >= 300 * SECOND / 1000)
+        if (ripe()) return sayHello(player)
+        if (player.helloLater) return
+        player.helloLater = true
+        run {
+            val until = now() + 10 * SECOND
+            while (true) {
+                Thread.sleep(50)
+                synchronized(lock) {
+                    if (closed || players[player.slot] !== player || player.hello) return@run
+                    if (ripe() || now() > until) return@run sayHello(player)
+                }
+            }
+        }
+    }
+
+    private fun sayHello(player: Player) {
+        if (player.hello) return
+        player.hello = true
+        player.waiting.addLast(message(HELLO, 0) + name.toByteArray())
+        if (lobbyHost) player.waiting.addLast(statusMessage())
+        // Why this device can't play, once said, stays what the player reads.
+        if (!lobbyHost || myStatus == "checking" || myStatus == "ready") tell(if (lobbyHost) "In ${player.name}'s room${if (player.relayed) " through the relay" else ""}" else
+            "Connected to ${player.name}${if (player.relayed) " through the relay" else ""}. Receiving the game…")
+    }
+
     /** The joiner: ready to connect, and where to find this device. */
     private fun answer() {
         val to = synchronized(lock) {
             // In a lobby this device connects first, game or not, so the host sees how it is getting on.
             if (closed || !(accepted || lobbyHost) || !gathered || greeted) return
             greeted = true
+            greetedAt = now()
             players[0]?.until = now() + 25 * SECOND
             hostId ?: return
         }
@@ -802,14 +838,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             when (kind) {
                 PROBE, ANSWER -> {
                     if (kind == PROBE) socket.send(from, relayed, packet(ANSWER, 0))
-                    if (!hosting && !player.hello) {
-                        player.hello = true
-                        player.waiting.addLast(message(HELLO, 0) + name.toByteArray())
-                        if (lobbyHost) player.waiting.addLast(statusMessage())
-                        // Why this device can't play, once said, stays what the player reads.
-                        if (!lobbyHost || myStatus == "checking" || myStatus == "ready") tell(if (lobbyHost) "In ${player.name}'s room${if (player.relayed) " through the relay" else ""}" else
-                            "Connected to ${player.name}${if (player.relayed) " through the relay" else ""}. Receiving the game…")
-                    }
+                    if (!hosting && !player.hello) sayHelloSoon(player)
                 }
                 PING_PACKET -> if (body.remaining() >= 8) { val stamp = body.getLong(); send(player, packet(PONG_PACKET, 8) { putLong(stamp) }) }
                 PONG_PACKET -> if (body.remaining() >= 8) {
