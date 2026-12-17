@@ -318,10 +318,13 @@ fun Player(game: Game) {
             }
             Readout(at)
         }
-        if ((Session.online != null || com.samgoldsteinm.kestrellab.emulation.LinkCable.status != null) && Session.stage == Session.Stage.Playing && !Session.paused)
+        val inLobby = Session.online != null && lobbyShowing(com.samgoldsteinm.kestrellab.emulation.OnlinePlay.status)
+        if ((Session.online != null || com.samgoldsteinm.kestrellab.emulation.LinkCable.status != null) && Session.stage == Session.Stage.Playing && !Session.paused && !inLobby)
             RoomBadge(Modifier.align(Alignment.TopCenter).offset(y = with(density) { maxOf(top, statusTop).toDp() } + 10.dp))
         // Achievement challenges under way, and the offer to drop a screen effect the game can't keep up with.
         if (Session.stage == Session.Stage.Playing && !Session.paused) InGameNotes(game, Modifier.align(Alignment.TopCenter).offset(y = with(density) { top.toDp() } + 10.dp))
+        // The room's lobby, over the waiting game, until the host's Start (docs/online-cores.md, section 7).
+        if (inLobby && Session.stage == Session.Stage.Playing && !Session.paused) com.samgoldsteinm.kestrellab.emulation.OnlinePlay.status?.let { RoomLobby(it) }
         AnimatedVisibility(Session.stage == Session.Stage.Loading, enter = fadeIn(tween(0)), exit = fadeOut(tween(220))) { Loading(game) }
         if (Session.stage == Session.Stage.Failed) GameProblem(game)
         // A game that stops making pictures: the watchdog's question, over everything but the menus.

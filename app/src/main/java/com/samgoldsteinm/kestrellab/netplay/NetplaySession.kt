@@ -11,6 +11,7 @@ import kotlin.math.ceil
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,7 +30,11 @@ import kotlinx.serialization.json.put
  * [before], [pads], the frame, [after]. The socket's thread, the lobby's, a 15 ms ticker and the emulation thread share one lock,
  * and nothing that can wait for the network happens while it is held.
  */
-class NetplaySession private constructor(private val hosting: Boolean, name: String, private val wanted: String?, game: GameDescription?, address: String) {
+class NetplaySession private constructor(private val hosting: Boolean, name: String, private val wanted: String?, game: GameDescription?, address: String,
+                                         /** The lobby's version this device speaks: below 3 only for the self-test's stand-in for an older app. */
+                                         private val version: Int = LOBBY_VERSION) {
+    /** A room with a lobby: everyone joins first, then the host presses Start. */
+    private val lobbyRoom = version >= LOBBY_VERSION
     private val name = name.trim().take(40).ifEmpty { "Android" }
     private val lock = Any()
     private val work = Executors.newCachedThreadPool { task -> Thread(task, "netplay-work").apply { isDaemon = true } }
@@ -55,6 +60,23 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         var hello = false
         var ready = false
         var inGame = false
+
+        // The lobby (docs/online-cores.md, section 7), the host's.
+        /** The controller this player has: their place in the game, which is their slot (seats aren't moved). */
+        val seat get() = slot
+        /** Message 23's, as last sent. */
+        var lobbyStatus = "checking"
+        var builds = emptyList<String>()
+        var device = ""
+        var need: String? = null
+        /** A lobby app: said so in its lobby hello or by sending 23. */
+        var lobbyApp = false
+        /** When it said 10 hello without a word of the lobby yet; 0 otherwise. */
+        var helloAt = 0L
+        /** In the game under way: seated at Start, or let in after it. */
+        var admitted = false
+        /** On the way out (removed, or an older app): not listed. */
+        var leaving = false
 
         // Messages that must arrive, in order.
         var sent = 0
@@ -119,6 +141,24 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private var twoWay = false
     private var waitingForBuild = false
 
+    // ---- The lobby (docs/online-cores.md, section 7) --------------------------------------------------------------
+
+    /** The joiner: the host's welcome said v 3, so everyone waits in its lobby until its Start. */
+    private var lobbyHost = false
+    /** The host has pressed Start (a joiner: the host's 22 said so). An older app's room is under way from the start. */
+    private var begun = hosting && !lobbyRoom
+    /** The build the room plays on, chosen at Start. */
+    private var roomBuild: String? = null
+    /** The joiner: its own 23, and the room as the host's last 22 listed it. */
+    private var myStatus = "checking"
+    private var myBuilds = emptyList<String>()
+    private var myNeed: String? = null
+    private var seats = emptyList<LobbySeat>()
+    /** The joiner: the host has started the game with this device (its 12 or 20 came). */
+    private var admittedHere = false
+    /** The host: the last 22 sent, so it goes again only when something changed. */
+    private var lobbySent: String? = null
+
     // ---- Frames ----------------------------------------------------------------------------------------------------
 
     private var generation = 0
@@ -138,8 +178,6 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private var syncing = false
     /** The host's state is to be taken before its next frame (a large console's: its save package). */
     private var take = false
-    /** A large console: a match has started, and no one else can join until the host starts again. */
-    private var started = false
     /** A large console: the start to make here before the next frame (generation, saves, clock), and whether it is made. */
     private var restartFor: Triple<Int, Map<String, ByteArray>, Long>? = null
     private var selfReady = false
@@ -193,23 +231,151 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         welcome()
     }
 
-    /** The joiner's game is open, with the host's options: connect. */
-    fun accept() {
+    /**
+     * The joiner's game is open, with the host's options: connect. `builds` are the emulator builds this device has for the
+     * console, its own first: in a lobby they go to the host as this device's 23 "ready".
+     */
+    fun accept(builds: List<String> = emptyList()) {
         synchronized(lock) {
             if (closed || hosting || accepted || players[0] == null) return
             accepted = true
             syncing = true
-            log("the host's game is open here: connecting")
+            log(if (lobbyHost) "the host's game is open here" else "the host's game is open here: connecting")
+            if (lobbyHost && myStatus != "ready") setStatus("ready", builds, null)
             show()
         }
         answer()
     }
 
+    /**
+     * The joiner, in a lobby: this device has the game and can play it. Its game opens only when the host's first 12 begin
+     * or 20 start arrives ([Lobby.waiting] turns false), and then [accept] (docs/online-cores.md, section 7).
+     */
+    fun ready(builds: List<String>) {
+        log("in the lobby: ready, with ${builds.joinToString().ifEmpty { "no build named" }}")
+        synchronized(lock) {
+            if (closed || hosting) return
+            setStatus("ready", builds, null)
+            show()
+        }
+    }
+
+    /** The joiner, in a lobby: welcomed by a host with a lobby (its welcome said v 3). */
+    val lobbied: Boolean get() = synchronized(lock) { lobbyHost }
+
+    /**
+     * The joiner, in a lobby: this device can't play yet, and stays in the room so the host sees why. `status` is message
+     * 23's (missing, file, bios, old), `need` the system file missing, `problem` what this player reads.
+     */
+    fun report(status: String, builds: List<String>, problem: String, need: String? = null) {
+        log("in the lobby, not ready: $status${need?.let { " ($it)" }.orEmpty()}")
+        synchronized(lock) {
+            if (closed || hosting) return
+            setStatus(status, builds, need)
+            tell(problem)
+        }
+    }
+
+    private fun setStatus(status: String, builds: List<String>, need: String?) {
+        myStatus = status
+        myBuilds = builds
+        myNeed = need
+        val host = players[0]
+        if (host != null && host.hello) host.waiting.addLast(statusMessage())
+    }
+
+    /** Message 23, this device's status in the lobby. */
+    private fun statusMessage(): ByteArray {
+        val json = buildJsonObject {
+            put("status", myStatus)
+            put("builds", buildJsonArray { myBuilds.forEach { add(it) } })
+            put("device", DEVICE)
+            myNeed?.let { put("need", it) }
+        }.toString().toByteArray()
+        return message(STATUS, json.size) { put(json) }
+    }
+
+    /**
+     * The host's Start (and a large console's Restart with everyone): everyone seated and ready plays, on the build they all
+     * have. Null once started; otherwise why not, for the player.
+     */
+    fun begin(): String? {
+        synchronized(lock) {
+            if (closed || !hosting) return null
+            val seated = players.filterNotNull().filter { !it.leaving }
+            if (seated.none { it.hello }) return "No one has joined yet. Give your friends the room code."
+            seated.firstOrNull { !it.hello || it.lobbyStatus != "ready" }?.let { return "${it.name} isn't ready yet." }
+            // Our own default if everyone has it, else the first of ours that everyone has: this device has only one.
+            val ours = listOfNotNull(game?.build)
+            val build = ours.firstOrNull { mine -> seated.all { player -> player.builds.any { it.equals(mine, ignoreCase = true) } } }
+            if (ours.isNotEmpty() && build == null) {
+                val apart = seated.filter { player -> ours.none { mine -> player.builds.any { it.equals(mine, ignoreCase = true) } } }
+                return "${apart.joinToString { it.name }} and you have no emulator in common for ${consoleName(game?.system)}."
+            }
+            if (begun && large() && seated.all { it.admitted }) return null
+            log("Start: ${seated.size + 1} players, on ${build ?: "the console's emulator"}${if (begun) " (again, with everyone)" else ""}")
+            begun = true
+            roomBuild = build
+            for (player in seated) player.admitted = true
+            tell(if (large()) "Starting the match…" else "Sending the game…")
+            again()
+            return null
+        }
+    }
+
+    /** The host, before Start: a player leaves the room (18 leave), told why by the lobby. */
+    fun remove(slot: Int) {
+        val player = synchronized(lock) { players.getOrNull(slot)?.takeIf { hosting && !it.inGame && !it.leaving } ?: return }
+        log("player ${slot + 1} is removed from the lobby")
+        refuse(player, "The host removed you from the room.")
+    }
+
+    /**
+     * An app from before the lobby (no "v": 3 in its hello signal), or a room that is the self-test's stand-in for one: for
+     * now it plays the old way, its hello starting the game at once (docs/online-cores.md, section 7).
+     */
+    private fun oldWay(from: Player) {
+        if (large() && begun && lobbyRoom) {
+            log("player ${from.slot + 1}'s app has no lobby, and the match has begun")
+            return refuse(from, "The match has begun. Ask the host to start again to join.")
+        }
+        if (lobbyRoom) log("player ${from.slot + 1}'s app has no lobby: it plays at once, the old way")
+        from.admitted = true
+        if (lobbyRoom && !begun) {
+            // That starts the room: whoever is ready in the lobby plays too.
+            begun = true
+            roomBuild = game?.build
+            for (player in players) if (player != null && player.hello && !player.leaving && player.lobbyStatus == "ready") player.admitted = true
+        }
+        tell(if (large()) "${from.name} joined. Starting the match…" else "${from.name} joined. Sending the game…")
+        again()
+    }
+
+    /** Off the lock: the lobby tells them why, then the room lets them go. */
+    private fun refuse(player: Player, why: String) {
+        synchronized(lock) { if (player.leaving) return; player.leaving = true; show() }
+        run {
+            lobby.signal(player.lobbyId, buildJsonObject { put("kind", "full"); put("why", why) })
+            // The lobby's word first: the room's goodbye says nothing of why.
+            Thread.sleep(400)
+            synchronized(lock) {
+                if (closed || players[player.slot] !== player) return@synchronized
+                goodbye(player)
+                players[player.slot] = null
+                show()
+            }
+        }
+    }
+
     /** The joiner can't play the host's game. `why` is for the host to read ("they don't have the game"), `problem` for here. */
     fun decline(why: String, problem: String? = null, code: String? = null) {
-        val to = synchronized(lock) { hostId }
+        val (to, connected) = synchronized(lock) { hostId to (players[0]?.path != null) }
         log("can't join: $why${code?.let { " (code $it)" }.orEmpty()}")
-        end(problem) { if (to != null) lobby.signal(to, buildJsonObject { put("kind", "no"); put("why", why); code?.let { put("code", it) } }) }
+        end(problem) {
+            if (to != null) lobby.signal(to, buildJsonObject { put("kind", "no"); put("why", why); code?.let { put("code", it) } })
+            // Connected already (a lobby's joiner): the host reads why before the goodbye, which says nothing of it.
+            if (connected) Thread.sleep(300)
+        }
     }
 
     /**
@@ -250,6 +416,8 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         val loading: Pair<Int, ByteArray>?
         synchronized(lock) {
             if (closed) return alone(game)
+            // The host's game waits in the lobby until Start, after a moment's running so that it has a state to give.
+            if (hosting && !begun && frame >= LOBBY_FRAMES) return 0
             taking = if (take) generation else -1
             take = false
             loading = arrived
@@ -348,7 +516,6 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             if (closed || taken != generation) return
             if (whole == null || whole.size > MAX_PACKAGE) {
                 for (player in players) if (player != null) { goodbye(player); players[player.slot] = null }
-                started = false
                 start(0, 1)
                 return tell("This game's saves are too large to start a match with")
             }
@@ -387,7 +554,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private fun stall(): Int {
         val now = now()
         if (stalled == 0L) stalled = now
-        if (!stallShown && now - stalled > 3 * SECOND / 2 && (hosting || accepted)) {
+        if (!stallShown && now - stalled > 3 * SECOND / 2 && (hosting || accepted) && (hosting || !lobbyHost || admittedHere)) {
             stallShown = true
             tell(
                 when {
@@ -404,7 +571,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private fun missing(): List<Player> {
         if (!hosting) return listOfNotNull(players[0])
         val next = confirmed + 1
-        return players.filterNotNull().filter { it.inGame && frameOf[it.slot][next % RING] != next }
+        return players.filterNotNull().filter { it.inGame && frameOf[it.seat][next % RING] != next }
     }
 
     // ---- The lobby -------------------------------------------------------------------------------------------------
@@ -446,8 +613,8 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             "left" -> {
                 val id = message.text("id")
                 val gone = synchronized(lock) {
-                    // Someone who left before answering. After that the connection itself tells.
-                    if (hosting) players.firstOrNull { it != null && it.lobbyId == id && it.path == null && it.until == 0L }?.let { players[it.slot] = null; tell("${it.name} left") }
+                    // Someone who left before connecting. After that the connection itself tells.
+                    if (hosting) players.firstOrNull { it != null && it.lobbyId == id && it.path == null }?.let { players[it.slot] = null; tell("${it.name} left") }
                     show()
                     !hosting && id == hostId && players[0]?.path == null
                 }
@@ -462,8 +629,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     private fun arrive(id: String, theirName: String) {
         val (full, why) = synchronized(lock) {
             if (closed) return
-            // A large console's match can't take anyone in: everyone started it together.
-            if (started) return@synchronized true to "The match has begun. Ask the host to start again to join."
+            // Late friends too: a large console's wait in the lobby for the host's Restart with everyone.
             val free = (1 until PLAYERS).firstOrNull { players[it] == null }
             if (free != null) {
                 players[free] = Player(free, id, theirName)
@@ -484,7 +650,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 log("welcoming player ${player.slot + 1} to ${describe(game)}")
                 player.lobbyId to buildJsonObject {
                     put("kind", "welcome")
-                    put("v", 2)
+                    put("v", minOf(version, LOBBY_VERSION))
                     put("slot", player.slot)
                     put("token", token)
                     put("game", game.json())
@@ -499,12 +665,13 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
     /** The joiner: ready to connect, and where to find this device. */
     private fun answer() {
         val to = synchronized(lock) {
-            if (closed || !accepted || !gathered || greeted) return
+            // In a lobby this device connects first, game or not, so the host sees how it is getting on.
+            if (closed || !(accepted || lobbyHost) || !gathered || greeted) return
             greeted = true
             players[0]?.until = now() + 25 * SECOND
             hostId ?: return
         }
-        run { lobby.signal(to, buildJsonObject { put("kind", "hello"); put("candidates", addresses()) }) }
+        run { lobby.signal(to, buildJsonObject { put("kind", "hello"); if (lobbyRoom) put("v", LOBBY_VERSION); put("candidates", addresses()) }) }
     }
 
     private fun signalled(from: String, data: JsonObject) {
@@ -519,6 +686,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                     if (waitingForBuild && (from != hostId || data.text("slot")?.toIntOrNull() != slot)) return
                     waitingForBuild = false
                     twoWay = data.text("v") == "2"
+                    lobbyHost = lobbyRoom && (data.text("v")?.toIntOrNull() ?: 1) >= LOBBY_VERSION
                     val host = Player(0, from, data.text("host") ?: "Host")
                     host.candidates = candidates(data)
                     reach = host.candidates
@@ -533,11 +701,13 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                     game?.options?.takeIf { it.isNotEmpty() }?.let { all -> log("the host's options: " + all.entries.sortedBy { it.key }.joinToString(", ") { "${it.key}=${it.value}" }) }
                     show()
                 }
+                if (synchronized(lock) { lobbyHost }) answer()
             }
             "full" -> return if (hosting) Unit else end(data.text("why")?.take(200) ?: "That room is full")
             "hello" -> synchronized(lock) {
                 val player = players.firstOrNull { hosting && it?.lobbyId == from } ?: return
-                log("player ${player.slot + 1} has the game and is connecting")
+                log("player ${player.slot + 1} is connecting${if ((data.text("v")?.toIntOrNull() ?: 1) >= LOBBY_VERSION) " (a lobby app)" else ""}")
+                if ((data.text("v")?.toIntOrNull() ?: 1) >= LOBBY_VERSION) player.lobbyApp = true
                 player.candidates = candidates(data)
                 reach = player.candidates
                 player.until = now() + 25 * SECOND
@@ -635,7 +805,10 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                     if (!hosting && !player.hello) {
                         player.hello = true
                         player.waiting.addLast(message(HELLO, 0) + name.toByteArray())
-                        tell("Connected to ${player.name}${if (player.relayed) " through the relay" else ""}. Receiving the game…")
+                        if (lobbyHost) player.waiting.addLast(statusMessage())
+                        // Why this device can't play, once said, stays what the player reads.
+                        if (!lobbyHost || myStatus == "checking" || myStatus == "ready") tell(if (lobbyHost) "In ${player.name}'s room${if (player.relayed) " through the relay" else ""}" else
+                            "Connected to ${player.name}${if (player.relayed) " through the relay" else ""}. Receiving the game…")
                     }
                 }
                 PING_PACKET -> if (body.remaining() >= 8) { val stamp = body.getLong(); send(player, packet(PONG_PACKET, 8) { putLong(stamp) }) }
@@ -670,14 +843,45 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 log("player ${from.slot + 1} is connected and said hello")
                 from.hello = true
                 from.name = message.decodeToString(1).take(40).ifEmpty { "Player" }
-                names[from.slot] = from.name
-                if (large()) {
-                    tell("${from.name} joined. Starting the match…")
-                    started = true
-                } else tell("${from.name} joined. Sending the game…")
-                again()
+                if (!lobbyRoom) return oldWay(from)
+                // The hello signal that says "v": 3 comes through the lobby, and may come after this: an app is taken as
+                // older only when neither it nor a 23 has come a moment later (see tick).
+                if (!from.lobbyApp) { from.helloAt = now(); return show() }
+                // A seat in the lobby, nothing more: the game starts at the host's Start (docs/online-cores.md, section 7).
+                tell("${from.name} is in the room")
+                show()
+            }
+            STATUS -> if (hosting) {
+                val json = runCatching { Json.parseToJsonElement(message.decodeToString(1)) as? JsonObject }.getOrNull() ?: return
+                from.lobbyApp = true
+                from.lobbyStatus = json.text("status")?.takeIf { it in STATUSES } ?: "checking"
+                from.builds = (json["builds"] as? JsonArray).orEmpty().take(16).mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.take(120) }
+                from.device = json.text("device")?.take(16).orEmpty()
+                from.need = json.text("need")?.take(64)
+                log("player ${from.slot + 1} in the lobby: ${from.lobbyStatus}, ${from.device.ifEmpty { "a device" }}, builds ${from.builds.joinToString().ifEmpty { "none" }}")
+                // A small console's room takes a late friend into the game under way, once they can play it.
+                if (begun && !large() && !from.admitted && !from.leaving && from.lobbyStatus == "ready" &&
+                    (roomBuild == null || from.builds.any { it.equals(roomBuild, ignoreCase = true) })) {
+                    from.admitted = true
+                    tell("${from.name} joined. Sending the game…")
+                    again()
+                }
+                show()
+            }
+            LOBBY -> if (!hosting) {
+                val json = runCatching { Json.parseToJsonElement(message.decodeToString(1)) as? JsonObject }.getOrNull() ?: return
+                roomBuild = json.text("build")
+                begun = roomBuild != null || begun
+                seats = (json["players"] as? JsonArray).orEmpty().take(PLAYERS).mapNotNull { item ->
+                    val one = item as? JsonObject ?: return@mapNotNull null
+                    val seat = one.text("seat")?.toIntOrNull()?.takeIf { it in 1..PLAYERS } ?: return@mapNotNull null
+                    LobbySeat(seat, one.text("name")?.take(40) ?: "Player", one.text("device")?.take(16).orEmpty(), one.text("status")?.takeIf { it in STATUSES } ?: "checking",
+                        you = seat - 1 == slot)
+                }.sortedBy { it.seat }
+                show()
             }
             BEGIN, START -> if (!hosting && left >= (if (message[0].toInt() == START) 20 else 12)) {
+                admittedHere = true
                 generation = body.getInt()
                 stateSize = body.getInt()
                 val count = body.getInt()
@@ -727,7 +931,7 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 if (newDelay >= RING / 2) return end("The host's game can't be read")
                 log("go: generation $generation, $newDelay frames of delay, players ${(0 until PLAYERS).filter { newMask and (1 shl it) != 0 }.joinToString { "${it + 1}" }}")
                 start(newDelay, newMask)
-                tell("Playing with ${others()} · you're player ${slot + 1}")
+                tell("Playing with ${others()} · you're player ${seatHere() + 1}")
             }
             CHECK, MEMORY -> if (!hosting && left >= 16 && body.getInt() == generation) {
                 val at = body.getInt()
@@ -751,7 +955,17 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         }
     }
 
-    private fun others() = (0 until PLAYERS).filter { mask and (1 shl it) != 0 && it != slot }.joinToString { names[it] ?: "Player" }
+    private fun others() = (0 until PLAYERS).filter { mask and (1 shl it) != 0 && it != seatHere() }.joinToString { nameAt(it) }
+
+    /** This device's controller: its seat, which is its slot. */
+    private fun seatHere() = if (hosting) 0 else slot
+
+    /** Who has that controller. The host knows its players' seats; a joiner has the names the host's go gave. */
+    private fun nameAt(port: Int): String = when {
+        port == seatHere() -> name
+        hosting -> players.firstOrNull { it != null && it.seat == port }?.name ?: names[port] ?: "Player"
+        else -> names[port] ?: "Player"
+    }
 
     // ---- Lockstep --------------------------------------------------------------------------------------------------
 
@@ -799,7 +1013,8 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         syncing = true
         take = true
         selfReady = false
-        for (player in players) if (player != null && player.hello) { player.ready = false; player.inGame = true; player.progress = now() }
+        // Those in the game: seated at Start, or let in since. The others wait in the lobby.
+        for (player in players) if (player != null && player.hello && player.admitted) { player.ready = false; player.inGame = true; player.progress = now() }
         show()
     }
 
@@ -819,10 +1034,10 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         val playing = players.filterNotNull().filter { it.inGame }
         if (!syncing || take || playing.any { !it.ready } || (large() && !selfReady)) return
         log("go: generation $generation, players ${(listOf(0) + playing.map { it.slot }).joinToString { "${it + 1}" }}, round trip ${playing.joinToString { if (it.roundTrip < 0) "unknown" else "${it.roundTrip.toInt()} ms" }}")
-        val newMask = playing.fold(1) { all, player -> all or (1 shl player.slot) }
+        val newMask = playing.fold(1) { all, player -> all or (1 shl player.seat) }
         val worst = playing.maxOfOrNull { if (it.roundTrip < 0) 60.0 else it.roundTrip } ?: 0.0
         val newDelay = if (playing.isEmpty()) 0 else (ceil(worst / 2 * frameRate / 1000).toInt() + 2).coerceIn(2, 8)
-        val labels = (0 until PLAYERS).filter { newMask and (1 shl it) != 0 }.map { short(names[it] ?: "Player") }
+        val labels = (0 until PLAYERS).filter { newMask and (1 shl it) != 0 }.map { short(nameAt(it)) }
         val message = message(GO, 6 + labels.sumOf { it.size + 1 }) {
             putInt(generation).put(newDelay.toByte()).put(newMask.toByte())
             for (label in labels) put(label.size.toByte()).put(label)
@@ -956,6 +1171,9 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
                 stalled = now
                 for (player in missing()) drop(player, "${player.name} stopped answering")
             }
+            // Said hello without a word of the lobby, for 3 seconds: an older app, which plays the old way.
+            if (hosting && lobbyRoom) for (player in players) if (player != null && player.hello && !player.lobbyApp && !player.admitted && !player.leaving &&
+                player.helloAt != 0L && now - player.helloAt > 3 * SECOND) oldWay(player)
             if (now - showed > SECOND / 2) { showed = now; show() }
             return true
         }
@@ -1006,13 +1224,9 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         goodbye(player)
         players[player.slot] = null
         tell(why)
-        // A large console's match can't be sent to anyone again: it is over, and the host plays on alone.
+        // A large console's match can't be sent to anyone again: it is over, and the host plays on alone. Someone who leaves
+        // the lobby leaves the room as it was.
         if (large() && player.inGame) return end("$why, so the match is over. You're playing on alone.")
-        // Someone who said hello and went before the match had them: if no one else is starting it, the room takes people again.
-        if (large() && started && players.none { it != null && it.slot != 0 && it.hello }) {
-            started = false
-            log("no one is starting the match any more: the room takes people again")
-        }
         // The others go on from the host's game as it is now.
         if (player.inGame) again()
     }
@@ -1062,20 +1276,54 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
             syncing || mask == 1 -> NetplayPhase.SYNCING
             else -> NetplayPhase.PLAYING
         }
+        val me = seatHere()
         shown.value = NetplayStatus(
             phase = phase,
             host = hosting,
             code = code.takeIf { !hosting || entered },
-            slot = slot,
+            slot = me,
             game = game,
-            players = (0 until PLAYERS).filter { it == slot || (if (phase == NetplayPhase.PLAYING) mask and (1 shl it) != 0 else players[it] in here) }
-                .associateWith { if (it == slot) name else names[it] ?: "Player" },
+            players = (if (hosting) listOf(0) + (if (phase == NetplayPhase.PLAYING) (1 until PLAYERS).filter { mask and (1 shl it) != 0 } else here.map { it.seat })
+                else (0 until PLAYERS).filter { it == me || (if (phase == NetplayPhase.PLAYING) mask and (1 shl it) != 0 else players[it] in here) })
+                .sorted().associateWith { nameAt(it) },
             roundTrip = here.map { it.roundTrip }.filter { it >= 0 }.maxOrNull()?.toInt(),
             delay = delay,
             relayed = here.any { it.relayed },
             open = lobbyOpen && (1 until PLAYERS).any { players[it] == null },
             notice = notice,
+            lobby = lobbyView(),
         )
+        if (hosting && lobbyRoom) sendLobby()
+    }
+
+    /** The lobby as this device shows it; null for a joiner whose host has none. */
+    private fun lobbyView(): Lobby? {
+        if (if (hosting) !lobbyRoom else !lobbyHost) return null
+        val list = if (hosting) listOf(LobbySeat(1, name, DEVICE, "ready", you = true, slot = 0, playing = begun)) +
+            players.filterNotNull().filter { !it.leaving }.map { player ->
+                LobbySeat(player.seat + 1, player.name, player.device, if (player.hello) player.lobbyStatus else "checking", slot = player.slot, playing = player.inGame,
+                    need = player.need, common = roomBuild == null || !player.hello || player.builds.any { it.equals(roomBuild, ignoreCase = true) })
+            }.sortedBy { it.seat }
+            else seats.ifEmpty { listOfNotNull(players[0]?.let { LobbySeat(1, it.name, "", "ready") }, LobbySeat(seatHere() + 1, name, DEVICE, myStatus, you = true)) }
+        return Lobby(list, begun, if (hosting) !begun else !admittedHere, roomBuild, if (hosting) name else players[0]?.name ?: "the host", large())
+    }
+
+    /** The host: message 22 to everyone connected, when the lobby has changed (docs/online-cores.md, section 7). */
+    private fun sendLobby() {
+        val seated = players.filterNotNull().filter { !it.leaving }
+        val list = buildJsonArray {
+            add(buildJsonObject { put("seat", 1); put("name", name); put("device", DEVICE); put("status", "ready") })
+            for (player in seated.sortedBy { it.seat }) add(buildJsonObject {
+                put("seat", player.seat + 1); put("name", player.name); put("device", player.device)
+                put("status", if (player.hello) player.lobbyStatus else "checking")
+            })
+        }
+        // Someone newly connected needs it too, though the list reads the same.
+        val all = list.toString() + roomBuild + seated.filter { it.hello }.joinToString { "${it.slot}" }
+        if (all == lobbySent) return
+        lobbySent = all
+        val json = buildJsonObject { put("players", list); put("build", roomBuild) }.toString().toByteArray()
+        for (player in seated) if (player.hello) player.waiting.addLast(message(LOBBY, json.size) { put(json) })
     }
 
     companion object {
@@ -1095,8 +1343,13 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         /** Enters a friend's room. */
         fun join(code: String, name: String): NetplaySession = join(code, name, LobbyClient.ADDRESS)
 
-        internal fun host(game: GameDescription, name: String, lobby: String) = NetplaySession(true, name, null, game, lobby)
-        internal fun join(code: String, name: String, lobby: String) = NetplaySession(false, name, code.trim().uppercase(java.util.Locale.ROOT), null, lobby)
+        internal fun host(game: GameDescription, name: String, lobby: String, version: Int = LOBBY_VERSION) = NetplaySession(true, name, null, game, lobby, version)
+        internal fun join(code: String, name: String, lobby: String, version: Int = LOBBY_VERSION) =
+            NetplaySession(false, name, code.trim().uppercase(java.util.Locale.ROOT), null, lobby, version)
+
+        /** The self-test's stand-ins for an app from before the lobby (welcome v 2). */
+        internal fun hostAsOlder(game: GameDescription, name: String) = host(game, name, LobbyClient.ADDRESS, 2)
+        internal fun joinAsOlder(code: String, name: String) = join(code, name, LobbyClient.ADDRESS, 2)
 
         private val CODE = Regex("[A-Z2-9]{6}")
         private const val SECOND = 1_000_000_000L
@@ -1127,6 +1380,16 @@ class NetplaySession private constructor(private val hosting: Boolean, name: Str
         /** A large console's save package, unpacked. */
         private const val MAX_PACKAGE = 16 shl 20
         private const val MEMORY_PIECES = 120
+
+        // The lobby (docs/online-cores.md, section 7).
+        private const val LOBBY = 22
+        private const val STATUS = 23
+        /** The welcome's "v" of an app with a lobby. */
+        private const val LOBBY_VERSION = 3
+        /** Frames the host's game runs before it waits in the lobby, so that it has a state to give at Start. */
+        private const val LOBBY_FRAMES = 60
+        private const val DEVICE = "android"
+        private val STATUSES = setOf("checking", "ready", "missing", "file", "bios", "old")
 
         /**
          * Consoles checked by memory rather than by state (docs/online-cores.md, section 4): PlayStation, whose states keep

@@ -173,7 +173,8 @@ class MainActivity : ComponentActivity() {
         if (!focused) Session.pause()
     }
 
-    val inGame get() = App.playing != null && Session.stage == Session.Stage.Playing && !Session.paused
+    // In a room's lobby the controller walks the lobby's buttons: the game waits.
+    val inGame get() = App.playing != null && Session.stage == Session.Stage.Playing && !Session.paused && !com.samgoldsteinm.kestrellab.emulation.OnlinePlay.inLobby
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // A home computer takes a real keyboard's keys as its own; a controller's buttons still go to its joystick.

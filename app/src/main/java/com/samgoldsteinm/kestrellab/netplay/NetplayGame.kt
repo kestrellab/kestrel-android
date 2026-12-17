@@ -188,4 +188,29 @@ data class NetplayStatus(
     /** The latest thing to tell the player. */
     val notice: String? = null,
     val problem: String? = null,
+    /** The room's lobby (docs/online-cores.md, section 7): null in a room whose host has none (an older app's). */
+    val lobby: Lobby? = null,
 )
+
+/** Everyone in a room's lobby, as the lobby's message 22 lists them. */
+data class Lobby(
+    /** Seat 1 (the host) first. */
+    val seats: List<LobbySeat>,
+    /** The host has pressed Start: the room plays. */
+    val begun: Boolean,
+    /** This device waits in the lobby: the host's until Start, a joiner's until the host starts it with them. */
+    val waiting: Boolean,
+    /** The emulator build the room plays on, once started. */
+    val build: String?,
+    /** The host's name. */
+    val host: String,
+    /** A large console's room: no one joins a match under way. */
+    val large: Boolean,
+)
+
+/**
+ * One player in the lobby. `seat` is 1 to 4; `status` one of message 23's: checking, ready, missing, file, bios, old.
+ * `slot` is the host's own handle for the player (-1 elsewhere), `playing` whether they are in the game under way.
+ */
+data class LobbySeat(val seat: Int, val name: String, val device: String, val status: String, val you: Boolean = false, val slot: Int = -1,
+                     val playing: Boolean = false, val need: String? = null, val common: Boolean = true)

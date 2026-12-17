@@ -57,6 +57,12 @@ fun OnlineScreen(id: String?) {
     var code by remember { mutableStateOf("") }
     val status = OnlinePlay.status
     val busy = OnlinePlay.busy
+    // A joiner in the host's lobby before its own game is open (docs/online-cores.md, section 7).
+    if (status != null && lobbyShowing(status) && App.playing == null && busy == null) {
+        Aurora()
+        RoomLobby(status)
+        return
+    }
     SettingsPage("Play online") {
         Txt("Play with a friend over the internet, on Kestrel Lab for Android, iPhone or Windows. One of you hosts and gives the other the room code. Up to four can play.",
             14f, weight = 500, colour = Color.White.copy(alpha = 0.75f))
@@ -174,5 +180,7 @@ fun RoomPanel() {
         }
     }
     if (cable != null) Pill("Unplug the cable") { LinkCable.leave() }
+    // Friends who came after Start, for the host to see (and, on a large console, start again with).
+    if (cable == null && status.host) status.lobby?.takeIf { it.begun }?.let { LobbyWaiting(it) }
     Txt("The game goes on while this menu is open.", 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
 }

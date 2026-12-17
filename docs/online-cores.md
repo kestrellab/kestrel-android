@@ -329,6 +329,13 @@ Everyone joins first; the host presses Start. Proposal: E:\Kestrel\notes\room-lo
 - **Late joiners:** small consoles take them mid-game as today, after their 23 says `ready` and they list the room's
   build. Large consoles keep them in the lobby (`status` as sent, the room's 22 with `build` set) until the host's
   Restart with everyone, which is a new Start with everyone seated.
+- **Android, as built (2026-12-17, `NetplaySession`):** the host's game runs 60 frames, so it has a state to give, then waits
+  until Start. A joiner connects as soon as it is welcomed and sends 10 hello then 23 (`checking`, then `ready` or why
+  not once it has looked for the game); it opens its game at the first 12 or 20. A joiner without `"v": 3` plays the old
+  way: its hello starts the room, taking along whoever is ready in the lobby; in a large console's room already started
+  it gets the old "The match has begun" `full`. A removed player gets the lobby's `full` with `why` "The host removed you
+  from the room.", then 18 leave. No seat moving. Android has one build for each console, so its Start picks its own or
+  says who has nothing in common.
 
 ## First, before any of it is coded
 

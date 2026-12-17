@@ -144,8 +144,14 @@ class SessionTest {
 
     private fun lobby(relay: TestRelay? = null) = (if (relay == null) TestLobby() else TestLobby(relay.servers)).also { closing += it::close }
 
-    private fun host(lobby: TestLobby, name: String = "Host", attach: Boolean = true, game: GameDescription = this.game) = NetplaySession.host(game, name, lobby.address).also {
+    /** Every host here: each presses Start once everyone in its lobby is ready (see [playing]). */
+    private val hosts = CopyOnWriteArrayList<NetplaySession>()
+
+    /** `version` 2: a host from before the lobby, as the PC's online play still is, which a joiner from before it can join. */
+    private fun host(lobby: TestLobby, name: String = "Host", attach: Boolean = true, game: GameDescription = this.game, version: Int = 3) =
+        NetplaySession.host(game, name, lobby.address, version).also {
         closing += it::leave
+        hosts += it
         if (attach) it.attach(options, 240.0)
         // Whoever is first in a room is its host.
         if (attach) wait("the room is open") { it.status.value.phase == NetplayPhase.WAITING }
@@ -155,7 +161,20 @@ class SessionTest {
 
     private fun found(session: NetplaySession) = wait("the host's game is known") { session.status.value.phase == NetplayPhase.FOUND }
     private fun playing(vararg sessions: NetplaySession, players: Int = sessions.size) = wait("everyone plays: ${sessions.map { it.status.value }}") {
+        startWhenReady()
         sessions.all { it.status.value.phase == NetplayPhase.PLAYING && it.status.value.players.size == players }
+    }
+
+    /** A host whose lobby still waits presses Start once everyone seated in it is ready (docs/online-cores.md, section 7). */
+    private fun startWhenReady() {
+        for (host in hosts) {
+            val lobby = host.status.value.lobby ?: continue
+            if (lobby.waiting && lobby.seats.size > 1 && lobby.seats.all { it.status == "ready" }) assertNull(host.begin())
+        }
+    }
+
+    private fun ready(host: NetplaySession, seated: Int) = wait("everyone is ready in the lobby: ${host.status.value.lobby}") {
+        host.status.value.lobby?.seats?.let { seats -> seats.size == seated && seats.all { it.status == "ready" } } == true
     }
 
     /** Lets `frames` more go by, then compares every frame that all have run since the last state. */
@@ -206,11 +225,15 @@ class SessionTest {
         assertEquals(mapOf("battery" to "the host's save"), friendGame.startedWith!!.first)
         assertEquals("the host's clock", hostGame.startedWith!!.second, friendGame.startedWith!!.second)
 
-        // No one joins a match that has begun.
+        // No one joins a match that has begun: a late friend waits in the lobby for the host's Restart with everyone.
         val late = join(lobby, "Late")
-        wait("the late friend is told") { late.status.value.phase == NetplayPhase.ENDED }
-        assertEquals("The match has begun. Ask the host to start again to join.", late.status.value.problem)
+        found(late)
+        late.accept()
+        val lateGame = device(late, 3)
+        wait("the late friend is seated: ${host.status.value.lobby}") { host.status.value.lobby?.seats?.any { it.name == "Late" && it.status == "ready" && !it.playing } == true }
         inStep(hostGame, friendGame, frames = 200)
+        assertEquals("the late friend waits", listOf(0, 0), listOf(lateGame.frames, lateGame.restarts))
+        assertEquals(true, late.status.value.lobby?.waiting)
 
         // A drift ends the match: nothing is sent again.
         friendGame.drift()
@@ -225,8 +248,11 @@ class SessionTest {
         wait("the room is open") { host.status.value.phase == NetplayPhase.WAITING }
         assertEquals("ABC234", host.status.value.code)
         assertTrue(host.status.value.open)
-        val alone = hostGame.frames
-        wait("the host plays alone meanwhile") { hostGame.frames > alone + 50 }
+        // The host's game runs a moment, then waits in the lobby until Start.
+        wait("the host's game runs a moment") { hostGame.frames >= 60 }
+        Thread.sleep(300)
+        assertEquals("the host's game waits in the lobby", 60, hostGame.frames)
+        assertEquals(true, host.status.value.lobby?.waiting)
 
         val friend = join(lobby, "Friend")
         Thread.sleep(300)
@@ -308,9 +334,10 @@ class SessionTest {
         assertEquals("The host left", here.status.value.problem)
     }
 
+    /** The PC's online play has no lobby yet: an Android host as before the lobby plays with it as before. */
     @Test fun hostingWindows() {
         val lobby = lobby()
-        val here = host(lobby, "Android")
+        val here = host(lobby, "Android", version = 2)
         val device = device(here, 1)
         val pc = windows(lobby, "join", "ABC234")
         playing(here, players = 2)
@@ -334,7 +361,7 @@ class SessionTest {
     @Test fun theRealLobby() {
         org.junit.Assume.assumeTrue("only when asked", System.getenv("KESTREL_LIVE") == "true")
         for (relayed in listOf(false, true)) {
-            val host = NetplaySession.host(game, "Test host").also { closing += it::leave }
+            val host = NetplaySession.host(game, "Test host").also { closing += it::leave; hosts += it }
             if (relayed) host.socket.tamper = { relay, send -> if (relay) send() }
             host.attach(options, 60.0)
             wait("a room") { host.status.value.phase != NetplayPhase.OPENING }
@@ -510,7 +537,7 @@ class SessionTest {
     /** And with Windows joining: its checks find its drift, and it asks again. */
     @Test fun aDriftFoundByMemoryWithWindowsJoining() {
         val lobby = lobby()
-        val here = host(lobby, "Android", game = game.copy(system = "ps1", core = "pcsx_rearmed_libretro"))
+        val here = host(lobby, "Android", game = game.copy(system = "ps1", core = "pcsx_rearmed_libretro"), version = 2)
         device(here, 1)
         val pc = windows(lobby, "join", "ABC234")
         playing(here, players = 2)
@@ -541,7 +568,7 @@ class SessionTest {
     /** The same with a friend on Windows: whichever of the two waits, the game is sent again once only. */
     @Test fun aCounterInTheStatesWithWindows() {
         val lobby = lobby()
-        val here = host(lobby, "Android")
+        val here = host(lobby, "Android", version = 2)
         device(here, 1, 60, clock = 1)
         val pc = windows(lobby, "join", "ABC234")
         playing(here, players = 2)
@@ -613,9 +640,83 @@ class SessionTest {
         found(friend)
         friend.accept()
         device(friend, 2)
+        ready(host, 2)
+        assertNull(host.begin())
         wait("the friend is let go", 15) { friend.status.value.phase == NetplayPhase.ENDED }
         val frames = hostGame.frames
         wait("the host plays on") { hostGame.frames > frames + 50 }
         assertEquals(NetplayPhase.WAITING, host.status.value.phase)
+    }
+
+    /** The lobby (docs/online-cores.md, section 7): seats and statuses, a seat moved, Start, and an app from before it refused. */
+    @Test fun aLobby() {
+        val lobby = lobby()
+        val host = host(lobby)
+        val hostGame = device(host, 1)
+        val friend = join(lobby, "Friend")
+        found(friend)
+        assertTrue(friend.lobbied)
+        wait("the friend is seated, checking") { host.status.value.lobby?.seats?.any { it.name == "Friend" && it.status == "checking" } == true }
+        friend.report("missing", listOf("mgba_libretro@x+k1:interp"), "Add your own copy")
+        wait("the host sees why") { host.status.value.lobby?.seats?.any { it.name == "Friend" && it.status == "missing" && it.device == "android" } == true }
+        assertEquals("Add your own copy", friend.status.value.notice)
+        assertNotEquals("Start waits for everyone", null, host.begin())
+        wait("the friend sees the lobby") { friend.status.value.lobby?.seats?.map { it.seat to it.status } == listOf(1 to "ready", 2 to "missing") }
+
+        // Ready before its game is open: the game opens at the host's first 12 begin, then accept.
+        friend.ready(listOf("mgba_libretro@x+k1:interp"))
+        ready(host, 2)
+        wait("the friend sees itself ready in seat 2") { friend.status.value.lobby?.seats?.any { it.you && it.seat == 2 && it.status == "ready" } == true }
+        wait("the host's game runs a moment") { hostGame.frames >= 60 }
+        Thread.sleep(300)
+        assertEquals("the host's game waits in the lobby", 60, hostGame.frames)
+        assertNull(host.begin())
+        wait("the host's begin opens the friend's game") { friend.status.value.lobby?.waiting == false }
+        assertEquals("the host waits for the friend's game", NetplayPhase.SYNCING, host.status.value.phase)
+        friend.accept()
+        val friendGame = device(friend, 2)
+        playing(host, friend)
+        assertEquals(mapOf(0 to "Host", 1 to "Friend"), host.status.value.players)
+        assertEquals(mapOf(0 to "Host", 1 to "Friend"), friend.status.value.players)
+        assertEquals(1, friend.status.value.slot)
+        assertEquals(false, friend.status.value.lobby?.waiting)
+        inStep(hostGame, friendGame)
+
+        // Someone who joins and leaves the lobby of a room under way changes nothing for those playing.
+        val passing = join(lobby, "Passing")
+        found(passing)
+        wait("seated") { host.status.value.lobby?.seats?.any { it.name == "Passing" } == true }
+        passing.leave()
+        wait("gone again") { host.status.value.lobby?.seats?.none { it.name == "Passing" } == true }
+        inStep(hostGame, friendGame, frames = 300)
+    }
+
+    /** For now an app from before the lobby (no "v": 3 in its hello signal) plays the old way: its hello starts the game. */
+    @Test fun anOlderJoiner() {
+        val lobby = lobby()
+        val host = host(lobby)
+        val hostGame = device(host, 1)
+        val old = NetplaySession.join("ABC234", "Old", lobby.address, 2).also { closing += it::leave }
+        found(old)
+        assertTrue(!old.lobbied)
+        old.accept()
+        val oldGame = device(old, 2)
+        playing(host, old)
+        assertEquals(false, host.status.value.lobby?.waiting)
+        inStep(hostGame, oldGame)
+    }
+
+    /** A host can send a friend away before Start; the friend is told why. */
+    @Test fun removedFromTheLobby() {
+        val lobby = lobby()
+        val host = host(lobby)
+        device(host, 1)
+        val friend = join(lobby, "Friend")
+        found(friend)
+        wait("seated") { host.status.value.lobby?.seats?.any { it.name == "Friend" } == true }
+        host.remove(host.status.value.lobby!!.seats.first { it.name == "Friend" }.slot)
+        wait("the friend is told", 10) { friend.status.value.phase == NetplayPhase.ENDED }
+        assertEquals("The host removed you from the room.", friend.status.value.problem)
+        wait("the seat is free") { host.status.value.lobby?.seats?.size == 1 && host.status.value.open }
     }
 }

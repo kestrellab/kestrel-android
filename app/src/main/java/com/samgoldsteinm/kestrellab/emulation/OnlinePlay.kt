@@ -310,6 +310,8 @@ object OnlinePlay {
                 looked = true
                 open(room, next.game ?: return@collect)
             }
+            // The host's first 12 begin or 20 start: a lobby's joiner opens its game now (docs/online-cores.md, section 7).
+            if (next.lobby?.waiting == false && !next.host) opening?.let { opening = null; it() }
             if (next.phase == NetplayPhase.ENDED) {
                 val why = next.problem
                 session = null
@@ -331,7 +333,10 @@ object OnlinePlay {
         // A link cable room (LinkCable.kt): joined from the joiner's own Game Boy game.
         if (wanted.system == com.samgoldsteinm.kestrellab.netplay.LinkSession.SYSTEM) return room.decline("they joined a link cable room as a game room",
             "That is a link cable room. Open your own Game Boy game's Play online page and type the code under Link cable.")
+        // A host with a lobby (docs/online-cores.md, section 7) sees why this device can't play yet, and this player stays in its room.
+        val lobby = room.lobbied
         if (system == null || system !in systems || !wanted.core.equals("${system.core}_libretro", ignoreCase = true)) {
+            if (lobby) return room.report("old", emptyList(), "${wanted.title} can't be played online on this device yet. Leave the room, or ask your friend to pick another game.")
             return room.decline("their device can't play this console online yet", "${wanted.title} can't be played online on this device yet.")
         }
         busy = "Looking for ${wanted.title} in your library…"
@@ -354,25 +359,48 @@ object OnlinePlay {
         }
         if (session !== room) return
         val mine = build(system)
+        val builds = listOfNotNull(mine)
         val biosProblem = withContext(Dispatchers.IO) { runCatching { biosProblem(system, wanted) }.getOrElse { "Your system files for ${system.label} can't be read." } }
+        if (lobby) when {
+            // A game of the same name that is another file: another version or region of it.
+            found == null -> {
+                val near = Library.games.any { it.system == system && it.title.equals(wanted.title, ignoreCase = true) }
+                return if (near) room.report("file", builds, "Your copy of ${wanted.title} isn't the same file as your friend's. To join, add exactly the same version of the game.")
+                else room.report("missing", builds, "To join, add your own copy of ${wanted.title} to your library. It has to be exactly the same game file.")
+            }
+            system in newer && wanted.build == null -> return room.report("old", builds, "Your friend needs to update Kestrel Lab to play ${system.label} online with you.")
+            biosProblem != null -> return room.report("bios", builds, biosProblem, need = wanted.bios.firstOrNull()?.name ?: "a system file")
+            // Another build than the host's default is no reason to stay out: the host chooses one everyone has at Start.
+        }
         when {
             found == null -> room.decline("they don't have the game", "To join, add your own copy of ${wanted.title} to your library. It has to be exactly the same game file.")
             // The game first, then the emulator: a host with several can change to this one.
             system in newer && wanted.build == null ->
                 room.decline("their device needs a newer Kestrel Lab on yours for this console", "Your friend needs to update Kestrel Lab to play ${system.label} online with you.")
-            wanted.build != null && mine != null && !wanted.build.equals(mine, ignoreCase = true) ->
+            !lobby && wanted.build != null && mine != null && !wanted.build.equals(mine, ignoreCase = true) ->
                 room.declineBuild(listOf(mine), "Your friend's device uses another version of the ${system.label} emulator, so you can't play together yet.")
             biosProblem != null -> room.decline("their system file isn't the same as yours", biosProblem, code = "bios")
             App.playing != null -> room.decline("they're playing another game", "Close the game you're playing, then join again.")
-            else -> Session.play(found, fresh = true, online = Session.Online(Seat(room, card = system in cardOutside), false, wanted.options, started = { _, _ -> room.accept() },
-                failed = { why -> room.decline("the game didn't start on their device", why) }, left = { leave() }))
+            // In a lobby the game opens only when the host starts it with this device (its first 12 or 20, see follow).
+            lobby -> { opening = { play(room, found, wanted, system, builds) }; room.ready(builds) }
+            else -> play(room, found, wanted, system, builds)
         }
+    }
+
+    /** A lobby's joiner: its game, to open when the host starts it with this device. */
+    private var opening: (() -> Unit)? = null
+
+    private fun play(room: NetplaySession, found: Game, wanted: GameDescription, system: GameSystem, builds: List<String>) {
+        if (App.playing != null) return room.decline("they're playing another game", "Close the game you're playing, then join again.")
+        Session.play(found, fresh = true, online = Session.Online(Seat(room, card = system in cardOutside), false, wanted.options, started = { _, _ -> room.accept(builds) },
+            failed = { why -> room.decline("the game didn't start on their device", why) }, left = { leave() }))
     }
 
     /** Leaves the room, or stops looking for one. The game, if it runs, is Session's business. */
     fun leave() {
         val room = session
         session = null
+        opening = null
         status = null
         busy = null
         job?.cancel()
@@ -381,6 +409,15 @@ object OnlinePlay {
     }
 
     fun forget() { problem = null }
+
+    /** The game is open and waits in the room's lobby (docs/online-cores.md, section 7). */
+    val inLobby: Boolean get() = Session.online != null && status?.lobby?.waiting == true
+
+    /** The host's Start in the lobby (and a large console's Restart with everyone): null once started, else why not. */
+    fun start(): String? = session?.begin()
+
+    /** The host, in the lobby: a player is sent away. By the session's handle for them. */
+    fun remove(slot: Int) { session?.remove(slot) }
 
     /** What is going on, in a line. */
     fun line(now: NetplayStatus): String {

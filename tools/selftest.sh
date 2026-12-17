@@ -91,10 +91,10 @@ run finishing 600
 # Imported controller skins, our own (tools/make_test_skin.py): upright, sideways, the DS's two screens.
 run skins 600
 # The online test's recordings: lines starting NET, for docs/online-cores.md.
-run netplay 900
+run netplay 1200
 take_dumps
 # Nintendo 64 and GameCube, in a fresh start of the app.
-run netplay-large 900
+run netplay-large 1200
 take_dumps
 # The Game Boy link cable through the real lobby, and on PokeDaisy's core.
 run link 600

@@ -162,7 +162,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> recordings(); "netplay-large" -> recordings(large = true); "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> { recordings(); lobbies(large = false) }; "netplay-large" -> { recordings(large = true); lobbies(large = true) }; "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -1432,6 +1432,9 @@ object SelfTest {
         override fun load(state: ByteArray): Boolean { kept = state; return true }
         override fun runQuietly() {}
         override fun pad() = NetPad(if (pressing) Pad.A else 0, 0, 0, 0, 0)
+        /** A large console's match: started again at once, from nothing. */
+        @Volatile var restarts = 0
+        override fun restart(files: Map<String, ByteArray>, clock: Long, done: () -> Unit): Boolean { restarts++; done(); return true }
     }
 
     /** Both ends of a room, through the real lobby: the app hosts and a friend joins, then the other way round. */
@@ -1444,15 +1447,16 @@ object SelfTest {
             return
         }
         check("a room opens", OnlinePlay.status?.code?.length == 6)
-        val alone = Native.frames()
-        check("the host plays while waiting", wait(5) { Native.frames() > alone + 10 })
+        check("the room opens with its lobby", wait(10) { com.samgoldsteinm.kestrellab.ui.lobbyShowing(OnlinePlay.status) }, OnlinePlay.status?.lobby)
         shot("19-online-waiting")
         Session.pause(); shot("19-online-menu"); Session.resume()
         val hosted = OnlinePlay.status!!.game!!
         val first = NetplaySession.join(OnlinePlay.status!!.code!!, "A friend")
         check("a friend finds the room and its game", wait(20) { first.status.value.phase == NetplayPhase.FOUND } && first.status.value.game?.sameGame(hosted) == true, first.status.value.phase)
-        first.accept()
+        first.accept(listOfNotNull(hosted.build))
         val friend = Friend(first, null)
+        check("the friend is ready in the lobby", wait(30) { OnlinePlay.status?.lobby?.seats?.any { !it.you && it.status == "ready" } == true }, OnlinePlay.status?.lobby)
+        check("the host starts the room", OnlinePlay.start() == null)
         check("they play together", wait(40) { OnlinePlay.status?.phase == NetplayPhase.PLAYING && friend.frames > 60 }, "${OnlinePlay.status?.phase}, ${friend.frames} frames, ${first.status.value.problem}")
         shot("19-online-playing")
         Pads.touch(Pad.RIGHT); delay(600); Pads.touch(0)
@@ -1473,6 +1477,9 @@ object SelfTest {
         val host = Friend(second, state)
         check("the friend's room opens", wait(20) { second.status.value.phase == NetplayPhase.WAITING }, second.status.value.phase)
         OnlinePlay.join(second.status.value.code ?: "")
+        // The friend's lobby: the app finds the game, says it is ready, and the friend starts.
+        check("the app is ready in the friend's lobby", wait(40) { second.status.value.lobby?.seats?.any { !it.you && it.status == "ready" } == true }, second.status.value.lobby)
+        check("the friend starts", second.begin() == null)
         check("the app joins and finds the game by itself", wait(40) { OnlinePlay.status?.phase == NetplayPhase.PLAYING && App.playing?.id == game.id },
             "${OnlinePlay.status?.phase}, ${OnlinePlay.busy}, ${OnlinePlay.problem}")
         delay(1500)
@@ -1485,6 +1492,179 @@ object SelfTest {
         check("and still runs", wait(5) { Native.frames() > after + 10 })
         leave()
         App.back()
+    }
+
+    /**
+     * The room lobby (docs/online-cores.md, section 7), through the real lobby server with stand-in friends: everyone joins
+     * first, then the host presses Start. `large`: a large console's rooms (GameCube between stand-ins, Arcade on the app);
+     * otherwise the NES test program's, a seat moved, a late friend, and rooms with apps from before the lobby.
+     */
+    private suspend fun lobbies(large: Boolean) {
+        library()
+        if (large) largeLobbies() else smallLobbies()
+    }
+
+    private fun seats() = OnlinePlay.status?.lobby?.seats.orEmpty()
+
+    /** A stand-in friend in a room's lobby: found the host's game, with the lobby. */
+    private suspend fun friendJoins(code: String, name: String): NetplaySession {
+        val room = NetplaySession.join(code, name)
+        check("$name finds the room and its lobby", wait(30) { room.status.value.phase == NetplayPhase.FOUND } && room.lobbied, room.status.value.phase)
+        return room
+    }
+
+    private suspend fun hostInLobby(game: Game, seconds: Int = 40): Boolean {
+        OnlinePlay.host(game)
+        val open = wait(seconds) { OnlinePlay.status?.lobby != null && OnlinePlay.status?.code != null && Session.stage == Session.Stage.Playing }
+        check("a room for ${game.title} opens with its lobby", open, "${OnlinePlay.problem ?: OnlinePlay.status?.phase}, ${Session.stage}, ${Session.problem}")
+        if (!open) { OnlinePlay.leave(); if (App.playing != null) leave() }
+        return open
+    }
+
+    private suspend fun smallLobbies() {
+        val nes = Library.games.firstOrNull { it.fileName == "selftest.nes" } ?: return check("the NES test program is there for the lobby", false)
+        if (!hostInLobby(nes)) return
+        delay(3000)
+        val held = Native.frames()
+        delay(2500)
+        check("the host's game waits in the lobby", Native.frames() - held <= 2, "$held, then ${Native.frames()}")
+        check("the lobby is over the game", com.samgoldsteinm.kestrellab.ui.lobbyShowing(OnlinePlay.status) && OnlinePlay.inLobby)
+        shot("95-lobby-host")
+        val code = OnlinePlay.status!!.code!!
+        val hosted = OnlinePlay.status!!.game!!
+        val builds = listOfNotNull(hosted.build)
+
+        // Someone who leaves the lobby leaves the room as it was.
+        val passing = friendJoins(code, "Passing by")
+        check("a friend takes a seat in the lobby", wait(40) { seats().any { it.name == "Passing by" } }, seats())
+        passing.leave()
+        check("leaving the lobby frees the seat, and the room stays open", wait(30) { seats().none { it.name == "Passing by" } && OnlinePlay.status?.open == true }, seats())
+
+        // A friend without the game: seated, and shown as missing it.
+        val first = friendJoins(code, "A friend")
+        check("the friend is seated, checking", wait(40) { seats().any { it.name == "A friend" && it.status == "checking" } }, seats())
+        first.report("missing", builds, "To join, add your own copy of the game.")
+        check("the host sees that the friend is missing the game", wait(20) { seats().any { it.name == "A friend" && it.status == "missing" } }, seats())
+        check("Start waits until everyone is ready", OnlinePlay.start() != null)
+        shot("95-lobby-missing")
+        check("the friend's lobby lists the host and itself", wait(15) { first.status.value.lobby?.seats?.let { list -> list.any { it.seat == 1 } && list.any { it.you } } == true },
+            first.status.value.lobby)
+        first.accept(builds)
+        val friend = Friend(first, null)
+        check("the host sees that the friend is ready", wait(20) { seats().any { it.name == "A friend" && it.status == "ready" } }, seats())
+        shot("95-lobby-ready")
+        screen?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE; delay(2500); shot("95-lobby-ready-sideways")
+        screen?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT; delay(2500); shot("95-lobby-ready-upright")
+        screen?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; delay(1500)
+
+        check("the friend sees itself in seat 2", wait(15) { first.status.value.lobby?.seats?.any { it.you && it.seat == 2 && it.status == "ready" } == true }, first.status.value.lobby)
+        check("nothing plays before Start", friend.frames == 0, friend.frames)
+        check("the host presses Start", OnlinePlay.start() == null)
+        check("they play together after Start", wait(40) { OnlinePlay.status?.phase == NetplayPhase.PLAYING && friend.frames > 60 },
+            "${OnlinePlay.status?.phase}, ${friend.frames} frames, ${first.status.value.problem}")
+        check("the lobby goes at Start", !com.samgoldsteinm.kestrellab.ui.lobbyShowing(OnlinePlay.status) && first.status.value.lobby?.waiting == false)
+        shot("95-lobby-playing")
+        friend.pressing = true; delay(900); friend.pressing = false
+        check("the friend's buttons are player 2's", friend.seen and 2 != 0, friend.seen)
+        Pads.touch(Pad.RIGHT); delay(600); Pads.touch(0)
+        check("the host's are player 1's", friend.seen and 1 != 0, friend.seen)
+
+        // A friend who comes after Start drops into the game once ready, as small consoles always have.
+        val late = friendJoins(code, "Late friend")
+        late.accept(builds)
+        val lateFriend = Friend(late, null)
+        check("a late friend joins the game under way", wait(40) { lateFriend.frames > 30 && OnlinePlay.status?.players?.size == 3 },
+            "${lateFriend.frames} frames, ${OnlinePlay.status?.players}, ${late.status.value.problem}")
+        val state = friend.state
+        lateFriend.stop()
+        friend.stop()
+        check("the host plays on when the friends leave", wait(20) { OnlinePlay.status?.phase == NetplayPhase.WAITING }, OnlinePlay.status?.phase)
+        leave()
+
+        // An app from before the lobby plays the old way, its hello starting the game, as today's apps do.
+        if (hostInLobby(nes)) {
+            val old = NetplaySession.joinAsOlder(OnlinePlay.status!!.code!!, "Old friend")
+            check("an older app finds the room", wait(30) { old.status.value.phase == NetplayPhase.FOUND && !old.lobbied }, old.status.value.phase)
+            old.accept()
+            val oldFriend = Friend(old, null)
+            check("an older app plays at once, the old way", wait(40) { OnlinePlay.status?.phase == NetplayPhase.PLAYING && oldFriend.frames > 60 && !com.samgoldsteinm.kestrellab.ui.lobbyShowing(OnlinePlay.status) },
+                "${OnlinePlay.status?.phase}, ${oldFriend.frames} frames, ${old.status.value.problem}")
+            shot("95-lobby-older-app")
+            oldFriend.stop()
+            leave()
+        }
+
+        // A host from before the lobby: the app joins and plays at once, as before (welcome v 2).
+        if (state == null) return check("the friend had a state to host with", false)
+        val oldHost = NetplaySession.hostAsOlder(hosted, "Old host")
+        oldHost.attach(hosted.options, 60.0)
+        val hostFriend = Friend(oldHost, state)
+        check("the older host's room opens", wait(20) { oldHost.status.value.phase == NetplayPhase.WAITING && oldHost.status.value.code != null }, oldHost.status.value.phase)
+        OnlinePlay.join(oldHost.status.value.code ?: "")
+        check("the app joins a room without a lobby and plays at once", wait(40) { OnlinePlay.status?.phase == NetplayPhase.PLAYING && OnlinePlay.status?.lobby == null && App.playing?.id == nes.id },
+            "${OnlinePlay.status?.phase}, ${OnlinePlay.status?.lobby}, ${OnlinePlay.problem}")
+        hostFriend.stop()
+        check("the game goes on alone when the older host leaves", wait(20) { Session.online == null && App.playing != null }, App.notice)
+        leave()
+    }
+
+    private suspend fun largeLobbies() {
+        // Between stand-ins: a GameCube room, where every device starts again at Start and no state is sent.
+        val cube = GameDescription("Lobby test", GameSystem.GameCube.id, "0".repeat(64), null, 1024, "dolphin_libretro", build = OnlinePlay.build(GameSystem.GameCube))
+        val builds = listOfNotNull(cube.build)
+        val host = NetplaySession.host(cube, "Host")
+        host.attach(emptyMap(), 60.0)
+        val hostGame = Friend(host, null)
+        fun hostSeats() = host.status.value.lobby?.seats.orEmpty()
+        if (!wait(30) { host.status.value.code != null && host.status.value.phase == NetplayPhase.WAITING }) {
+            check("a large console's room opens", false, host.status.value.problem)
+            hostGame.stop(); return
+        }
+        val code = host.status.value.code!!
+        val passing = friendJoins(code, "Passing by")
+        check("a friend takes a seat in a large room's lobby", wait(40) { hostSeats().any { it.name == "Passing by" && it.status == "checking" } }, hostSeats())
+        passing.leave()
+        check("leaving the lobby leaves the large room as it was", wait(30) { hostSeats().size == 1 && host.status.value.open }, hostSeats())
+        val first = friendJoins(code, "A friend")
+        first.accept(builds)
+        val friend = Friend(first, null)
+        check("the friend is ready in the large room's lobby", wait(40) { hostSeats().any { it.name == "A friend" && it.status == "ready" } }, hostSeats())
+        delay(2000)
+        check("no match starts before Start", friend.frames == 0 && friend.restarts == 0 && hostGame.restarts == 0, "${friend.frames} ${friend.restarts} ${hostGame.restarts}")
+        check("the host presses Start in a large room", host.begin() == null)
+        check("Start begins the match: every device starts again", wait(40) { friend.frames > 60 && friend.restarts >= 1 && hostGame.restarts >= 1 },
+            "${friend.frames} frames, ${friend.restarts} and ${hostGame.restarts} starts, ${first.status.value.problem}")
+        // A late friend waits in the lobby until the host's Restart with everyone.
+        val late = friendJoins(code, "Late friend")
+        late.accept(builds)
+        val lateFriend = Friend(late, null)
+        check("a late friend is seated in a large room under way", wait(40) { hostSeats().any { it.name == "Late friend" && it.status == "ready" && !it.playing } }, hostSeats())
+        val going = friend.frames
+        delay(3000)
+        check("and waits in the lobby while the match goes on", lateFriend.frames == 0 && late.status.value.lobby?.waiting == true && friend.frames > going + 30,
+            "${lateFriend.frames}, ${late.status.value.lobby?.waiting}, ${friend.frames - going}")
+        check("Restart with everyone", host.begin() == null)
+        check("everyone plays the new match", wait(40) { lateFriend.frames > 60 && friend.restarts >= 2 && hostGame.restarts >= 2 },
+            "${lateFriend.frames} frames, ${friend.restarts} and ${hostGame.restarts} starts, ${late.status.value.problem}")
+        lateFriend.stop(); friend.stop(); hostGame.stop()
+
+        // The app hosts the Space Invaders board's program: its lobby, then Start starts its game again for the match.
+        val invaders = Library.games.firstOrNull { it.system == GameSystem.Arcade && it.fileName == "invaders.zip" } ?: run { say("the arcade test program isn't in the library"); return }
+        if (!hostInLobby(invaders, 120)) return
+        delay(2000)
+        shot("96-lobby-large")
+        val joiner = friendJoins(OnlinePlay.status!!.code!!, "A friend")
+        joiner.accept(listOfNotNull(OnlinePlay.status?.game?.build))
+        val stand = Friend(joiner, null)
+        check("the friend is ready in the app's large room", wait(40) { seats().any { it.name == "A friend" && it.status == "ready" } }, seats())
+        shot("96-lobby-large-ready")
+        check("the app's host presses Start", OnlinePlay.start() == null)
+        check("the app's game starts again for the match, and they play", wait(150) { OnlinePlay.status?.phase == NetplayPhase.PLAYING && stand.frames > 60 && stand.restarts >= 1 },
+            "${OnlinePlay.status?.phase}, ${stand.frames} frames, ${OnlinePlay.problem}, ${joiner.status.value.problem}")
+        shot("96-lobby-large-playing")
+        stand.stop()
+        wait(20) { Session.online == null }
+        leave()
     }
 
     /** The page of covers: that it says it is looking, and what it finds. */
