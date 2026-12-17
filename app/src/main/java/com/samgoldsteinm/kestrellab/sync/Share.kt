@@ -1422,6 +1422,17 @@ abstract class Syncer(private val memoryName: String) : Source {
                     staging.deleteRecursively()
                 }
                 say("${Slots.title(slot)} from ${winner.device}")
+            } else if (spot != null && spot.places.size > 1) {
+                // Played on in one game here: the other games' copies of the same save catch up with it.
+                val newest = ConsoleSlots.newest(spot)
+                val source = if (newest == null) emptyMap() else winner.files.keys.associateWith { if (spot.rule.single) newest.file else File(newest.file, it) }
+                for (place in spot.places) {
+                    if (place === newest || source.isEmpty()) continue
+                    val there = runCatching { ConsoleSlots.files(place, spot.rule.single, ::systemPrint) }.getOrNull() ?: continue
+                    if (there == winner.files) continue
+                    runCatching { Session.withSaves(place.game.id) { ConsoleSlots.install(place, spot.rule.single, source, winner.time) } }
+                        .onFailure { Log.w(TAG, "a console save's copy wasn't brought up to date: ${it.message}") }
+                }
             }
             if (memory.seen[seenAs] != Catalog.revision(winner)) remember { it.copy(seen = it.seen + (seenAs to Catalog.revision(winner))) }
         }
