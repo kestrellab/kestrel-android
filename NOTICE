@@ -39,6 +39,8 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
   Fuse (ZX Spectrum): https://github.com/libretro/fuse-libretro, GPL-2.0-or-later, with the Spectrum's ROMs, which Amstrad
     lets emulators share
   X Millennium (Sharp X1): https://github.com/libretro/xmil-libretro, BSD-2-Clause
+  Neko Project II kai (PC-98): https://github.com/libretro/NP2kai, MIT, built without fmgen and MAME's FM code
+    (cores/patches/np2kai-0001)
   melonDS (Nintendo DS): https://github.com/libretro/melonDS, GPL-3.0
   PokeMini (Pokémon Mini, with its free BIOS): https://github.com/libretro/PokeMini, GPL-3.0
   FreeIntv (Intellivision): https://github.com/libretro/FreeIntv, GPL-2.0-or-later

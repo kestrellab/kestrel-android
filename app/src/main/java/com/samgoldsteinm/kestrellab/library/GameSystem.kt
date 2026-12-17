@@ -177,6 +177,9 @@ enum class GameSystem(
             "fuse_emulation_speed" to "disabled", "kestrel_ports" to "0x201,0,0x103")),
     // X Millennium, with the player's own IPL ROM (system/xmil).
     X1("x1", "Sharp X1", "X1", "x1", setOf("dx1", "2d"), 0.71f, 0.163f, "Sharp_-_X1", 1982),
+    // Neko Project II kai, without fmgen or MAME's FM code.
+    Pc98("pc98", "PC-98", "PC-98", "np2kai", setOf("d98", "98d", "nfd", "fdd", "thd", "nhd", "hdi"), 0.71f, 0.198f, "NEC_-_PC-98", 1982,
+        mapOf("np2kai_joynp2menu" to "OFF")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),

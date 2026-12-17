@@ -9,7 +9,7 @@ object Computers {
     val systems by lazy {
         setOf(
             GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet, GameSystem.AppleII, GameSystem.Atari8bit, GameSystem.Vic20,
-            GameSystem.Zx81, GameSystem.ZxSpectrum, GameSystem.X1)
+            GameSystem.Zx81, GameSystem.ZxSpectrum, GameSystem.X1, GameSystem.Pc98)
     }
 
     /** Those whose emulators open the game's file themselves and write to it: each plays from a copy of its own (Session). */
@@ -26,15 +26,15 @@ object Computers {
             "cas" to listOf(GameSystem.Msx, GameSystem.Atari8bit),
             "sna" to listOf(GameSystem.ZxSpectrum),
             "tzx" to listOf(GameSystem.ZxSpectrum, GameSystem.Zx81),
-            "fdi" to listOf(GameSystem.Amiga),
-            "d88" to listOf(GameSystem.X1),
-            "88d" to listOf(GameSystem.X1),
-            "2hd" to listOf(GameSystem.X1),
-            "tfd" to listOf(GameSystem.X1),
-            "hdm" to listOf(GameSystem.X1),
-            "xdf" to listOf(GameSystem.X1),
-            "dup" to listOf(GameSystem.X1),
-            "img" to listOf(GameSystem.Dos),
+            "fdi" to listOf(GameSystem.Pc98, GameSystem.Amiga),
+            "d88" to listOf(GameSystem.Pc98, GameSystem.X1),
+            "88d" to listOf(GameSystem.Pc98, GameSystem.X1),
+            "2hd" to listOf(GameSystem.Pc98, GameSystem.X1),
+            "tfd" to listOf(GameSystem.Pc98, GameSystem.X1),
+            "hdm" to listOf(GameSystem.Pc98, GameSystem.X1),
+            "xdf" to listOf(GameSystem.Pc98, GameSystem.X1),
+            "dup" to listOf(GameSystem.Pc98, GameSystem.X1),
+            "img" to listOf(GameSystem.Pc98, GameSystem.Dos),
         )
     }
 
@@ -79,7 +79,7 @@ object Computers {
             "amiga" to GameSystem.Amiga, "msdos" to GameSystem.Dos, "dosbox" to GameSystem.Dos, "appleii" to GameSystem.AppleII,
             "apple2" to GameSystem.AppleII, "atari8bit" to GameSystem.Atari8bit, "atari800" to GameSystem.Atari8bit,
             "atarixl" to GameSystem.Atari8bit, "atarixe" to GameSystem.Atari8bit, "zx81" to GameSystem.Zx81, "spectrum" to GameSystem.ZxSpectrum,
-            "sharpx1" to GameSystem.X1, "msx" to GameSystem.Msx)
+            "sharpx1" to GameSystem.X1, "pc98" to GameSystem.Pc98, "pc9801" to GameSystem.Pc98, "msx" to GameSystem.Msx)
     }
 
     /** Short names that are a computer's only when they are the whole name, or with "games" after them ("PET", "Mac games"). */

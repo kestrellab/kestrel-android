@@ -842,6 +842,15 @@ def zx_spectrum() -> bytes:
     return bytes(head + ram)
 
 
+def d98() -> bytes:
+    """An empty, unformatted PC-98 floppy in the D88 form: its header and nothing more. The machine starts, and waits."""
+    head = bytearray(0x2B0)
+    head[0:8] = b"SELFTEST"
+    head[0x1B] = 0x20                       # 2HD
+    head[0x1C:0x20] = (0x2B0).to_bytes(4, "little")
+    return bytes(head)
+
+
 # The computers' test files, by name.
 COMPUTERS = {
     "PC-FX/selftest.cue": lambda: cue("fx.bin", "MODE1/2048"),
@@ -856,6 +865,7 @@ COMPUTERS = {
     "selftest.p": zx81,
     "selftest.z80": zx_spectrum,
     "selftest.2d": lambda: bytes(348160),
+    "selftest.d98": d98,
 }
 
 

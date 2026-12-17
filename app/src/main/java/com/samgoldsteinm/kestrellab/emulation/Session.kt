@@ -204,7 +204,7 @@ object Session {
     private var xboxStarted = false
 
     /** Emulators that start one game in each run of the app: another game on them restarts the app first. */
-    val oncePerRun get() = setOf(GameSystem.Dos)
+    val oncePerRun get() = setOf(GameSystem.Dos, GameSystem.Pc98)
     private val startedOnce = mutableSetOf<GameSystem>()
 
     /** The 3DS or Vita game whose need for decrypting was just looked at, so the start that follows goes ahead. */
@@ -360,6 +360,8 @@ object Session {
                         val there = File(system, "bluemsx/Machines/Shared Roms/$name")
                         if (mine.isFile) mine.copyTo(there, overwrite = true) else there.delete()
                     }
+                    // Neko Project II kai keeps its settings and its states' scratch files in its own folder, which it can't make.
+                    if (game.system == GameSystem.Pc98) File(SystemFiles.folder, "np2kai").mkdirs()
                     // The GameCube's IPL where Dolphin looks for it, while its start-up screen is to be shown.
                     StartupScreens.prepare(game.system, core, online != null, system)
                     if (game.system == GameSystem.Ps2) Native.env("KESTREL_PS2_BIOS_DIR", File(SystemFiles.folder, SystemFiles.PS2).path)

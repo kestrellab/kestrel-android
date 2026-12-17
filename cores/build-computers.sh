@@ -45,6 +45,9 @@ case "${1:-}" in
   fuse)       url=https://github.com/libretro/fuse-libretro;        rev=17dc5532aa29448a764a922a1b99f57d5e308dde; dir=build ;;
   # Sharp X1: the player's own IPL ROM (system/xmil).
   x1)         url=https://github.com/libretro/xmil-libretro;        rev=3106aa54ffb244cca4019a6e95dacaa698781bc3; dir=libretro ;;
+  # PC-98: without fmgen (its licence forbids commercial use) and without MAME's GPL FM code (np2kai-0001).
+  np2kai)     url=https://github.com/libretro/NP2kai;               rev=1ea561cd7fd62b33f4e7b3f1c2e30fc3e6089f28
+              args=(SUPPORT_ASYNC_CPU=0 SUPPORT_NET=0) ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1

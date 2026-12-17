@@ -106,6 +106,10 @@ object SystemFiles {
         SystemFile("128p-1.rom", GameSystem.ZxSpectrum, false, "Its second half").size("16 KB"),
         SystemFile("trdos.rom", GameSystem.ZxSpectrum, false, "The Beta Disk's TR-DOS").size("16 KB"),
         SystemFile("xmil/IPLROM.X1", GameSystem.X1, true, "The X1's own startup program", "IPLROM.X1").size("32 KB"),
+        SystemFile("np2kai/font.rom", GameSystem.Pc98, false, "The PC-98's characters, for Japanese text", "font.rom", "FONT.ROM").size("288 KB"),
+        SystemFile("np2kai/bios.rom", GameSystem.Pc98, false, "The PC-98's BIOS. Without it, the emulator's own", "bios.rom", "BIOS.ROM").size("96 KB"),
+        SystemFile("np2kai/itf.rom", GameSystem.Pc98, false, "Its start-up check, with the BIOS", "itf.rom", "ITF.ROM").size("32 KB"),
+        SystemFile("np2kai/sound.rom", GameSystem.Pc98, false, "Its sound board's", "sound.rom", "SOUND.ROM").size("16 KB"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),
