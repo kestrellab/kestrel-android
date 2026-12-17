@@ -896,6 +896,7 @@ COMPUTERS = {
     "selftest.tap": lambda: b"C16-TAPE-RAW" + bytes(20),
     "selftest.hvf": lambda: bytes(819200),
     "selftest-128.crt": lambda: crt(b"C128 CARTRIDGE  "),
+    "selftest.st": lambda: bytes(737280),
 }
 
 

@@ -52,6 +52,14 @@ case "${1:-}" in
   cap32)      url=https://github.com/libretro/libretro-cap32;       rev=06ad0da5d003ab8f2359300ebce4cf31d4c55b6e; license=cap32/COPYING.txt ;;
   # Macintosh II: the player's own MacII.ROM (system).
   minivmac)   url=https://github.com/libretro/libretro-minivmac;    rev=babdf7b53d361a7225858b68a8a64efe8b06f5e5; license=minivmac/COPYING.txt ;;
+  # Atari ST: without the IPF library (not free software). The player's own TOS.
+  hatari)     url=https://github.com/libretro/hatari;               rev=97182f74909036b99ac898f9fc6b6f420a6a7941; build=cmake; license=gpl.txt
+              target=hatari_libretro
+              args=(-DENABLE_LIBRETRO=ON -DENABLE_HATARI=OFF -DENABLE_TOOLS=OFF -DCMAKE_DISABLE_FIND_PACKAGE_CapsImage=ON
+                    -DCMAKE_DISABLE_FIND_PACKAGE_SDL2=ON -DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON -DCMAKE_DISABLE_FIND_PACKAGE_Readline=ON
+                    -DCMAKE_DISABLE_FIND_PACKAGE_PortMidi=ON -DCMAKE_DISABLE_FIND_PACKAGE_Capstone=ON
+                    -DCMAKE_DISABLE_FIND_PACKAGE_Udev=ON -DCMAKE_DISABLE_FIND_PACKAGE_X11=ON
+                    -DCMAKE_DISABLE_FIND_PACKAGE_LibArchive=ON) ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1

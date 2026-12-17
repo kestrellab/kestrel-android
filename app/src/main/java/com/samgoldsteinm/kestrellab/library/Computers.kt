@@ -10,7 +10,7 @@ object Computers {
         setOf(
             GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet, GameSystem.AppleII, GameSystem.Atari8bit, GameSystem.Vic20,
             GameSystem.Zx81, GameSystem.ZxSpectrum, GameSystem.X1, GameSystem.Pc98, GameSystem.AmstradCpc, GameSystem.Plus4, GameSystem.Mac,
-            GameSystem.C128)
+            GameSystem.C128, GameSystem.AtariSt)
     }
 
     /** Those whose emulators open the game's file themselves and write to it: each plays from a copy of its own (Session). */
@@ -87,14 +87,15 @@ object Computers {
             "c16" to GameSystem.Plus4, "commodore16" to GameSystem.Plus4, "commodorepet" to GameSystem.Pet, "c64" to GameSystem.C64,
             "commodore64" to GameSystem.C64, "amiga" to GameSystem.Amiga, "msdos" to GameSystem.Dos, "dosbox" to GameSystem.Dos,
             "appleii" to GameSystem.AppleII, "apple2" to GameSystem.AppleII, "macintosh" to GameSystem.Mac, "atari8bit" to GameSystem.Atari8bit,
-            "atari800" to GameSystem.Atari8bit, "atarixl" to GameSystem.Atari8bit, "atarixe" to GameSystem.Atari8bit, "zx81" to GameSystem.Zx81,
-            "spectrum" to GameSystem.ZxSpectrum, "sharpx1" to GameSystem.X1, "pc98" to GameSystem.Pc98, "pc9801" to GameSystem.Pc98,
-            "amstrad" to GameSystem.AmstradCpc, "cpc" to GameSystem.AmstradCpc, "msx" to GameSystem.Msx)
+            "atari800" to GameSystem.Atari8bit, "atarixl" to GameSystem.Atari8bit, "atarixe" to GameSystem.Atari8bit,
+            "atarist" to GameSystem.AtariSt, "zx81" to GameSystem.Zx81, "spectrum" to GameSystem.ZxSpectrum, "sharpx1" to GameSystem.X1,
+            "pc98" to GameSystem.Pc98, "pc9801" to GameSystem.Pc98, "amstrad" to GameSystem.AmstradCpc, "cpc" to GameSystem.AmstradCpc,
+            "msx" to GameSystem.Msx)
     }
 
     /** Short names that are a computer's only when they are the whole name, or with "games" after them ("PET", "Mac games"). */
     private val words by lazy {
-        listOf<Pair<String, GameSystem>>("pet" to GameSystem.Pet, "mac" to GameSystem.Mac, "dos" to GameSystem.Dos, "x1" to GameSystem.X1, "zx" to GameSystem.ZxSpectrum)
+        listOf<Pair<String, GameSystem>>("pet" to GameSystem.Pet, "mac" to GameSystem.Mac, "dos" to GameSystem.Dos, "x1" to GameSystem.X1, "zx" to GameSystem.ZxSpectrum, "st" to GameSystem.AtariSt)
     }
 
     fun forFolder(folder: String): GameSystem? {

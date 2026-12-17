@@ -190,6 +190,10 @@ enum class GameSystem(
         mapOf("minivmac_kbdtype" to "Callback", "minivmac_Statusbar" to "disabled"), states = false),
     C128("c128", "Commodore 128", "C128", "vice_x128", emptySet(), 0.71f, 0.266f, "Commodore_-_128", 1985,
         vice + ("vice_c128_model" to "C128 PAL")),
+    // Hatari, with the player's own TOS (system/tos.img).
+    AtariSt("atariST", "Atari ST", "ST", "hatari", setOf("st", "msa", "dim", "stx"), 0.71f, 0.283f, "Atari_-_ST", 1985,
+        mapOf("hatari_vkbd" to "disabled", "hatari_machinetype" to "st", "hatari_floppy_write_protection" to "off", "hatari_patch_tos" to "enabled",
+            "hatari_fastboot" to "enabled", "hatari_drive_leds" to "disabled")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),

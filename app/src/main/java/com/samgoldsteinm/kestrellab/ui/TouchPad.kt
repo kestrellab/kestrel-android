@@ -174,6 +174,7 @@ internal fun faces(system: GameSystem, wii: WiiController? = null): Faces =
     GameSystem.AmstradCpc -> Faces(listOf(Pad.B to "FIRE"), select = null, start = null)
     GameSystem.Plus4 -> Faces(listOf(Pad.B to "FIRE"), select = "F1", start = "RETURN")
     GameSystem.C128 -> Faces(listOf(Pad.B to "FIRE"), select = "F1", start = "RETURN")
+    GameSystem.AtariSt -> Faces(listOf(Pad.B to "FIRE"), select = null, start = null)
     GameSystem.Sg1000 -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null, start = "PAUSE")
     GameSystem.MasterSystem -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = "RESET", start = "PAUSE")
     GameSystem.GameGear -> Faces(listOf(Pad.B to "1", Pad.A to "2"), select = null)
