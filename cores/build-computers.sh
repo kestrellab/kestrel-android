@@ -42,6 +42,7 @@ case "${1:-}" in
   atari800)   url=https://github.com/libretro/libretro-atari800;    rev=87ed799f7c7f4366f4253169a1cddc7efb9ab80d; license=atari800/COPYING ;;
   # ZX81 and ZX Spectrum: Amstrad allows their ROMs to be shared, not sold; they are built in.
   81)         url=https://github.com/libretro/81-libretro;          rev=fa7094910d040baa5fd8b11dbf6a1a618330ecd9; dir=build ;;
+  fuse)       url=https://github.com/libretro/fuse-libretro;        rev=17dc5532aa29448a764a922a1b99f57d5e308dde; dir=build ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1

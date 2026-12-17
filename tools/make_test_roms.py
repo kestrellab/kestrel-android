@@ -829,6 +829,19 @@ def zx81() -> bytes:
     return bytes(sysvars) + display + bytes([0x80])
 
 
+def zx_spectrum() -> bytes:
+    """A 48K snapshot (.z80, version 1, not packed): a blue border, every attribute blue paper, the program a loop."""
+    head = bytearray(30)
+    head[6:8] = (0x8000).to_bytes(2, "little")      # PC: the loop below
+    head[8:10] = (0xFF00).to_bytes(2, "little")     # SP
+    head[12] = 1 << 1                               # the border blue; not packed
+    head[29] = 1                                    # interrupt mode 1
+    ram = bytearray(0xC000)                         # 0x4000 to 0xFFFF
+    ram[0x1800:0x1B00] = bytes([0x08]) * 0x300      # attributes: blue paper
+    ram[0x4000:0x4002] = bytes([0x18, 0xFE])        # 0x8000: JR $
+    return bytes(head + ram)
+
+
 # The computers' test files, by name.
 COMPUTERS = {
     "PC-FX/selftest.cue": lambda: cue("fx.bin", "MODE1/2048"),
@@ -841,6 +854,7 @@ COMPUTERS = {
     "selftest.xex": atari8bit,
     "selftest-vic.prg": lambda: bytes([0x01, 0x10, 0, 0]),
     "selftest.p": zx81,
+    "selftest.z80": zx_spectrum,
 }
 
 

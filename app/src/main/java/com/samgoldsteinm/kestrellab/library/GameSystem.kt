@@ -171,6 +171,10 @@ enum class GameSystem(
     // 81, with the ZX81's ROM, which Amstrad lets be shared. Its joystick on the first port, its keyboard on the second.
     Zx81("zx81", "ZX81", "ZX81", "81", setOf("p", "t81"), 0.71f, 0.093f, "Sinclair_-_ZX_81", 1981,
         mapOf("81_fast_load" to "enabled", "kestrel_ports" to "0x101,0x103")),
+    // Fuse, with the Spectrum's ROMs built in. A Kempston joystick on the first port; its keyboard on the third.
+    ZxSpectrum("zxSpectrum", "ZX Spectrum", "ZX", "fuse", setOf("z80", "rzx", "scl", "trd", "szx", "dck"), 0.71f, 0.128f, "Sinclair_-_ZX_Spectrum", 1982,
+        mapOf("fuse_auto_machine" to "enabled", "fuse_auto_load" to "enabled", "fuse_fast_load" to "enabled", "fuse_display_joystick_type" to "disabled",
+            "fuse_emulation_speed" to "disabled", "kestrel_ports" to "0x201,0,0x103")),
 
     Chip8("chip8", "CHIP-8", "CHIP-8", "jaxe", setOf("ch8", "sc8", "xo8"), 1f, 0.42f, "", 1977),
     Uzebox("uzebox", "Uzebox", "UZE", "uzem", setOf("uze"), 0.71f, 0.345f, "", 2008),

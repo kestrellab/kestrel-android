@@ -36,6 +36,8 @@ Cores, each built from its source at the revision in cores/build-core.sh or core
     without Apple's ROMs (cores/patches/applewin-0001)
   atari800 (Atari 8-bit): https://github.com/libretro/libretro-atari800, GPL-2.0-or-later, with Altirra's free OS and BASIC
   81 (ZX81): https://github.com/libretro/81-libretro, GPL-3.0, with the ZX81's ROM, which Amstrad lets emulators share
+  Fuse (ZX Spectrum): https://github.com/libretro/fuse-libretro, GPL-2.0-or-later, with the Spectrum's ROMs, which Amstrad
+    lets emulators share
   melonDS (Nintendo DS): https://github.com/libretro/melonDS, GPL-3.0
   PokeMini (Pokémon Mini, with its free BIOS): https://github.com/libretro/PokeMini, GPL-3.0
   FreeIntv (Intellivision): https://github.com/libretro/FreeIntv, GPL-2.0-or-later
