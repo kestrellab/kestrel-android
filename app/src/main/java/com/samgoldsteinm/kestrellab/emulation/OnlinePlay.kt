@@ -65,10 +65,11 @@ object OnlinePlay {
 
     /**
      * This device's build of a console's emulator (docs/online-cores.md, section 1): the core, its revision from the scripts in cores,
-     * the patch set every app has the same (`k1`) and the processor mode. Only interpreters here so far.
+     * the patch set every app has the same (`k1`; `k2` for MAME, whose rooms run its interpreted CPU cores with -nodrc since
+     * mame-0003 took that line) and the processor mode. Only interpreters here so far.
      */
     fun build(system: GameSystem): String? = BuildConfig.CORE_REVISIONS.split(',').firstOrNull { it.startsWith("${system.core}=") }
-        ?.substringAfter('=')?.let { "${system.core}_libretro@$it+k1:interp" }
+        ?.substringAfter('=')?.let { "${system.core}_libretro@$it+${if (system == GameSystem.Arcade) "k2" else "k1"}:interp" }
 
     /** The room, while there is one. */
     var status by mutableStateOf<NetplayStatus?>(null)
