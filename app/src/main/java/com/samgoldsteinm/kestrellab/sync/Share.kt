@@ -249,8 +249,18 @@ abstract class Syncer(private val memoryName: String) : Source {
         picked = if (on) picked + keys else picked - keys
     }
 
+    /** The files a listed name stands for: itself, or what is in it when it is a folder (a console's firmware), or none. */
+    private fun filesOf(name: String): List<String> {
+        val file = File(SystemFiles.folder, name)
+        return when {
+            file.isFile -> listOf(name)
+            file.isDirectory -> file.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }.map { it.relativeTo(SystemFiles.folder).invariantSeparatorsPath }.sorted().toList()
+            else -> emptyList()
+        }
+    }
+
     /** The player's system files on this device. */
-    fun held(): List<Held> = (SystemFiles.listed().map { it.name }.filter(SystemFiles::has) + memory.files.filter { File(SystemFiles.folder, it).isFile }).distinct()
+    fun held(): List<Held> = (SystemFiles.listed().map { it.name }.filter(SystemFiles::has).flatMap(::filesOf) + memory.files.filter { File(SystemFiles.folder, it).isFile }).distinct()
         .groupBy(Consoles::group).map { (id, paths) -> Held(id, paths, paths.sumOf { File(SystemFiles.folder, it).length() }) }.sortedBy { it.title.lowercase() }
 
     fun sendFiles(ids: Collection<String>, on: Boolean) {
