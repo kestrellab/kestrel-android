@@ -56,7 +56,14 @@ run() { # <what> <seconds>
         fi
         # End game on a game that stopped responding starts the app again by itself: a moment without it is not a stop.
         if [ $SECONDS -ge $((began + 30)) ] && ! device shell pidof $package > /dev/null && { sleep 5; ! device shell pidof $package > /dev/null; }; then
-            echo "FAIL the app stopped" >> "$out/$1.txt"
+            # The emulator's own graphics can hang (Android says "Indicates GPU hang"), taking the app with it: once per part,
+            # that is the CI's emulator, not the app, and the part is run again from the start.
+            if [ -z "${again:-}" ] && grep -q 'Indicates GPU hang' "$out/$1-full-log.txt"; then
+                echo "HANG the emulator's graphics hung; this part runs again" >> "$out/$1.txt"
+                hung=1
+            else
+                echo "FAIL the app stopped" >> "$out/$1.txt"
+            fi
             # The whole crash report: with ARM code translated, it may name the guest's own address too.
             sleep 3; timeout 30 adb root > /dev/null 2>&1; sleep 2
             timeout 60 adb pull /data/tombstones "$out/tombstones-$1" > /dev/null 2>&1 || true
@@ -67,6 +74,12 @@ run() { # <what> <seconds>
     kill $log 2>/dev/null
     cat "$out/$1.txt"
     free -m; sudo dmesg 2>/dev/null | grep -iE "killed|segfault|trap" | tail -5
+    if [ "${hung:-}" = 1 ] && [ -z "${again:-}" ]; then
+        hung=; again=1
+        mv "$out/$1-full-log.txt" "$out/$1-hung-full-log.txt"; mv "$out/$1.txt" "$out/$1-hung.txt"
+        run "$@"
+        again=
+    fi
 }
 
 # One part only, or several with commas, each in a fresh start of the app, for a quick look (the workflow's "only" input).
