@@ -320,7 +320,7 @@ object OnlinePlay {
                 problem = why
                 if (App.playing != null && Session.online != null) {
                     Session.endOnline()
-                    App.notice = (why ?: "The room was closed.").trimEnd('.') + ". You're playing on alone."
+                    App.notice = (why ?: "The room was closed.").let { if (it.contains("playing on alone")) it else it.trimEnd('.') + ". You're playing on alone." }
                     AppLog.write("online", "shown over the game: ${App.notice}")
                 }
             }
