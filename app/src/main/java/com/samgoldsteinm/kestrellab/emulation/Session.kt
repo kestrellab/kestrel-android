@@ -380,7 +380,13 @@ object Session {
                     withContext(Dispatchers.Main) { startAgain = begin; ownSave = if (guest) null else File(saves, "${game.id}.sav"); ownFolder = if (guest) null else own; shaderHome = own; shadersLent = false }
                     // melonDS DS hands the DS's save over as battery memory: the file the usual DS core keeps it in, so either continues it.
                     val battery = if (elsewhere && game.system == GameSystem.Ds) File(own, "${game.id}.sav").path else "${saves.path}/${game.id}.sav"
-                    begin(own.path, if (guest) "" else battery, emptyArray())?.let { return@withContext if (arcade) ArcadeSets.loadProblem(game) else it }
+                    // A guest of a room that sends its state plays from an empty folder of its own (as on the iPhone): a Saturn's or
+                    // Sega CD's backup memory starts as nothing on every device, and nothing of the room is written over this
+                    // player's saves. GameCube and Wii keep the game's folder for its shader caches; their match starts again
+                    // from a folder of the host's saves anyway.
+                    val startIn = if (guest && game.system != GameSystem.GameCube && game.system != GameSystem.Wii)
+                        File(context.cacheDir, "Room saves").apply { deleteRecursively(); mkdirs() } else own
+                    begin(startIn.path, if (guest) "" else battery, emptyArray())?.let { return@withContext if (arcade) ArcadeSets.loadProblem(game) else it }
                     // A place kept by the usual emulator can't be opened by another.
                     // Nor is the place where a game was left on another core (Emulator cores, Game settings): it starts afresh.
                     val state = from ?: if (fresh || guest || !Prefs.resumeGames || elsewhere) null else SaveStates.automatic(game.id)
