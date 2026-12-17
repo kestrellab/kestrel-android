@@ -3089,9 +3089,14 @@ object SelfTest {
             "${android.provider.MediaStore.Video.Media.RELATIVE_PATH} LIKE ?", arrayOf("Movies/${replay.FOLDER}%"), null)?.use { rows ->
             buildList { while (rows.moveToNext()) add(android.content.ContentUris.withAppendedId(videos, rows.getLong(0))) }
         }.orEmpty()
+        val made = mutableListOf<Uri>()
         /** A saved clip: its length in seconds, its tracks' kinds and the colour in the middle of a picture from its middle. */
         fun look(uri: Uri): Triple<Double, List<String>, Int> {
             val colours = mutableListOf<String>()
+            // A copy for the CI's artifacts (tools/selftest.sh takes the netdump folder).
+            KestrelApp.context.getExternalFilesDir("netdump")?.let { dump ->
+                runCatching { resolver.openInputStream(uri)?.use { input -> File(dump, "replay-${made.size}.mp4").outputStream().use { input.copyTo(it) } } }
+            }
             val tracks = android.media.MediaExtractor().run {
                 try { setDataSource(KestrelApp.context, uri, null); (0 until trackCount).map { getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME).orEmpty() } }
                 finally { release() }
@@ -3109,7 +3114,6 @@ object SelfTest {
             } finally { reader.release() }
         }
         val before = withContext(Dispatchers.IO) { clips() }
-        val made = mutableListOf<Uri>()
         try {
             Prefs.keepReplay = false
             Session.play(nes, fresh = true)
@@ -3124,7 +3128,7 @@ object SelfTest {
             val with = rate()
             delay(4000)
             check("about 12 seconds are kept", replay.keptSeconds() in 9.0..14.0, replay.keptSeconds())
-            say("frames a second without the replay %.1f, with it %.1f".format(without, with))
+            say("frames a second without the replay %.1f, with it %.1f; kept: %s".format(without, with, replay.describe()))
             // The CI's emulator draws in software and reads each picture back for the encoder: on it the replay costs
             // much more than on a device's graphics chip. The game's pace is what the app sets.
             check("the game keeps its pace", Native.pace() == 1f && Session.speed == 1f, Native.pace())

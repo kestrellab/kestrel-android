@@ -624,8 +624,9 @@ public:
 private:
     // The picture just shown, fitted into the encoder's surface, at most 30 a second, stamped with the replay's clock.
     void recordFrame(const Frame &frame, double shown) {
-        // Never while the game is behind; and 15 a second, not 30, where drawing it takes the game's thread long.
-        if (!frame.width || !frame.height || behind || recordAt < recLast + (recCost > 0.006 ? 1.0 / 15 : 1.0 / 30) - 0.002) return;
+        // Never while the game is behind, and at most 30 a second: fewer where drawing it takes long, so it never takes more
+        // than a quarter of the game's thread.
+        if (!frame.width || !frame.height || behind || recordAt < recLast + std::max(1.0 / 30, recCost * 4) - 0.002) return;
         const double began = now();
         if (!eglMakeCurrent(display, recSurface, recSurface, context)) return;
         recLast = recordAt;

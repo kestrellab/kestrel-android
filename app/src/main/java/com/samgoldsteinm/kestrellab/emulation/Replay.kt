@@ -266,6 +266,12 @@ object Replay {
         while (into.sounds.isNotEmpty() && into.sounds.first().time < first - 200_000) into.sounds.removeFirst()
     }
 
+    /** What is kept, in words, for the self-test: pictures, key frames, pieces of sound and the picture's format. */
+    fun describe(): String = synchronized(this) {
+        val now = kept ?: return "nothing"
+        "${now.pictures.size} pictures (${now.pictures.count { it.key }} key frames), ${now.sounds.size} pieces of sound, ${now.pictureFormat}"
+    }
+
     /** How long what is kept lasts now, in seconds, for the self-test. */
     fun keptSeconds(): Double = synchronized(this) {
         val pictures = kept?.pictures ?: return 0.0
