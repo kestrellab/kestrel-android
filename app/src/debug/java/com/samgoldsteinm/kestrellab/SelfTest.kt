@@ -2595,7 +2595,8 @@ object SelfTest {
         App.open(Page.GameSettings(ps2.id)); delay(2000)
         check("a PS2 game's settings have EE floating point and GS packet queue", shown("EE floating point") && shown("GS packet queue") && shown("Default (Native)") &&
             shown("Default (Ordinary)"), seen("floating"))
-        swipe(0.45f); shot("96-ps2-game-settings")
+        swipe(0.45f); delay(1000); shot("96-ps2-game-settings")
+        // After the list has stopped moving: a tap on a list still gliding only stops it.
         check("choosing one lists the iPhone's choices", press("GS packet queue") && wait(5) { shown("Park") && shown("Spin") }, seen("Park"))
         shot("96-ps2-gs-packet-queue")
         App.back(); delay(700); App.back(); delay(700)
@@ -2943,6 +2944,8 @@ object SelfTest {
         delay(2500)
         shot("63-shortcuts")
         val manual = SaveStates.list(game.id).count { !it.automatic }
+        // The state is taken somewhere between pressing and its file being there: on a busy CI emulator that can be a second.
+        val pressedAt = counter() ?: 0
         check("Save state on the strip saves", press(Shortcut.Save.label) && wait(10) { SaveStates.list(game.id).count { !it.automatic } == manual + 1 }, SaveStates.list(game.id).map { it.file.name })
         val saved = SaveStates.list(game.id).firstOrNull { !it.automatic }
         check("the save state is written whole", saved != null && saved.file.length() > 1000 && saved.core == Native.coreName(), "${saved?.file?.length()} bytes, ${saved?.core}")
@@ -2951,7 +2954,7 @@ object SelfTest {
         Pads.touch(Pad.A); delay(400); Pads.touch(0); delay(500)
         check("A turns the screen red", red(middle()) && ram(0x301) == 1, "#%06X".format(middle()))
         check("Load last save on the strip loads it", press(Shortcut.Load.label) && wait(5) { blue(middle()) && ram(0x301) == 0 }, "#%06X".format(middle()))
-        check("the loaded state is the one saved", (counter() ?: -1) in at - 60..at + 60, "saved near $at, now ${counter()}")
+        check("the loaded state is the one saved", (counter() ?: -1) in pressedAt - 10..at + 60, "saved between $pressedAt and $at, now ${counter()}")
         suspend fun rate(): Double { val from = Native.frames(); val began = System.nanoTime(); delay(3000); return (Native.frames() - from) / ((System.nanoTime() - began) / 1e9) }
         val normal = rate()
         check("Fast forward on the strip doubles the speed", press(Shortcut.FastForward.label) && Session.speed == 2f, Session.speed)
