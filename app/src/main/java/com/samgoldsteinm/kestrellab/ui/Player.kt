@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.rounded.AdsClick
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.ui.geometry.Offset
 import android.app.Activity
 import android.graphics.Rect
@@ -583,6 +584,12 @@ private fun PauseCard(game: Game) {
                     PictureActions(game, room)
                     if (game.system == GameSystem.Wii) ActionRow {
                         Action(Icons.Rounded.AdsClick, "Line up the pointer", Modifier.weight(1f)) { Session.lineUpPointer() }
+                        // Aiming with this device (WiiMotion): where it points now becomes the middle of the picture.
+                        if (GameSettings[game].wiiMotion && GameSettings[game].wiiAim && Session.online == null)
+                            Action(Icons.Rounded.CenterFocusStrong, "Recenter", Modifier.weight(1f)) {
+                                com.samgoldsteinm.kestrellab.emulation.WiiMotion.recenter()
+                                App.notice = "Pointer centred: point at the middle of the screen when you tap Recenter."
+                            }
                     }
                     if (!game.system.states) Txt("This console's emulator can't keep save states. Saves made inside a game still work.", 12f, weight = 500,
                         colour = Wafer.copy(alpha = 0.6f))

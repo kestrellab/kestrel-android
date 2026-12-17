@@ -310,7 +310,8 @@ object Session {
                     val ending = if (game.system == GameSystem.CreatiVision) "crv" else if (NeoGeoSets.needsConversion(game)) "neo" else game.extension
                     val wii = if (game.system != GameSystem.Wii) null
                         else GameSettings[game].wii ?: WiiController.suggested(Discs.wiiCode(Uri.parse(game.uri)))
-                    withContext(Dispatchers.Main) { this@Session.wii = wii }
+                    // The Wii: with a MotionPlus or not, and whose Remotes move by sensors from the start (WiiMotion).
+                    val wiiDevice = withContext(Dispatchers.Main) { this@Session.wii = wii; wii?.let { WiiMotion.prepare(game, it, online != null) } ?: 0 }
                     CommunityOnline.apply(community)
                     withContext(Dispatchers.Main) { this@Session.community = community.on; keepsPlace = !elsewhere }
                     if (community.on) AppLog.write("online", "${game.system.label} online through community servers, on lib${community.core}_libretro.so")
@@ -324,7 +325,7 @@ object Session {
                         // The console's start-up screen, from the player's own file, unless its switch is off; never in a room.
                         StartupScreens.options(game.system, core, online != null) + listOfNotNull(CoreChoice.controller(core, game.system)?.let { "kestrel_device" to it.toString() }) +
                         // The Wii's pointer: the right stick of a controller, or a finger on the picture or an iPhone that is turned.
-                        (if (wii == null) emptyMap() else mapOf("kestrel_device" to wii.device.toString(), "dolphin_ir_mode" to if (Pads.connected && !PhonePads.aims) "1" else "2")) +
+                        (if (wii == null) emptyMap() else mapOf("kestrel_device" to wiiDevice.toString()) + WiiMotion.options(game, online != null, Pads.connected && !PhonePads.aims)) +
                         // A room's host: what every device of a room has to play with (joiners take the host's options). A
                         // GameCube host plays on at full speed while it waits: every device starts again when the match
                         // begins (restartForMatch), and only then with the room's slower, exact settings.
@@ -419,6 +420,7 @@ object Session {
                 Reports.playing(game)
                 AppLog.write("game", "running: ${Native.coreName()} at ${"%.2f".format(java.util.Locale.US, Native.rate())} frames a second" + (note?.let { ", $it" } ?: ""))
                 Motion.start(game.system)
+                if (game.system == GameSystem.Wii) WiiMotion.resume()
                 DiscSwitch.look()
                 Native.volume(Prefs.volume)
                 surface?.let(Native::surface)
@@ -474,6 +476,7 @@ object Session {
         if (paused || App.playing == null) return
         paused = true
         Motion.stop()
+        WiiMotion.pause()
         Pads.release()
         // In a room the menu opens over the game: the others are still playing.
         if (online != null) return
@@ -573,6 +576,7 @@ object Session {
         Native.rewindPace(pace?.every ?: 15, pace?.most ?: 15, pace?.budget ?: 0.6f, pace?.largest ?: 20)
         Native.remember(if (community || !Prefs.rewind || !rewinds(game.system)) 0 else if (long) 720 else 120, if (long) 4 else 1)
         if (game.system == GameSystem.Wii) (own.pointer ?: WII_POINTER).let { Native.pointerReach(it[0], it[1], it[2], it[3]) }
+        if (game.system == GameSystem.Wii && online == null) WiiMotion.apply(Pads.connected && !PhonePads.aims)
         Pads.use(game.system, Mappings.active(game), own.hold)
         Pads.touchFirst(online == null && TouchPlayerOne.on(game))
         // The Wii U's screen, which the swap key changes while playing.
@@ -636,7 +640,7 @@ object Session {
     fun resume() {
         if (!paused || stage != Stage.Playing) return
         paused = false
-        App.playing?.let { Motion.start(it.system) }
+        App.playing?.let { Motion.start(it.system); if (it.system == GameSystem.Wii) WiiMotion.resume() }
         rewinding = false
         timeline = false
         if (online != null) return
@@ -657,6 +661,7 @@ object Session {
         online = null
         if (running) halt()
         Motion.stop()
+        WiiMotion.stop()
         Pads.touchFirst(false)
         FreezeWatch.ended(game)
         Reports.playing(null)

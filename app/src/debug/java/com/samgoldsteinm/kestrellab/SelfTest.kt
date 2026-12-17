@@ -162,7 +162,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> { recordings(); lobbies(large = false) }; "netplay-large" -> { recordings(large = true); lobbies(large = true) }; "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "access" -> access(); "touch-editor" -> touchEditor(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> { recordings(); lobbies(large = false) }; "netplay-large" -> { recordings(large = true); lobbies(large = true) }; "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "access" -> access(); "touch-editor" -> touchEditor(); "controllers" -> controllers(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -2581,6 +2581,179 @@ object SelfTest {
         delay(1500)
         Prefs.setConsoleChoice("display", system, null)
         Prefs.setConsoleChoice("overlayLook", system, null)
+    }
+
+    // ---- Controllers ("controllers"): the QR code, motion, the Wii's MotionPlus and the 3D mapping ----------------------
+
+    /** A grey picture as a camera gives it (one byte a pixel), with `text`'s QR code in it, a little to one side and uneven. */
+    private fun qrPicture(text: String, width: Int, height: Int): ByteArray {
+        val code = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0,
+            mapOf(com.google.zxing.EncodeHintType.MARGIN to 4))
+        val square = minOf(width, height) * 2 / 3 / code.width
+        val left = width / 2 - code.width * square / 2 + 30
+        val top = height / 2 - code.height * square / 2 - 10
+        val random = java.util.Random(7)
+        return ByteArray(width * height) { at ->
+            val x = at % width; val y = at / width
+            val mx = (x - left) / square; val my = (y - top) / square
+            val dark = x >= left && y >= top && mx < code.width && my < code.height && code.get(mx, my)
+            ((if (dark) 40 else 190 + x * 40 / width) + random.nextInt(16)).coerceIn(0, 255).toByte()
+        }
+    }
+
+    /** A finger on the first thing on screen whose words begin with `start`. */
+    private suspend fun pressStarting(start: String): Boolean {
+        val words = nodes().flatMap(::wordsOf).firstOrNull { it.startsWith(start) } ?: return false
+        return press(words)
+    }
+
+    /** A rotation vector, as Android gives it, for a device lying flat and turned `degrees` to the right. */
+    private fun turnedRight(degrees: Float): FloatArray {
+        val half = Math.toRadians(-degrees / 2.0)
+        return floatArrayOf(0f, 0f, kotlin.math.sin(half).toFloat(), kotlin.math.cos(half).toFloat())
+    }
+
+    /**
+     * The controllers part ("controllers"): another Kestrel Lab's QR code read from a camera's picture and the scanner shown;
+     * this app as a phone controller paired with its own door by the code, its Motion switch, and in the Wii test program
+     * its aim and motion from stand-in sensors reaching the game's pointer and Dolphin; then this device's own motion and aim
+     * for Player 1, MotionPlus and stick gestures reaching Dolphin, Recenter and the Wii rows of the pause card; then the 3D
+     * mapping, sideways and upright. No real camera, sensor or controller: stand-ins feed the same doors.
+     */
+    private suspend fun controllers() {
+        val booted = android.os.SystemClock.elapsedRealtime()
+        if (booted < 180_000) delay(180_000 - booted)
+        library()
+        val state = { Native.inputState()?.toList() ?: emptyList() }
+
+        // The QR code, as the other device shows it, read from a picture as the camera would give it.
+        PhonePads.turn(true)
+        check("phones can join", wait(10) { PhonePads.running }, PhonePads.problem)
+        val link = "http://127.0.0.1:${PhonePads.PORT}/?k=${PhonePads.code}"
+        val read = com.samgoldsteinm.kestrellab.ui.QrCodes.read(qrPicture(link, 640, 480), 640, 480)
+        check("a QR code is read from a camera's picture", read == link, read)
+        check("and known as another Kestrel Lab's", read != null && com.samgoldsteinm.kestrellab.ui.QrCodes.isPadLink(read))
+        check("a code from elsewhere is not", !com.samgoldsteinm.kestrellab.ui.QrCodes.isPadLink("https://example.com/?k=123456x"))
+        Prefs.settingsPart = SettingsPart.Controls
+        App.open(Page.Settings); delay(2500)
+        check("Settings offers to scan the other device's QR code", pressStarting("Scan its QR code"))
+        delay(2500)
+        check("the scanner shows", shown("Scan the QR code"), seen("camera"))
+        shot("70-qr-scanner")
+        press("Cancel"); delay(800)
+        check("Cancel puts it away", !shown("Scan the QR code"))
+        App.back(); delay(800)
+
+        // Paired by what the code holds: this app as its own controller, its Motion switch in the menus.
+        PadClient.connectAt(read ?: link, "")
+        check("the scanned code pairs this phone as a controller", wait(10) { PadClient.phase == PadClient.Phase.Connected && PadClient.player == 1 },
+            "${PadClient.phase} ${PadClient.player} ${PadClient.problem}")
+        delay(1500)
+        check("the controller screen has a Motion switch", shown("Motion off"), seen("Motion"))
+        press("Motion off")
+        check("which turns this phone's motion on", PadClient.sendsMotion && shown("Motion on"))
+        shot("71-phone-controller-motion")
+        press("Motion on")
+        check("and off", !PadClient.sendsMotion)
+
+        val wii = Library.games.firstOrNull { it.system == GameSystem.Wii && it.fileName.startsWith("selftest") }
+            ?: return check("the Wii test program is there", false)
+        GameSettings.change(wii) { copy(wiiMotionPlus = false, wiiMotion = false, wiiAim = true, wiiGestures = false) }
+        Session.play(wii)
+        val playing = wait(180) { Session.stage != Session.Stage.Loading } && Session.stage == Session.Stage.Playing
+        check("the Wii test program starts", playing, Session.problem)
+        if (playing) {
+            delay(3000)
+            check("the phone is told it is a Wii game, and aims", wait(10) { PadClient.aims }, PadClient.system)
+            check("its screen offers Recenter", shown("Recenter"))
+            shot("72-phone-controller-wii")
+            // Stand-in sensors: lying flat, then turned to the right; the pointer there follows.
+            // From another thread, as the sensors' own: what the phone sends goes over the network.
+            suspend fun phoneFeels(type: Int, values: FloatArray) = withContext(Dispatchers.IO) { PadClient.feed(type, values) }
+            repeat(3) { phoneFeels(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR, turnedRight(0f)); delay(50) }
+            delay(800)
+            val middle = state().getOrNull(6) ?: 0
+            repeat(40) { phoneFeels(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR, turnedRight(12.5f)); delay(30) }
+            check("turning the phone moves the Wii pointer there to the right", wait(5) { (state().getOrNull(6) ?: 0) > middle + 4000 }, "$middle to ${state().getOrNull(6)}")
+            val reads = state().getOrNull(5) ?: 0
+            phoneFeels(android.hardware.Sensor.TYPE_ACCELEROMETER, floatArrayOf(0f, 0f, 9.81f))
+            repeat(30) { phoneFeels(android.hardware.Sensor.TYPE_GYROSCOPE, floatArrayOf(0.6f, 0f, 0f)); delay(30) }
+            check("its motion gives Player 1's Remote sensors there, and Dolphin reads them",
+                wait(10) { ((state().getOrNull(4) ?: 0) and 1) != 0 && (state().getOrNull(5) ?: 0) > reads }, state())
+            PadClient.disconnect()
+            check("when it leaves, the Remote tilts with a stick again", wait(10) { ((state().getOrNull(4) ?: 1) and 1) == 0 }, state())
+            leave()
+        }
+        PhonePads.turn(false)
+
+        // This device as Player 1's Remote, with a MotionPlus: from the start, then changed while playing.
+        GameSettings.change(wii) { copy(wiiMotionPlus = true, wiiMotion = true, wiiAim = true) }
+        Session.play(wii)
+        val again = wait(180) { Session.stage != Session.Stage.Loading } && Session.stage == Session.Stage.Playing
+        check("the Wii test program starts with MotionPlus and motion", again, Session.problem)
+        if (again) {
+            delay(3000)
+            val nunchuk = com.samgoldsteinm.kestrellab.emulation.WiiController.Nunchuk
+            val options = Native.options().toList().chunked(2).associate { it[0] to it[1] }
+            check("MotionPlus reaches Dolphin: the Remote + Nunchuk with MotionPlus", options["kestrel_device"] == nunchuk.device(true).toString() &&
+                state().getOrNull(0) == nunchuk.device(true), "${options["kestrel_device"]} ${state()}")
+            check("Dolphin is told Player 1's Remote moves by sensors", ((state().getOrNull(4) ?: 0) and 1) != 0, state())
+            check("aiming with this device: the pointer by finger or aim", options["dolphin_ir_mode"] == "2", options["dolphin_ir_mode"])
+            val reads = state().getOrNull(5) ?: 0
+            val motion = com.samgoldsteinm.kestrellab.emulation.WiiMotion
+            motion.feed(android.hardware.Sensor.TYPE_ACCELEROMETER, floatArrayOf(0f, 0f, 9.81f))
+            repeat(20) { motion.feed(android.hardware.Sensor.TYPE_GYROSCOPE, floatArrayOf(0f, 0f, 0.8f)); delay(30) }
+            check("a stand-in sensor's readings reach Dolphin", wait(10) { (state().getOrNull(5) ?: 0) > reads }, "$reads to ${state().getOrNull(5)}")
+            repeat(3) { motion.feed(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR, turnedRight(0f)) }
+            val middle = state().getOrNull(6) ?: 0
+            repeat(40) { motion.feed(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR, turnedRight(12.5f)) }
+            val aimed = motion.aimed
+            check("turned 12.5 degrees right, it aims three quarters across", aimed != null && aimed[0] in 0.72f..0.78f && aimed[1] in 0.45f..0.55f, aimed?.toList())
+            check("and the game's pointer moves right", (state().getOrNull(6) ?: 0) > middle + 4000, "$middle to ${state().getOrNull(6)}")
+            Session.pause(); delay(1500)
+            check("the pause card offers Recenter", shown("Recenter"))
+            shot("73-wii-pause-recenter")
+            motion.recenter()
+            repeat(3) { motion.feed(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR, turnedRight(12.5f)) }
+            check("Recenter makes where it points the middle", motion.aimed?.let { kotlin.math.abs(it[0] - 0.5f) < 0.03f } == true, motion.aimed?.toList())
+            press("Game settings"); delay(1200)
+            check("Game settings has the Wii's motion rows", shown("Wii MotionPlus") && shown("Motion · Player 1") && shown("Aim with this device") && shown("Stick gestures"))
+            shot("74-wii-motion-settings")
+            // Changed as its row changes it (the rows may be below the card's fold on this screen).
+            GameSettings.change(wii) { copy(wiiMotionPlus = false) }; delay(1500)
+            check("MotionPlus off while playing: Dolphin gets the plain Remote + Nunchuk", wait(10) { state().getOrNull(0) == nunchuk.device(false) }, state())
+            GameSettings.change(wii) { copy(wiiGestures = true) }; delay(1500)
+            val swung = Native.options().toList().chunked(2).associate { it[0] to it[1] }
+            check("stick gestures reach Dolphin", swung["dolphin_swing_modifier"] == "None" && swung["dolphin_ir_mode"] == "2", "${swung["dolphin_swing_modifier"]} ${swung["dolphin_ir_mode"]}")
+            GameSettings.change(wii) { copy(wiiMotion = false) }; delay(1500)
+            check("motion off: Player 1's Remote tilts with a stick again", wait(10) { ((state().getOrNull(4) ?: 1) and 1) == 0 }, state())
+            shot("75-wii-motion-settings-changed")
+            leave()
+        }
+        GameSettings.change(wii) { copy(wiiMotionPlus = false, wiiMotion = false, wiiAim = true, wiiGestures = false) }
+
+        // The 3D mapping: a button of the modern controller, then the console's it should press; sideways, then upright.
+        val snes = GameSystem.Snes
+        val made = Mappings.add(snes)
+        val x = com.samgoldsteinm.kestrellab.ui.consoleButtons(snes).first { it.first == Pad.X }
+        for (side in listOf("sideways", "upright")) {
+            screen?.requestedOrientation = if (side == "sideways") android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            delay(2500)
+            App.open(Page.Mapping(snes.id, made.id)); delay(2000)
+            press("3D controllers"); delay(1500)
+            check("the 3D mapping shows ($side)", shown("Turn left") && pressStarting("${PadSource.South.label}:"), seen(PadSource.South.label))
+            check("a button of the modern controller is chosen ($side)", shown("${PadSource.South.label} presses"), seen("presses"))
+            val target = if (side == "sideways") x else com.samgoldsteinm.kestrellab.ui.consoleButtons(snes).first { it.first == Pad.Y }
+            press("${target.second} on the ${snes.label} controller")
+            check("then the console's: the mapping is changed ($side)", Mappings.find(made.id)?.job(PadSource.South) == target.first, Mappings.find(made.id)?.jobs)
+            press("Turn right"); press("Turn right")
+            shot(if (side == "sideways") "76-mapping-3d-sideways" else "77-mapping-3d-upright")
+            App.back(); delay(800)
+        }
+        screen?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        Mappings.find(made.id)?.let(Mappings::delete)
+        delay(1500)
     }
 
     // ---- The features part: what the pause menu, the shortcuts and the game's page do, driven and checked ----------------

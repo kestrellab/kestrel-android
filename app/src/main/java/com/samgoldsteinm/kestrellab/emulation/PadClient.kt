@@ -37,7 +37,8 @@ import kotlinx.serialization.json.put
  * This phone as a controller for Kestrel Lab on a PC, an iPhone or another Android, by the protocol the three share
  * (docs/phone-pad.md of the Windows app, version 1): found by Bonjour (`_kestrelpad._tcp`) or by an address, let in with
  * the six digits the other device shows. While connected, the touch buttons of the console being played there go to it,
- * by position, and its rumble comes back.
+ * by position, and its rumble comes back. In a Wii game this phone points like a Wii Remote and its tilt and turn go along,
+ * as the iPhone's do; for other consoles its motion goes only with the Motion switch on.
  */
 object PadClient {
     private const val TAG = "kestrel-padclient"
@@ -58,6 +59,12 @@ object PadClient {
     /** The console played there, or null in its menus. */
     var system by mutableStateOf<GameSystem?>(null)
         private set
+    /** The Motion switch on the controller screen: this phone's tilt and turn are sent, whatever is played there. */
+    var sendsMotion by mutableStateOf(false)
+        private set
+    /** A Wii game is played there: this phone aims its pointer, and can be recentred. */
+    val aims: Boolean get() = phase == Phase.Connected && system == GameSystem.Wii
+
     /** Kestrel Labs found on the network, by name. */
     val found = mutableStateListOf<String>()
 
@@ -65,7 +72,7 @@ object PadClient {
     val active: Boolean get() = phase == Phase.Connecting || phase == Phase.Connected
 
     private val lock = Any()
-    private var link: Link? = null
+    @Volatile private var link: Link? = null
     private var buttons = 0
     private var sticks = IntArray(4)
     private var triggers = IntArray(2)
@@ -215,6 +222,53 @@ object PadClient {
     private fun quiet() {
         synchronized(lock) { buttons = 0; sticks = IntArray(4); triggers = IntArray(2) }
         shake(0.0, 0.0)
+        if (phase != Phase.Connected) sense()
+    }
+
+    // ---- Motion ---------------------------------------------------------------------------------------------------
+
+    private val aim = WiiMotion.Aim()
+    private val accel = floatArrayOf(0f, 0f, WiiMotion.G)
+    @Volatile private var lastAim: FloatArray? = null
+    @Volatile private var aiming = false
+    @Volatile private var moving = false
+    private val sensors = WiiMotion.DeviceSensors(::feed)
+
+    fun motion(on: Boolean) { sendsMotion = on; sense() }
+
+    /** Where this phone points now becomes the middle of the other device's picture. */
+    fun recenter() { aim.recenter() }
+
+    /** The sensors run while connected and wanted: always in a Wii game, else with the Motion switch on. Main thread. */
+    private fun sense() {
+        val connected = phase == Phase.Connected
+        val wii = connected && system == GameSystem.Wii
+        if (wii && !aiming) { aim.recenter(); lastAim = null }
+        aiming = wii
+        moving = connected && (sendsMotion || wii)
+        sensors.want(motion = moving, rotation = aiming)
+    }
+
+    /**
+     * A reading of this phone's sensors, or a stand-in's (the self-test), sent as the iPhone sends them: turning in degrees
+     * a second, acceleration with gravity in g, in the phone's axes the iPhone's way; and where it points, in a Wii game.
+     */
+    fun feed(type: Int, values: FloatArray) {
+        when (type) {
+            android.hardware.Sensor.TYPE_ACCELEROMETER -> for (i in 0..2) accel[i] = -values[i] / WiiMotion.G
+            android.hardware.Sensor.TYPE_GYROSCOPE -> if (moving) {
+                val degrees = (180 / Math.PI).toFloat()
+                link?.sendNow("{\"t\":\"motion\",\"g\":[${"%.2f,%.2f,%.2f".format(java.util.Locale.ROOT, values[0] * degrees, values[1] * degrees, values[2] * degrees)}]," +
+                    "\"a\":[${"%.3f,%.3f,%.3f".format(java.util.Locale.ROOT, accel[0], accel[1], accel[2])}]}")
+            }
+            android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR -> if (aiming) {
+                val spot = aim.spot(values)
+                val last = lastAim
+                if (last != null && kotlin.math.abs(last[0] - spot[0]) < 0.001f && kotlin.math.abs(last[1] - spot[1]) < 0.001f) return
+                lastAim = spot
+                link?.sendNow("{\"t\":\"aim\",\"x\":${"%.4f".format(java.util.Locale.ROOT, spot[0])},\"y\":${"%.4f".format(java.util.Locale.ROOT, spot[1])}}")
+            }
+        }
     }
 
     // ---- Rumble ---------------------------------------------------------------------------------------------------
@@ -303,6 +357,7 @@ object PadClient {
                         player = seat
                         system = console
                         phase = Phase.Connected
+                        sense()
                         again = target to code
                         againUntil = 0
                     }
@@ -335,6 +390,9 @@ object PadClient {
         }
 
         fun sendPad() { if (welcomed) thread(isDaemon = true) { runCatching { sendPadNow() } } }
+
+        /** A message from this thread (the sensors' own), once welcomed. */
+        fun sendNow(text: String) { if (welcomed && !closed) runCatching { send(text) } }
 
         private fun sendPadNow() { if (welcomed && !closed) send(padMessage()) }
 

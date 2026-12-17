@@ -114,6 +114,14 @@ object Native {
     external fun raLeaderboards(): String
     external fun raFetch(board: Int, around: Boolean, count: Int)
     external fun motion(ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
+    /** One player's Wii Remote's motion (WiiMotion), in Dolphin's axes: g, then radians a second. */
+    external fun motionAt(port: Int, ax: Float, ay: Float, az: Float, gx: Float, gy: Float, gz: Float)
+    /** Which players' Wii Remotes move by sensors (bit n is port n): Dolphin asks as each port's controller is set. */
+    external fun moving(mask: Int)
+    /** A player's controller again while the game runs (the Wii's MotionPlus and sensors); never in a room. */
+    external fun device(port: Int, device: Int)
+    /** For the self-test: each port's controller, the moving ports, how often the sensors were read, the pointer x, y and held. */
+    external fun inputState(): IntArray?
     /** `count` 2352-byte sectors of a CHD CD image from frame `first` (cpp/chd_sectors.cpp), or null. The descriptor stays the caller's. */
     external fun chdSectors(fd: Int, first: Int, count: Int): ByteArray?
     /** The loudest sample played so far, for the self-test. */

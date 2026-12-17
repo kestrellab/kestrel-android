@@ -7,7 +7,10 @@ enum class WiiController(val label: String, val detail: String, private val kind
     Classic("Classic Controller", "Two sticks and the usual buttons, for the games that take it.", 4);
 
     /** In libretro's numbers, as the emulator lists them. */
-    val device: Int get() = (kind shl 8) or 1
+    val device: Int get() = device(false)
+
+    /** With a MotionPlus in the Remote: the emulator's number for the same controller, 6 further on. */
+    fun device(motionPlus: Boolean): Int = ((if (motionPlus) kind + 6 else kind) shl 8) or 1
 
     companion object {
         /** What a game starts with until the player picks: from the first three letters of its disc's code, as on the iPhone. */

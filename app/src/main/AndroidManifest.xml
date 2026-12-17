@@ -4,6 +4,8 @@
     <!-- For box art, manuals the player looks up, and online play with friends. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Only to read another Kestrel Lab's QR code, for this phone as its controller; asked for when scanning. -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <!-- Keeps the Wi-Fi at full speed while another device sends or fetches. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- To say which Wi-Fi band a slow transfer was on. -->
@@ -13,6 +15,7 @@
     <!-- Updates from inside the app (Settings, About), which Android asks the player to allow once. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <!-- Android TV and Google TV list it in their launcher; a remote's d-pad or a controller works every screen. -->

@@ -37,19 +37,25 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.emulation.PadClient
 import com.samgoldsteinm.kestrellab.library.GameSystem
 
 /**
  * Settings › Controls: this phone as a controller for Kestrel Lab on a PC, an iPhone or another Android. Pick one found
- * on the network, or type the address shown with its QR code, then the code it shows.
+ * on the network, scan its QR code with the camera, or type the address shown with it, then the code it shows.
  */
 @Composable
 fun PadClientCard() {
     DisposableEffect(Unit) { PadClient.startLooking(); onDispose { PadClient.stopLooking() } }
     var codeFor by remember { mutableStateOf<String?>(null) }
     var typing by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
     Card("Use this phone as a controller", "For Kestrel Lab on a PC, an iPhone or another Android on the same Wi-Fi. Turn on phones as controllers there, then pick it here and type the code it shows.") {
         if (PadClient.found.isEmpty()) Txt("Looking for Kestrel Lab on your network…", 14f, weight = 500, colour = Wafer.copy(alpha = 0.65f), modifier = Modifier.padding(vertical = 6.dp))
         PadClient.found.forEach { name ->
@@ -58,11 +64,17 @@ fun PadClientCard() {
                 Txt("Connect", 13f, weight = 600, colour = colours.v)
             }
         }
+        // As the iPhone's "Scan its QR code": the code holds the address and the six digits, so nothing is typed.
+        Txt("Scan its QR code", 13f, weight = 600, colour = colours.v, modifier = Modifier.tap(10.dp) { PadClient.dismiss(); scanning = true }.padding(vertical = 8.dp, horizontal = 4.dp))
         Txt("Type an address instead", 13f, weight = 600, colour = colours.v, modifier = Modifier.tap(10.dp) { typing = true }.padding(vertical = 8.dp, horizontal = 4.dp))
         PadClient.problem?.let { Txt(it, 13f, weight = 600, colour = colours.rose, modifier = Modifier.padding(vertical = 6.dp)) }
     }
     codeFor?.let { name ->
         CodeDialog("Connect to $name", "Type the 6-digit code shown on $name.", address = false, { codeFor = null }) { _, code -> PadClient.connectTo(name, code) }
+    }
+    if (scanning) androidx.compose.ui.window.Dialog({ scanning = false },
+        androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        QrScanner({ scanning = false }) { link -> scanning = false; PadClient.connectAt(link, "") }
     }
     if (typing) CodeDialog("Connect by address", "The address and code shown with the other device's QR code.", address = true, { typing = false }) { address, code ->
         PadClient.connectAt(address, code)
@@ -127,6 +139,15 @@ fun PadControllerScreen() {
                 if (connected) Pill("Menu") { PadClient.guide() }
                 Pill("Disconnect") { PadClient.disconnect() }
             }
+            if (connected) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // A Wii game there: this phone is its Remote, pointing and moving. Elsewhere its motion goes with the switch.
+                if (PadClient.aims) Pill("Recenter") { PadClient.recenter(); com.samgoldsteinm.kestrellab.App.notice = "Pointer centred" }
+                else Pill(if (PadClient.sendsMotion) "Motion on" else "Motion off", Modifier.semantics { role = Role.Switch; toggleableState = ToggleableState(PadClient.sendsMotion) }) {
+                    PadClient.motion(!PadClient.sendsMotion)
+                }
+            }
+            if (connected && PadClient.aims) Txt("Hold this phone flat, its top edge toward the screen. Point at the middle and tap Recenter to line up the pointer.",
+                12f, weight = 500, colour = Wafer.copy(alpha = 0.7f), lines = 3)
         }
     }
     if (leaving) Ask("Stop being a controller?", "This phone leaves ${PadClient.other}.", "Disconnect", { leaving = false }) { PadClient.disconnect() }

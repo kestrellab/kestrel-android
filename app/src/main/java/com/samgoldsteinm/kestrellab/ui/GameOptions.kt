@@ -132,6 +132,7 @@ fun GameSettingsRows(game: Game) {
         own.resolution, "Used the next time this game starts") { GameSettings.change(game) { copy(resolution = it) } }
     if (system == GameSystem.Wii) PickRow("Wii controller", listOf(Option<WiiController?>(null, "Automatic", "The one this game is known for")) +
             WiiController.entries.map { Option(it, it.label, it.detail) }, own.wii, "Used the next time this game starts") { GameSettings.change(game) { copy(wii = it) } }
+    if (system == GameSystem.Wii) WiiMotionRows(game)
     if (system.twoScreens) {
         PickRow("Screen layout", com.samgoldsteinm.kestrellab.emulation.ScreenLayout.entries.map { Option(it, it.label, it.detail) }, own.screens) {
             GameSettings.change(game) { copy(screens = it) }
@@ -178,6 +179,21 @@ fun GameSettingsRows(game: Game) {
         com.samgoldsteinm.kestrellab.emulation.TouchPlayerOne.on(game)) { com.samgoldsteinm.kestrellab.emulation.TouchPlayerOne.set(game, it) }
     SwitchRow("Rumble", if (Prefs.rumble) "Shakes the controller when the game does. Used the next time the game resumes." else "Rumble is off for every game in Settings.",
         own.rumble) { GameSettings.change(game) { copy(rumble = it) } }
+}
+
+/** The Wii's MotionPlus, this device as Player 1's Remote, its aim, and the sticks' swings, as on the iPhone. */
+@Composable
+private fun WiiMotionRows(game: Game) {
+    val own = GameSettings[game]
+    SwitchRow("Wii MotionPlus", "For the games that need it, such as Wii Sports Resort. Changes the Remotes at once.", own.wiiMotionPlus) {
+        GameSettings.change(game) { copy(wiiMotionPlus = it) }
+    }
+    SwitchRow("Motion · Player 1", "Player 1's Remote tilts and turns as this device does. Hold it flat, its top edge toward the screen. Not in online rooms.",
+        own.wiiMotion) { GameSettings.change(game) { copy(wiiMotion = it) } }
+    if (own.wiiMotion) SwitchRow("Aim with this device", "The pointer follows where the top edge points. Point at the middle and choose Recenter in the pause menu to line it up.",
+        own.wiiAim) { GameSettings.change(game) { copy(wiiAim = it) } }
+    SwitchRow("Stick gestures", "With the Remote + Nunchuk: the right stick swings the Remote; hold L3 and move the left stick to swing the Nunchuk.",
+        own.wiiGestures) { GameSettings.change(game) { copy(wiiGestures = it) } }
 }
 
 /** Which touch buttons stay pressed after a tap: several can. */
@@ -243,8 +259,15 @@ private fun MappingEditor(mapping: Mapping) {
     var deleting by remember { mutableStateOf(false) }
     val jobs = listOf(Option(0, "Nothing")) + consoleButtons(mapping.system).map { Option(it.first, it.second) } + Option(com.samgoldsteinm.kestrellab.emulation.Pad.FAST, "Fast forward while held") +
             Option(com.samgoldsteinm.kestrellab.emulation.Pad.REPLAY, "Save the last 30 seconds", "With Keep a 30-second replay on")
+    var model by remember { mutableStateOf(false) }
     SettingsPage(mapping.name) {
-        Card("${mapping.system.label}: what each button does") {
+        // As the iPhone's editor: a list, or the two controllers in 3D (MappingScene).
+        Card("View") {
+            ChoiceRow("List", "Each button and what it does", !model) { model = false }
+            ChoiceRow("3D controllers", "Your controller beside the console's: tap a button on one, then the other", model) { model = true }
+        }
+        if (model) Card("${mapping.system.label} on 3D controllers") { MappingScene(mapping) }
+        else Card("${mapping.system.label}: what each button does") {
             PadSource.entries.forEach { source ->
                 PickRow(source.label, jobs, mapping.job(source)) { job -> Mappings.update(mapping.copy(jobs = mapping.jobs + (source to job))) }
             }

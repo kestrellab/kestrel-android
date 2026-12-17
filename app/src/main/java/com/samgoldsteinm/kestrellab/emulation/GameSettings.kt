@@ -255,6 +255,13 @@ data class GameChoices(
     /** PS2: the EE's floating point and the GS's packet queue; null is the emulator's own. */
     val ps2EeFloat: Ps2EeFloat? = null,
     val ps2GsQueue: Ps2GsQueue? = null,
+    /** Wii: a MotionPlus in the Remotes, for the games that need one. Used the next time the game starts, or at once while it plays. */
+    val wiiMotionPlus: Boolean = false,
+    /** Wii: Player 1's Remote tilts and turns with this device (WiiMotion), and points where its top edge points (`wiiAim`). */
+    val wiiMotion: Boolean = false,
+    val wiiAim: Boolean = true,
+    /** Wii with the Nunchuk: the right stick swings the Remote, and the left one, with L3 held, the Nunchuk. */
+    val wiiGestures: Boolean = false,
 ) {
     /** The Wii U's screen, the Lynx's turn and the Vita's touch: options the emulators read again whenever they change. */
     fun view(system: GameSystem): Map<String, String> = when (system) {
@@ -313,6 +320,10 @@ data class GameChoices(
         batterySaver?.let { put("batterySaver", it.name) }
         ps2EeFloat?.let { put("ps2EeFloat", it.name) }
         ps2GsQueue?.let { put("ps2GsQueue", it.name) }
+        if (wiiMotionPlus) put("wiiMotionPlus", true)
+        if (wiiMotion) put("wiiMotion", true)
+        if (!wiiAim) put("wiiAim", false)
+        if (wiiGestures) put("wiiGestures", true)
     }
 
     companion object {
@@ -324,7 +335,9 @@ data class GameChoices(
             pictureSideways = PicturePlacement.read(from.optString("pictureSideways").ifEmpty { null }), performance = from.pick<PerformanceProfile>("performance"),
             core = from.optString("core").ifEmpty { null }, switchMode = from.pick<SwitchMode>("switchMode") ?: SwitchMode.Docked,
             batterySaver = from.pick<BatterySaving>("batterySaver"),
-            ps2EeFloat = from.pick<Ps2EeFloat>("ps2EeFloat"), ps2GsQueue = from.pick<Ps2GsQueue>("ps2GsQueue"))
+            ps2EeFloat = from.pick<Ps2EeFloat>("ps2EeFloat"), ps2GsQueue = from.pick<Ps2GsQueue>("ps2GsQueue"),
+            wiiMotionPlus = from.optBoolean("wiiMotionPlus"), wiiMotion = from.optBoolean("wiiMotion"), wiiAim = from.optBoolean("wiiAim", true),
+            wiiGestures = from.optBoolean("wiiGestures"))
 
         private fun readFirst(from: JSONObject) = GameChoices(from.pick<PictureShape>("shape") ?: PictureShape.Original, from.pick<TouchPicture>("touchPicture"),
             if (from.has("smooth")) from.optBoolean("smooth") else null, from.pick<ScreenEffect>("effect"), from.pick<SoundLatency>("latency"), from.pick<RunAhead>("runAhead"),

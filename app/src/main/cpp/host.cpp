@@ -35,8 +35,15 @@
 #include "kestrel_ra.h"
 
 static std::atomic<int> shaderProblems{0};
-// Acceleration in g and turning in radians a second, on the console's axes; a device lying still reads gravity alone.
-static std::atomic<float> motion[6] = {0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f};
+// Acceleration in g and turning in radians a second, on the console's axes, for each player; a device lying still reads
+// gravity alone. Player 1's is the 3DS's, or this device's or a phone's Wii Remote; the others' are phones' Remotes.
+static std::atomic<float> motion[4][6] = {{0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f},
+                                          {0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f}};
+// The Wii: which players' Remotes move by sensors (bit n is port n, WiiMotion.kt). Dolphin asks as a port's controller is
+// set; the others tilt with a stick, as before. How often it read them, and each port's controller, for the self-test.
+static std::atomic<unsigned> moving{0};
+static std::atomic<unsigned> sensorReads{0};
+static std::atomic<unsigned> devices[4] = {0, 0, 0, 0};
 // RetroAchievements: the console the next game is for (0: none), and how a sign-in or a game's load ended (Achievements.kt).
 static std::atomic<unsigned> raConsole{0};
 static void raSay(const char *kind, int result, const char *message);
@@ -1573,6 +1580,15 @@ public:
         answered.wait(hold, [&] { return finished >= ticket || !alive; });
     }
 
+    // A player's controller again, on the game's thread (WiiMotion.kt). Never in a room, where every device plays alike.
+    void device(unsigned port, unsigned device) {
+        call([this, port, device] {
+            if (!loaded || room || port > 3) return;
+            core.set_controller_port_device(port, device);
+            devices[port] = device;
+        });
+    }
+
     // The player's cheats (Cheats.kt, CheatWay), on the game's thread. 0 and 4: retro_cheat_set, one code each. 1 and 2:
     // Dolphin's and PPSSPP's direct writes, pairs of words. 3: Flycast's RAM writes and 5: our own, each an offset, a width
     // in bytes and a value. How many were taken; -1 when this emulator takes none of that way.
@@ -2152,7 +2168,11 @@ private:
         loaded = true;
         const auto chosen = request.options.find("kestrel_device");
         const unsigned device = chosen == request.options.end() ? RETRO_DEVICE_JOYPAD : unsigned(std::stoul(chosen->second));
-        for (unsigned port = 0; port < (request.room ? 4 : 2); port++) core.set_controller_port_device(port, device);
+        for (unsigned port = 0; port < 4; port++) devices[port] = 0;
+        for (unsigned port = 0; port < (request.room ? 4 : 2); port++) {
+            core.set_controller_port_device(port, device);
+            devices[port] = device;
+        }
         retro_system_av_info av{};
         core.get_system_av_info(&av);
         apply(av);
@@ -2435,14 +2455,26 @@ private:
                 kra_set_memory_map(static_cast<const retro_memory_map *>(data));
                 return true;
             case RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE: {
-                // None for the Wii, as on the iPhone with its motion off: Dolphin then leaves the Remote at rest and
-                // tilts it with a stick (the left one held sideways, the right one with the Nunchuk).
-                if (h.request.core.find("dolphin") != std::string::npos) return false;
-                // The device's tilt and turn (the 3DS's motion sensor), already in the console's axes (Motion.kt).
                 auto *sensors = static_cast<retro_sensor_interface *>(data);
+                if (h.request.core.find("dolphin") != std::string::npos) {
+                    // The Wii, as on the iPhone: a port has sensors only while its Remote moves by them (WiiMotion.kt).
+                    // Without, Dolphin leaves the Remote at rest and tilts it with a stick (the left one held sideways,
+                    // the right one with the Nunchuk). Dolphin asks again each time a port's controller is set.
+                    sensors->set_sensor_state = [](unsigned port, retro_sensor_action action, unsigned) {
+                        if (action != RETRO_SENSOR_ACCELEROMETER_ENABLE && action != RETRO_SENSOR_GYROSCOPE_ENABLE) return true;
+                        return port < 4 && ((moving.load() >> port) & 1u) != 0;
+                    };
+                    sensors->get_sensor_input = [](unsigned port, unsigned id) -> float {
+                        if (port >= 4 || id >= 6 || ((moving.load(std::memory_order_relaxed) >> port) & 1u) == 0) return 0.0f;
+                        sensorReads.fetch_add(1, std::memory_order_relaxed);
+                        return motion[port][id].load(std::memory_order_relaxed);
+                    };
+                    return true;
+                }
+                // The device's tilt and turn (the 3DS's motion sensor), already in the console's axes (Motion.kt).
                 sensors->set_sensor_state = [](unsigned, retro_sensor_action, unsigned) { return true; };
                 sensors->get_sensor_input = [](unsigned port, unsigned id) -> float {
-                    return port == 0 && id < 6 ? motion[id].load(std::memory_order_relaxed) : 0.0f;
+                    return port == 0 && id < 6 ? motion[0][id].load(std::memory_order_relaxed) : 0.0f;
                 };
                 return true;
             }
@@ -3225,7 +3257,31 @@ JNI(void, input)(JNIEnv *, jobject, jint port, jint buttons, jint lx, jint ly, j
 // A finger on the picture. Outside it, the touch is held at the nearest edge.
 JNI(void, motion)(JNIEnv *, jobject, jfloat ax, jfloat ay, jfloat az, jfloat gx, jfloat gy, jfloat gz) {
     const float values[6] = {ax, ay, az, gx, gy, gz};
-    for (int i = 0; i < 6; i++) motion[i].store(values[i], std::memory_order_relaxed);
+    for (int i = 0; i < 6; i++) motion[0][i].store(values[i], std::memory_order_relaxed);
+}
+// One player's Wii Remote's motion (WiiMotion.kt), in Dolphin's axes: g, then radians a second.
+JNI(void, motionAt)(JNIEnv *, jobject, jint port, jfloat ax, jfloat ay, jfloat az, jfloat gx, jfloat gy, jfloat gz) {
+    if (port < 0 || port > 3) return;
+    const float values[6] = {ax, ay, az, gx, gy, gz};
+    for (int i = 0; i < 6; i++) motion[port][i].store(values[i], std::memory_order_relaxed);
+}
+// Which players' Remotes move by sensors, from the next time their controller is set; before a game starts, from its start.
+JNI(void, moving)(JNIEnv *, jobject, jint mask) { moving.store(unsigned(mask) & 15u); }
+// A player's controller again, as the game runs: Dolphin then asks again whether it has sensors, and takes MotionPlus or not.
+JNI(void, device)(JNIEnv *, jobject, jint port, jint device) {
+    auto host = game();
+    if (!host || port < 0 || port > 3) return;
+    host->device(unsigned(port), unsigned(device));
+}
+// For the self-test: each port's controller, the ports that move by sensors, how often the emulator read them, and the
+// pointer (x, y from -32767 to 32767, and whether a finger holds it).
+JNI(jintArray, inputState)(JNIEnv *env, jobject) {
+    auto host = game();
+    const jint values[9] = {jint(devices[0]), jint(devices[1]), jint(devices[2]), jint(devices[3]), jint(moving.load()), jint(sensorReads.load()),
+                            host ? jint(host->pointX.load()) : 0, host ? jint(host->pointY.load()) : 0, host ? jint(host->pointing.load()) : 0};
+    jintArray result = env->NewIntArray(9);
+    if (result) env->SetIntArrayRegion(result, 0, 9, values);
+    return result;
 }
 JNI(void, key)(JNIEnv *, jobject, jint code, jboolean down) {
     if (auto host = game()) host->key(unsigned(code), down);

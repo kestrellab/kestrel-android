@@ -61,7 +61,7 @@ object PhonePads {
         private set
     /** The phones that are connected, by their number. */
     val names = mutableStateMapOf<Int, String>()
-    /** Player 1's phone says where it points, as Kestrel Lab on an iPhone does. A browser can't. */
+    /** Player 1's phone says where it points, as Kestrel Lab on an iPhone or an Android does. A browser can't. */
     val aims: Boolean get() = Pads.phone(0)?.let { server?.phones?.get(it)?.aims } == true
     var running by mutableStateOf(false)
         private set
@@ -239,7 +239,7 @@ object PhonePads {
             val name = hello.word("name").orEmpty().filterNot { it.isISOControl() }.trim().take(40).ifEmpty { "Phone" }
             val id = server.seat(this) ?: return send(buildJsonObject { put("t", "denied"); put("why", "full") })
             this.id = id
-            aims = hello.word("app") == "kestrel-ios"
+            aims = hello.word("app") in setOf("kestrel-ios", "kestrel-android")
             main { names[id] = name; Pads.phoneJoined(id); welcome(); App.notice = "$name connected as a controller" }
             try {
                 // Phones speak at least four times a second, so a quiet one is gone.
@@ -256,12 +256,18 @@ object PhonePads {
                             val y = message.real("y") ?: continue
                             main { if (App.playing?.system == GameSystem.Wii && Pads.player(id) == 1 && Session.liningUp == null) Native.aim(x, y) }
                         }
+                        // Its tilt and turn, which move its player's Wii Remote (WiiMotion).
+                        "motion" -> {
+                            val turning = message.reals("g") ?: continue
+                            val acceleration = message.reals("a") ?: continue
+                            main { if (App.playing?.system == GameSystem.Wii && Session.online == null) WiiMotion.phone(Pads.player(id) - 1, turning, acceleration) }
+                        }
                         "bye" -> return
                     }
                 }
             } finally {
                 server.phones.remove(id)
-                main { hands.drop(id); Pads.phoneLeft(id); names.remove(id); App.notice = "$name disconnected" }
+                main { WiiMotion.phoneGone(Pads.player(id) - 1); hands.drop(id); Pads.phoneLeft(id); names.remove(id); App.notice = "$name disconnected" }
             }
         }
 
@@ -321,6 +327,8 @@ object PhonePads {
 
         private fun JsonObject.word(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
         private fun JsonObject.real(key: String) = (this[key] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.toFloat()
+        private fun JsonObject.reals(key: String): FloatArray? = (this[key] as? kotlinx.serialization.json.JsonArray)?.takeIf { it.size == 3 }
+            ?.map { (it as? JsonPrimitive)?.doubleOrNull?.takeIf(Double::isFinite)?.toFloat() ?: return null }?.toFloatArray()
         private fun JsonObject.number(key: String) = (this[key] as? JsonPrimitive)?.doubleOrNull?.toInt()?.coerceIn(-32768, 32767) ?: 0
     }
 
