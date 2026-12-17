@@ -2464,6 +2464,9 @@ object SelfTest {
      * with a controller's buttons; then More's Reset everything, after which the game has its console's plain layout again.
      */
     private suspend fun touchEditor() {
+        // Run on its own straight after the emulator starts, the system's own start-up can make the window again mid-way.
+        val booted = android.os.SystemClock.elapsedRealtime()
+        if (booted < 180_000) delay(180_000 - booted)
         library()
         val game = Library.games.firstOrNull { it.system == GameSystem.Snes && it.fileName.startsWith("selftest") }
             ?: return check("the SNES test program is there", false)
