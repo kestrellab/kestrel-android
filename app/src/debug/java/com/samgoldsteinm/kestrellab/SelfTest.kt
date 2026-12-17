@@ -2225,7 +2225,7 @@ object SelfTest {
         App.open(Page.SystemFiles); delay(2000)
         check("System files lists the Switch's keys and firmware, each with an Add", shown("prod.keys") && shown("title.keys") && shown("firmware") && shown("Add · needed"),
             seen("keys"))
-        check("for the Switch 2 too", shown(GameSystem.Switch2.label), seen("Switch 2"))
+        check("for the Switch 2 too", shown("from your own Switch 2"), seen("Switch 2"))
         check("nothing of them is there yet, so both say what they need", SystemFiles.missing(GameSystem.Switch)?.contains("prod.keys") == true &&
             SystemFiles.missing(GameSystem.Switch2)?.contains("prod.keys") == true, SystemFiles.missing(GameSystem.Switch))
         shot("92-experimental-system-files")

@@ -486,7 +486,7 @@ fun SystemFilesScreen() {
 
 /** A system file's size and the other names it is taken under, or null when there is neither. */
 private fun fileLine(file: SystemFile): String? =
-    listOfNotNull(file.size.ifEmpty { null }, file.alsoCalled.takeIf { it.isNotEmpty() }?.joinToString(", ", "also ")).joinToString(" · ").ifEmpty { null }
+    listOfNotNull(file.size.ifEmpty { null }, file.alsoCalled.filter { it != file.name.substringAfterLast('/') }.takeIf { it.isNotEmpty() }?.joinToString(", ", "also ")).joinToString(" · ").ifEmpty { null }
 
 /** A console's "Show the start-up screen", once its files are there (StartupScreens). */
 @Composable
