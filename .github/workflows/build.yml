@@ -106,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [mednafen_pcfx, vice_x64sc, puae, dosbox_pure, vice_xpet, applewin, atari800, vice_xvic, 81, fuse]
+        core: [mednafen_pcfx, vice_x64sc, puae, dosbox_pure, vice_xpet, applewin, atari800, vice_xvic, 81, fuse, x1]
     steps:
       - uses: actions/checkout@v4
       - name: Cache the built core

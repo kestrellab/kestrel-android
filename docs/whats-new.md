@@ -1,3 +1,4 @@
+- Sharp X1, on X Millennium: its disks (.2d, .d88, .dx1). It uses your own IPLROM.X1, added in System files.
 - ZX Spectrum, on Fuse, with its ROMs built in: tapes, snapshots and disks (.tap, .tzx, .z80, .sna, .dsk, .trd and more), a Kempston joystick and its keyboard on the screen.
 - ZX81, on 81, with its ROM built in: programs and tapes (.p, .t81, .tzx), its keyboard on the screen.
 - VIC-20, on VICE, with its memory expanded as each game needs: cartridges, tapes, programs and disks. It uses your own VIC-20 ROMs.

@@ -9,7 +9,7 @@ object Computers {
     val systems by lazy {
         setOf(
             GameSystem.C64, GameSystem.Amiga, GameSystem.Dos, GameSystem.Pet, GameSystem.AppleII, GameSystem.Atari8bit, GameSystem.Vic20,
-            GameSystem.Zx81, GameSystem.ZxSpectrum)
+            GameSystem.Zx81, GameSystem.ZxSpectrum, GameSystem.X1)
     }
 
     /** Those whose emulators open the game's file themselves and write to it: each plays from a copy of its own (Session). */
@@ -27,6 +27,13 @@ object Computers {
             "sna" to listOf(GameSystem.ZxSpectrum),
             "tzx" to listOf(GameSystem.ZxSpectrum, GameSystem.Zx81),
             "fdi" to listOf(GameSystem.Amiga),
+            "d88" to listOf(GameSystem.X1),
+            "88d" to listOf(GameSystem.X1),
+            "2hd" to listOf(GameSystem.X1),
+            "tfd" to listOf(GameSystem.X1),
+            "hdm" to listOf(GameSystem.X1),
+            "xdf" to listOf(GameSystem.X1),
+            "dup" to listOf(GameSystem.X1),
             "img" to listOf(GameSystem.Dos),
         )
     }
@@ -53,6 +60,8 @@ object Computers {
             Rule("nib", GameSystem.C64) { it.text(0, 13) == "MNIB-1541-RAW" },
             Rule("fdi", GameSystem.Amiga) { it.text(0, 20) == "Formatted Disk Image" },
             Rule("cas", GameSystem.Atari8bit) { it.text(0, 4) == "FUJI" },
+            Rule("d88", GameSystem.X1) { it.byte(0x1B) == 0 },
+            Rule("88d", GameSystem.X1) { it.byte(0x1B) == 0 },
             Rule("dsk", GameSystem.AppleII) { it.size == 143_360L },
         )
     }
@@ -70,12 +79,12 @@ object Computers {
             "amiga" to GameSystem.Amiga, "msdos" to GameSystem.Dos, "dosbox" to GameSystem.Dos, "appleii" to GameSystem.AppleII,
             "apple2" to GameSystem.AppleII, "atari8bit" to GameSystem.Atari8bit, "atari800" to GameSystem.Atari8bit,
             "atarixl" to GameSystem.Atari8bit, "atarixe" to GameSystem.Atari8bit, "zx81" to GameSystem.Zx81, "spectrum" to GameSystem.ZxSpectrum,
-            "msx" to GameSystem.Msx)
+            "sharpx1" to GameSystem.X1, "msx" to GameSystem.Msx)
     }
 
     /** Short names that are a computer's only when they are the whole name, or with "games" after them ("PET", "Mac games"). */
     private val words by lazy {
-        listOf<Pair<String, GameSystem>>("pet" to GameSystem.Pet, "dos" to GameSystem.Dos, "zx" to GameSystem.ZxSpectrum)
+        listOf<Pair<String, GameSystem>>("pet" to GameSystem.Pet, "dos" to GameSystem.Dos, "x1" to GameSystem.X1, "zx" to GameSystem.ZxSpectrum)
     }
 
     fun forFolder(folder: String): GameSystem? {

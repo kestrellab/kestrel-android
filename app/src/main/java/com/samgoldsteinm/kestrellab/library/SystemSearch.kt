@@ -84,6 +84,7 @@ object SystemSearch {
         GameSystem.Vic20 -> Facts("Commodore", listOf("vic 20", "vic20", "vc-20"))
         GameSystem.Zx81 -> Facts("Sinclair", listOf("zx 81", "timex 1000"))
         GameSystem.ZxSpectrum -> Facts("Sinclair", listOf("spectrum", "zx", "speccy"))
+        GameSystem.X1 -> Facts("Sharp", listOf("x1 turbo"))
         // A console added later, until it has its own line here.
         else -> Facts(null)
     }

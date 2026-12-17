@@ -855,6 +855,7 @@ COMPUTERS = {
     "selftest-vic.prg": lambda: bytes([0x01, 0x10, 0, 0]),
     "selftest.p": zx81,
     "selftest.z80": zx_spectrum,
+    "selftest.2d": lambda: bytes(348160),
 }
 
 

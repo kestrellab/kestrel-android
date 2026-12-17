@@ -105,6 +105,7 @@ object SystemFiles {
         SystemFile("128p-0.rom", GameSystem.ZxSpectrum, false, "The Pentagon 128's own program, for TR-DOS disks (.trd, .scl), with the two below").size("16 KB"),
         SystemFile("128p-1.rom", GameSystem.ZxSpectrum, false, "Its second half").size("16 KB"),
         SystemFile("trdos.rom", GameSystem.ZxSpectrum, false, "The Beta Disk's TR-DOS").size("16 KB"),
+        SystemFile("xmil/IPLROM.X1", GameSystem.X1, true, "The X1's own startup program", "IPLROM.X1").size("32 KB"),
         SystemFile("Cemu/keys.txt", GameSystem.WiiU, false, "Your console's disc keys, for disc images (.wud, .wux)", "keys.txt"),
         SystemFile(N3ds.KEYS, GameSystem.N3ds, false, "Only for encrypted games. Kestrel Lab decrypts them once on this device with these keys, " +
             "dumped from your own 3DS. Decrypted games run without it.", "aes_keys.txt"),

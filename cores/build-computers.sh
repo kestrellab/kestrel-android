@@ -43,6 +43,8 @@ case "${1:-}" in
   # ZX81 and ZX Spectrum: Amstrad allows their ROMs to be shared, not sold; they are built in.
   81)         url=https://github.com/libretro/81-libretro;          rev=fa7094910d040baa5fd8b11dbf6a1a618330ecd9; dir=build ;;
   fuse)       url=https://github.com/libretro/fuse-libretro;        rev=17dc5532aa29448a764a922a1b99f57d5e308dde; dir=build ;;
+  # Sharp X1: the player's own IPL ROM (system/xmil).
+  x1)         url=https://github.com/libretro/xmil-libretro;        rev=3106aa54ffb244cca4019a6e95dacaa698781bc3; dir=libretro ;;
   *) echo "Usage: $0 <core>|list" >&2; exit 2 ;;
 esac
 core=$1
