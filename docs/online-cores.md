@@ -319,12 +319,14 @@ Everyone joins first; the host presses Start. Proposal: E:\Kestrel\notes\room-lo
   changes. `file` is a different file of the game; `bios` names a missing system file in `"need"`.
 - **22 `lobby`**, host → all, reliable: the type byte, then UTF-8 JSON `{"players": [{"seat": 1-4, "name", "device",
   "status"}], "build": null | label}`; a player's `need` is not sent in 22. The host is seat 1, status `ready`. Sent on every change.
-- **Start:** enabled when everyone seated is `ready`. The host's build is its own default if every joiner lists it, else
+- **Start:** enabled when at least one friend is seated and everyone seated is `ready`. A host reads at most 16 labels of
+  a joiner's `builds`. The host's build is its own default if every joiner lists it, else
   the first build in the host's list that every joiner lists (a shared one), else Start says who has nothing in common.
   The host starts its game on that build if it isn't running on it, sends 22 with `build` set, then the usual 12 begin
   (small) or 20 start (large); nothing changes from there. A v3 joiner opens its game only when that first 12 or 20
   arrives, and the host stays syncing until the joiner's 14 ready: a few seconds while the joiner loads.
-- **Seats:** the host may remove players before Start (a removed player gets 18 leave); moving seats is optional (the
+- **Seats:** the host may remove players before Start: the lobby's `full` signal with `why` "The host removed you from
+  the room.", then 18 leave (every app, 2026-12-17); moving seats is optional (the
   iPhone has only remove). After Start, seats stay.
 - **Late joiners:** small consoles take them mid-game as today, after their 23 says `ready` and they list the room's
   build. Large consoles keep them in the lobby (`status` as sent, the room's 22 with `build` set) until the host's
