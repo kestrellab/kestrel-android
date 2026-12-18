@@ -2231,6 +2231,9 @@ private:
 
     // Why the game didn't start, as far as the emulator says.
     std::string refused() const {
+        // The experimental consoles' emulators say why in words of their own: the device, the keys, the firmware or the file.
+        if ((request.core.find("eden") != std::string::npos || request.core.find("eglantine") != std::string::npos) && !said.empty())
+            return said.back() == '.' ? said : said + ".";
         if (said.find("crypted") != std::string::npos) return "This game is encrypted, the way it left the console, and can't be opened like that. A decrypted copy can.";
         if (said.find("GBA Virtual Console") != std::string::npos) return "This is a Game Boy Advance game packed for the 3DS, which the 3DS emulator can't play.";
         // The 3DS emulator says why in plain words of its own (cores/patches/azahar-0005): a .cia installer, an update or
