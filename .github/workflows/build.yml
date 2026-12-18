@@ -332,11 +332,16 @@ jobs:
           path: app/build/outputs/apk/debug/
 
   test:
-    name: test on an emulated tablet and phone
+    name: test on an emulated tablet and phone (${{ matrix.group.name }})
     needs: app
     runs-on: ubuntu-24.04
-    # Every part one after the other: about 110 minutes, and more on a slow machine.
-    timeout-minutes: 180
+    timeout-minutes: 120
+    # The parts in groups side by side, each on an emulator of its own: about as long as the main part. Saves and sync come
+    # after the main part on purpose: what it leaves behind has shown a fault that sync alone did not.
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJson(inputs.only != '' && format('[{{"name":"chosen","parts":"{0}"}}]', inputs.only) || '[{"name":"main","parts":"all,sync"},{"name":"features","parts":"features,finishing,computers,experimental,access,touch-editor,controllers,skins"},{"name":"online","parts":"netplay,netplay-large,link,phone"}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -359,11 +364,11 @@ jobs:
           cores: 4
           ram-size: 4096M
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -no-boot-anim -no-metrics
-          script: ONLY='${{ inputs.only }}' bash tools/selftest.sh debug/*.apk shots
+          script: ONLY='${{ matrix.group.parts }}' bash tools/selftest.sh debug/*.apk shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots
+          name: shots-${{ matrix.group.name }}
           path: shots/
 
   # About every fifth build (RELEASE_EVERY) can be downloaded without signing in, once it has passed its tests. Run the

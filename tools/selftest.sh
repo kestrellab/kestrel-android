@@ -92,7 +92,7 @@ if [ -n "${ONLY:-}" ]; then
         [ "$part" = phone ] && { device shell wm size 1080x2340; device shell wm density 420; sleep 4; }
         # A TV's screen: 1920x1080 sideways at a TV's density; driven by a remote's keys only (SelfTest.tv).
         [ "$part" = tv ] && { device shell wm size 1920x1080; device shell wm density 320; sleep 4; }
-        run "$part" $([ "$part" = all ] && echo 3600 || echo 1200)
+        run "$part" $([ "$part" = all ] && echo 4800 || echo 1200)
         [ "$part" = tv ] && { device shell wm size reset; device shell wm density reset; sleep 2; }
     done
     take_dumps
@@ -106,7 +106,10 @@ if [ -n "${ONLY:-}" ]; then
             echo "FAIL a GameCube match boot after an early close differs from a cold boot"; diff <(echo "$cold") <(echo "$late") | head -6
         fi
     fi
-    exit 0
+    # Every part asked for has to finish, with nothing wrong.
+    bad=0
+    for part in ${ONLY//,/ }; do grep -q '^DONE 0' "$out/$part.txt" || { echo "NOT PASSED $part"; bad=1; }; done
+    exit $bad
 fi
 run all 4800
 # Timeline, cheats, the shortcuts, Pass Player 1, save export, discs, layouts, profiles and a game that stops responding.
