@@ -71,6 +71,8 @@ run() { # <what> <seconds>
         fi
         sleep 0.5
     done
+    # A part that ran out of time passed what it got to, and nothing after that was checked.
+    grep -q '^DONE\|^FAIL the app stopped\|^FAIL the emulator itself\|^HANG' "$out/$1.txt" || echo "FAIL this part ran out of time ($2 seconds)" >> "$out/$1.txt"
     kill $log 2>/dev/null
     cat "$out/$1.txt"
     free -m; sudo dmesg 2>/dev/null | grep -iE "killed|segfault|trap" | tail -5
@@ -106,13 +108,15 @@ if [ -n "${ONLY:-}" ]; then
     fi
     exit 0
 fi
-run all 3000
+run all 4800
 # Timeline, cheats, the shortcuts, Pass Player 1, save export, discs, layouts, profiles and a game that stops responding.
 run features 900
 # The Mii Channel button, game menus, seats, a game page's Achievements, Add BIOS… and Controls, touch as Player 1, CHD discs.
 run finishing 600
 # The home computers and the PC-FX: found, played where their ROMs are built in, and saying what they need where not.
 run computers 600
+# The experimental consoles' emulators: each is in the app, opens, and says plainly what this emulator lacks for it.
+run experimental 300
 # Menu sounds, Remove animations, what TalkBack is told, and the pause card with large text.
 run access 600
 # The touch-control editor: tour, drag, size, a combo, lock, this game's own layout, a controller, Reset.
@@ -134,4 +138,4 @@ run link 600
 # The same library on an upright phone.
 device shell wm size 1080x2340; device shell wm density 420; sleep 4
 run phone 600
-grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/features.txt" && grep -q '^DONE 0' "$out/finishing.txt" && grep -q '^DONE 0' "$out/computers.txt" && grep -q '^DONE 0' "$out/access.txt" && grep -q '^DONE 0' "$out/touch-editor.txt" && grep -q '^DONE 0' "$out/sync.txt" && grep -q '^DONE 0' "$out/controllers.txt" && grep -q '^DONE 0' "$out/phone.txt"
+grep -q '^DONE 0' "$out/all.txt" && grep -q '^DONE 0' "$out/features.txt" && grep -q '^DONE 0' "$out/finishing.txt" && grep -q '^DONE 0' "$out/computers.txt" && grep -q '^DONE 0' "$out/experimental.txt" && grep -q '^DONE 0' "$out/access.txt" && grep -q '^DONE 0' "$out/touch-editor.txt" && grep -q '^DONE 0' "$out/sync.txt" && grep -q '^DONE 0' "$out/controllers.txt" && grep -q '^DONE 0' "$out/phone.txt"

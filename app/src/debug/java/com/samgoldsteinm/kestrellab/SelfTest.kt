@@ -162,7 +162,7 @@ object SelfTest {
         com.samgoldsteinm.kestrellab.emulation.Reports.dismiss()
         KestrelApp.scope.launch {
             try {
-                when (what) { "all" -> everything(); "netplay" -> { recordings(); lobbies(large = false) }; "netplay-large" -> { recordings(large = true); lobbies(large = true) }; "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "computers" -> computers(); "access" -> access(); "touch-editor" -> touchEditor(); "controllers" -> controllers(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; "sync" -> { library(); failures += SyncTest.run(activity) }; else -> upright() }
+                when (what) { "all" -> everything(); "netplay" -> { recordings(); lobbies(large = false) }; "netplay-large" -> { recordings(large = true); lobbies(large = true) }; "quick-close" -> quickClose(); "match-boots" -> matchBoots(); "match-boots-short" -> matchBoots(short = 1); "match-boots-frame" -> matchBoots(short = 2); "match-boots-state" -> matchBoots(short = 3); "match-boots-classic-cold" -> matchBoots(short = 4); "match-boots-classic-frame" -> matchBoots(short = 5); "match-shaders" -> matchShaders(); "features" -> features(); "computers" -> computers(); "experimental" -> experimentalCores(); "access" -> access(); "touch-editor" -> touchEditor(); "controllers" -> controllers(); "finishing" -> finishing(); "link" -> linkCable(); "features-after" -> featuresAfter(); "power" -> power(); "tv" -> tv(); "tv-cold" -> tvCold(); "skins" -> { library(); failures += SkinTest.run(activity) }; "sync" -> { library(); failures += SyncTest.run(activity) }; else -> upright() }
             } catch (e: Throwable) {
                 failures++
                 say("FAIL ${Log.getStackTraceString(e).replace('\n', ' ')}")
@@ -3525,6 +3525,47 @@ object SelfTest {
         }
         leave()
         labs.heavyRewind = false
+    }
+
+    /**
+     * The experimental consoles' emulators themselves ("experimental"): both are in the app, open with everything they link
+     * to, and are asked for our own test file. This device has no Vulkan and little memory, so each must refuse it in words,
+     * leave the app running, and refuse again the same way. Nothing is played. The keys and firmware are made up here.
+     */
+    private suspend fun experimentalCores() {
+        library()
+        val experimental = com.samgoldsteinm.kestrellab.emulation.Experimental
+        val files = com.samgoldsteinm.kestrellab.library.SwitchFiles
+        experimental.translated = true
+        for (system in listOf(GameSystem.Switch, GameSystem.Switch2)) {
+            check("${system.label}: its emulator is in this build", withContext(Dispatchers.IO) { experimental.coreHere(system.core) })
+            val opened = withContext(Dispatchers.IO) { runCatching { System.loadLibrary("${system.core}_libretro") }.exceptionOrNull() }
+            check("${system.label}: its emulator opens, with all it links to", opened == null, opened?.message)
+            val game = Library.games.firstOrNull { it.fileName == "selftest.nro" && it.system == system }
+            check("${system.label}: our test file is there", game != null)
+            if (game == null || opened != null) continue
+            val keys = File(SystemFiles.folder, files.keys(system)).apply { parentFile?.mkdirs(); writeText("made_up_key = 00112233445566778899aabbccddeeff\n") }
+            val firmware = File(SystemFiles.folder, files.firmware(system)).apply { mkdirs() }
+            val piece = File(firmware, "made-up.nca").apply { writeBytes(ByteArray(64)) }
+            check("${system.label}: nothing more is asked for once both are added", SystemFiles.missing(system) == null, SystemFiles.missing(system))
+            for (time in 1..2) {
+                Session.play(game, fresh = true)
+                wait(60) { Session.stage != Session.Stage.Loading }
+                val said = Session.problem
+                check("${system.label}: the emulator starts and says what this device lacks ($time)", Session.stage == Session.Stage.Failed &&
+                    said != null && (said.contains("memory") || said.contains("Vulkan")), "${Session.stage}: $said")
+                if (time == 1) shot("97-experimental-${system.id}")
+                leave()
+            }
+            piece.delete(); firmware.delete(); keys.delete()
+        }
+        experimental.translated = false
+        val nes = Library.games.first { it.fileName == "selftest.nes" }
+        Session.play(nes, fresh = true)
+        wait(30) { Session.stage != Session.Stage.Loading }
+        val from = Native.frames()
+        check("another console's game plays after them", wait(10) { Native.frames() > from + 30 }, "${Session.stage}")
+        leave()
     }
 
     /**

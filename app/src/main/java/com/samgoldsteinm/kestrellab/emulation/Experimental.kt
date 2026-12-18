@@ -14,6 +14,9 @@ object Experimental {
     private const val ARM = "arm64-v8a"
     private val here = ConcurrentHashMap<String, Boolean>()
 
+    /** For the self-test only: the CI's device translates ARM code, enough to open these emulators there. */
+    @Volatile var translated = false
+
     /**
      * Whether lib<core>_libretro.so came with this build for 64-bit ARM: unpacked beside the app, or inside the APK, where the
      * cores stay. Looked for once. Off the main thread the first time.
@@ -29,7 +32,7 @@ object Experimental {
     /** Null when this console's games can start here, else why not, in words for the player. */
     fun unavailable(system: GameSystem): String? {
         if (!system.experimental) return null
-        return sentence(system.label, coreHere(system.core), Build.SUPPORTED_ABIS.firstOrNull() == ARM)
+        return sentence(system.label, coreHere(system.core), translated || Build.SUPPORTED_ABIS.firstOrNull() == ARM)
     }
 
     /** Kept apart from the device, so the tests can read it. */
