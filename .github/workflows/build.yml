@@ -263,7 +263,7 @@ jobs:
           GH_TOKEN: ${{ secrets.EXTRA_CORES_TOKEN }}
         run: |
           [ -n "$GH_TOKEN" ] || { echo "no token here: they are left out"; exit 0; }
-          while read -r name run sum; do
+          while read -r name run sum commit; do
             gh run download "$run" -R kestrellab/kestrel-extra-cores -n "core-$name" -D "extra-built/$name"
             echo "$sum  extra-built/$name/lib${name}_libretro.so" | sha256sum -c -
             cp "extra-built/$name/lib${name}_libretro.so" app/src/main/jniLibs/arm64-v8a/
@@ -273,9 +273,23 @@ jobs:
               if [ "$part" = libretro ]; then cp "$text" "app/src/main/assets/licenses/$label.txt"
               else cp "$text" "app/src/main/assets/licenses/${label}_$part.txt"; fi
             done
+            # Their source for whoever has the app, as their licence asks: where it is published, our patch and our build script.
+            raw() { gh api "repos/kestrellab/kestrel-extra-cores/contents/$1?ref=$commit" -H "Accept: application/vnd.github.raw"; }
+            {
+              echo "$label is built from its published source, at"
+              cat "extra-built/$name/${name}_libretro.SOURCE.txt"
+              echo "with the patch $name-0001 and the script build-more.sh, both below. The script also uses cores/files.c and"
+              echo "app/src/main/cpp/libretro.h from Kestrel Lab's own source. Build it with: bash cores/build-more.sh $name"
+              printf '\n======== cores/patches/%s-0001-kestrel-libretro-core.patch\n\n' "$name"
+              raw "cores/patches/$name-0001-kestrel-libretro-core.patch"
+              printf '\n======== cores/build-more.sh\n\n'
+              raw cores/build-more.sh
+            } > "app/src/main/assets/licenses/${label}_source.txt"
+            grep -q '^+++ b/src/libretro/libretro.cpp' "app/src/main/assets/licenses/${label}_source.txt"
+            grep -q "^  $name)" "app/src/main/assets/licenses/${label}_source.txt"
           done <<'CORES'
-          eden 49103496757 3e86cebefc2d1b11d9f404a6bf6dfe59ee7e228eae614a9b85b875f852e1a6a5
-          eglantine 49109634275 ecefd6df9cf111aba9a5ae0f4b6025175b32c45c1f50a6e089426e4cabe025a2
+          eden 49103496757 3e86cebefc2d1b11d9f404a6bf6dfe59ee7e228eae614a9b85b875f852e1a6a5 1dc34b40a8060c79f0bba8f6999ebedef0ef4178
+          eglantine 49109634275 ecefd6df9cf111aba9a5ae0f4b6025175b32c45c1f50a6e089426e4cabe025a2 04fecf195f4a0a169a913dabc2b58c7bf71568db
           CORES
       - name: Make the list of games the app recognises
         # The No-Intro and Redump lists of the libretro database at a fixed revision, made into one small table per

@@ -3528,8 +3528,8 @@ object SelfTest {
     }
 
     /**
-     * The experimental consoles' emulators themselves ("experimental"): both are in the app, open with everything they link
-     * to, and are asked for our own test file. This device has no Vulkan and little memory, so each must refuse it in words,
+     * The experimental consoles' emulators themselves ("experimental"): both are in the app, and each is opened as a game
+     * opens it (the host's dlopen; System.loadLibrary would run a JNI_OnLoad meant for another app) with our own test file. This device has no Vulkan and little memory, so each must refuse it in words,
      * leave the app running, and refuse again the same way. Nothing is played. The keys and firmware are made up here.
      */
     private suspend fun experimentalCores() {
@@ -3539,11 +3539,9 @@ object SelfTest {
         experimental.translated = true
         for (system in listOf(GameSystem.Switch, GameSystem.Switch2)) {
             check("${system.label}: its emulator is in this build", withContext(Dispatchers.IO) { experimental.coreHere(system.core) })
-            val opened = withContext(Dispatchers.IO) { runCatching { System.loadLibrary("${system.core}_libretro") }.exceptionOrNull() }
-            check("${system.label}: its emulator opens, with all it links to", opened == null, opened?.message)
             val game = Library.games.firstOrNull { it.fileName == "selftest.nro" && it.system == system }
             check("${system.label}: our test file is there", game != null)
-            if (game == null || opened != null) continue
+            if (game == null) continue
             val keys = File(SystemFiles.folder, files.keys(system)).apply { parentFile?.mkdirs(); writeText("made_up_key = 00112233445566778899aabbccddeeff\n") }
             val firmware = File(SystemFiles.folder, files.firmware(system)).apply { mkdirs() }
             val piece = File(firmware, "made-up.nca").apply { writeBytes(ByteArray(64)) }
@@ -3560,6 +3558,19 @@ object SelfTest {
             piece.delete(); firmware.delete(); keys.delete()
         }
         experimental.translated = false
+        for (name in listOf("Eden", "Eglantine")) {
+            val source = runCatching { KestrelApp.context.assets.open("licenses/${name}_source.txt").bufferedReader().use { it.readText() } }.getOrDefault("")
+            check("$name's licence, patch and build script come with the app", "src/libretro/libretro.cpp" in source && "cores/build-more.sh" in source &&
+                runCatching { KestrelApp.context.assets.open("licenses/$name.txt").close() }.isSuccess, source.length)
+        }
+        // The longest of the licence texts, opened as a player would: a whole patch, in pieces.
+        App.open(Page.Licences); delay(2500)
+        for (time in 1..120) { if (nodes().any { node -> wordsOf(node).any { it == "Eglantine source" } && node.boundsInWindow.let { it.height > 20f && it.center.y < 1400f } }) break; swipe(0.6f) }
+        check("the source's row opens", press("Eglantine source"))
+        delay(3000); swipe(0.4f)
+        check("and shows the patch", shown("is built from its published source") || shown("======== cores/patches") || shown("diff --git"))
+        shot("98-experimental-source")
+        App.back(); delay(700)
         val nes = Library.games.first { it.fileName == "selftest.nes" }
         Session.play(nes, fresh = true)
         wait(30) { Session.stage != Session.Stage.Loading }
