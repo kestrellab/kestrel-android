@@ -390,6 +390,8 @@ object Session {
                             folder, battery, content.path, options + more, online != null)
                     }
                     AppLog.openCore()
+                    SwitchMemory.prepare(game)
+                    SwitchMemory.watch(game)
                     AppLog.write("game", "loading, with options " + options.toList().chunked(2).joinToString(", ") { it.joinToString("=") }.ifEmpty { "none" })
                     // The emulator can close the whole app while it loads: the next start says what was loading.
                     Reports.playing(game, loading = true)

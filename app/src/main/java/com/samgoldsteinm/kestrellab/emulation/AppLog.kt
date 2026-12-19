@@ -183,7 +183,7 @@ object AppLog {
                 (if (lines.size > 600) ", its last 600 of ${lines.size} lines" else "") + ") ----\n" + lines.takeLast(600).joinToString("\n")
         }.orEmpty()
         target.writeText("Kestrel Lab's log: about the last ten minutes the app was open.\n${Reports.details()}\n\n" +
-            (if (body.length > (4 shl 20)) body.takeLast(4 shl 20).substringAfter('\n') else body) + iphone)
+            (if (body.length > (4 shl 20)) body.takeLast(4 shl 20).substringAfter('\n') else body) + iphone + runCatching { SwitchMemory.lastLog() }.getOrNull().orEmpty())
         return target
     }
 
