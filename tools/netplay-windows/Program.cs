@@ -32,6 +32,14 @@ internal static class Program
             Console.WriteLine($"game {wanted.Title} {wanted.System} {wanted.Sha256} {wanted.ContentKey} {wanted.SizeBytes} {wanted.Core} {string.Join(",", wanted.Options)}");
             await session.AcceptAsync();
         }
+        // The room lobby: Start is pressed once, as the PC's player would, when the other player is there and ready.
+        var started = 0;
+        void StartWhenReady()
+        {
+            if (session.Seats is { Count: > 1 } seats && seats.All(seat => seat.Status == "ready") && Interlocked.Exchange(ref started, 1) == 0)
+                Task.Run(session.StartFromLobby);
+        }
+        if (arguments[0] == "host") { session.LobbyChanged += StartWhenReady; StartWhenReady(); }
         session.Notice += text => Console.WriteLine("notice " + text);
         session.Ended += why => { Console.WriteLine("ended " + why); Environment.Exit(0); };
         new Thread(() =>
