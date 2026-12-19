@@ -33,6 +33,13 @@ class SwitchConsolesTest {
         assertTrue(GameSystem.alsoFor("iso").isEmpty())
     }
 
+    @Test fun aNupIsAlwaysTheSwitch2s() {
+        assertEquals(GameSystem.Switch2, GameSystem.forName("Kestrel Test.nup"))
+        assertEquals(GameSystem.Switch2, GameSystem.forName("KESTREL TEST.NUP"))
+        for (folder in listOf("Switch", "", "Switch 2")) assertEquals(folder, GameSystem.Switch2, GameSystem.inFolder(GameSystem.Switch2, folder))
+        assertTrue(GameSystem.alsoFor("nup").isEmpty())
+    }
+
     @Test fun theirCoresAndPlacesAreTheExtraCoresOwn() {
         // cores/patches/eden-0001 and eglantine-0001: libeden_libretro.so and libeglantine_libretro.so, and the iPhone's ids.
         assertEquals("eden", GameSystem.Switch.core)

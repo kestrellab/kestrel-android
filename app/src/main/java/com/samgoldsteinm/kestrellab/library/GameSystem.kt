@@ -137,7 +137,8 @@ enum class GameSystem(
         mapOf("eden_mode" to "Docked", "eden_resolution" to "1x"), states = false),
     // Experimental too: Eglantine, the same shape as Eden, with the Switch 2's own keys and firmware. Its games end as the
     // Switch's do; a folder named for the Switch 2 says which (inFolder), and the player can move a game between the two.
-    Switch2("nintendoSwitch2", "Nintendo Switch 2", "SWITCH 2", "eglantine", emptySet(), 0.67f, arc(13.5f), "", 2025,
+    // A .nup (a game with its updates and add-ons in one file) is only ever the Switch 2's.
+    Switch2("nintendoSwitch2", "Nintendo Switch 2", "SWITCH 2", "eglantine", setOf("nup"), 0.67f, arc(13.5f), "", 2025,
         mapOf("eglantine_mode" to "Docked", "eglantine_resolution" to "1x"), states = false),
     // Arcade boards, on MAME (cores/build-mame.sh) with the iPhone's list of drivers: the player's own MAME 0.289 ROM sets,
     // known by their name and their ROMs' checksums (library/ArcadeSets.kt). Not a console, so after them, as on the iPhone.

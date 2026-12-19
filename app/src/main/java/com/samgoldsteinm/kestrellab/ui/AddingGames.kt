@@ -67,7 +67,8 @@ fun AddingGamesScreen() {
                 if (open == system) Column(Modifier.padding(start = 16.dp, bottom = 10.dp)) {
                     val endings = system.extensions.sorted().joinToString(", ") { ".$it" }
                     Txt(when {
-                        system == GameSystem.Switch || system == GameSystem.Switch2 -> "Files: .nsp, .xci, .nca, .nro and .nso, read where they are. A Switch 2 game ends as a Switch game does: " +
+                        system == GameSystem.Switch || system == GameSystem.Switch2 -> (if (system == GameSystem.Switch2) "Files: .nup, .nsp, .xci, .nca, .nro and .nso" else "Files: .nsp, .xci, .nca, .nro and .nso") +
+                            ", read where they are. A .nup is always a Switch 2 game. The other files end the same for both consoles: " +
                             "keep Switch 2 games in a folder named Switch 2, or move a game to the other console on its page. Experimental: the emulator is only in some builds, " +
                             "for 64-bit ARM phones and tablets, and online rooms are not offered."
                         system == GameSystem.Arcade -> "Each game is a zip with MAME's name for it, such as sf2.zip or mslug.zip, from MAME ${ArcadeSets.mameVersion}: " +
