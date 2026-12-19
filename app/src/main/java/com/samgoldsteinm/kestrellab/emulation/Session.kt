@@ -281,6 +281,9 @@ object Session {
                     if (CoreChoice.needsSystemFiles(core)) SystemFiles.missing(game)?.let { return@withContext it }
                     val disc = game.system in Discs.systems
                     GameFiles.offer(if (disc) game else null)
+                    // These emulators call a file they can't open one they don't know, after a long start: said first, and rightly.
+                    if (game.system in com.samgoldsteinm.kestrellab.library.SwitchFiles.systems && !GameFiles.readable(game))
+                        return@withContext "This game's file can't be opened. It may have been moved, its card may have come loose, or its folder is no longer shared with Kestrel Lab. Copying it to this device and adding it again may help."
                     if (disc && game.extension == "cue" && !DocumentsContract.isTreeUri(Uri.parse(game.uri)))
                         return@withContext "This disc is made of several files. Add the folder it is in, instead of the file, so all of them can be opened."
                     // An arcade game is its ROM set and the sets beside it, laid out under MAME's names; never read into memory.

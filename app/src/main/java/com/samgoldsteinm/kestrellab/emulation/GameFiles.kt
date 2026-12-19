@@ -22,6 +22,31 @@ object GameFiles {
         game = next
         list = null
         swap = null
+        told.clear()
+    }
+
+    /** The names the log has a line about, for this game: an emulator can open the same file hundreds of times. */
+    private val told: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Opens one of the player's files to read, or null. The log says once for each file how that went. */
+    private fun openOwn(uri: Uri, name: String): ParcelFileDescriptor? {
+        val start = System.nanoTime()
+        val result = runCatching { KestrelApp.context.contentResolver.openFileDescriptor(uri, "r") ?: throw java.io.IOException("nothing came back") }
+        val problem = result.exceptionOrNull()
+        if (told.add(if (problem == null) name else "$name, refused")) {
+            val took = "${(System.nanoTime() - start) / 1_000_000} ms"
+            AppLog.write("file", if (problem == null) "opened '$name', ${result.getOrNull()?.statSize} bytes, in $took"
+                else "couldn't open '$name' after $took: ${problem.javaClass.simpleName}: ${problem.message}")
+        }
+        return result.getOrNull()
+    }
+
+    /** Whether the game's own file opens and gives its first bytes. Off the main thread. */
+    fun readable(game: Game): Boolean {
+        val file = openOwn(Uri.parse(game.uri), game.fileName) ?: return false
+        return runCatching {
+            ParcelFileDescriptor.AutoCloseInputStream(file).use { it.read(ByteArray(16)) > 0 }
+        }.onFailure { AppLog.write("file", "couldn't read '${game.fileName}': ${it.javaClass.simpleName}: ${it.message}") }.getOrDefault(false)
     }
 
     /** A file of the app's own the emulator opens in place of the game's: a 3DS game's decrypted copy (N3dsDecryption). */
@@ -69,6 +94,6 @@ object GameFiles {
         }
         val own = Uri.parse(game.uri)
         val uri = if (name.equals(game.fileName, ignoreCase = true)) own else Discs.beside(own, name) ?: return -1
-        return runCatching { KestrelApp.context.contentResolver.openFileDescriptor(uri, "r")?.detachFd() }.getOrNull() ?: -1
+        return runCatching { openOwn(uri, name)?.detachFd() }.getOrNull() ?: -1
     }
 }
