@@ -213,7 +213,7 @@ fun GamePage(id: String) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassTile(if (game.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", Modifier.weight(1f),
                         if (game.favorite) "Yes" else "No", if (game.favorite) p.v else Color.White) { Library.toggleFavorite(game.id) }
-                    GlassTile(Icons.Outlined.DeleteOutline, "Remove", Modifier.weight(1f), if (game.isCopy) "Its saves stay" else "The file stays", p.rose) { removing = true }
+                    GlassTile(Icons.Outlined.DeleteOutline, "Remove", Modifier.weight(1f), if (game.isCopy) "Deletes its file" else "The file stays", p.rose) { removing = true }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val manual = Manuals.of(game)

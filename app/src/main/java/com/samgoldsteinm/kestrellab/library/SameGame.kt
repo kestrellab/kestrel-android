@@ -68,6 +68,11 @@ object SameGame {
         return if (same) null else tag.lowercase()
     }
 
+    /** Whether another of these games may play from this game's very file: the same name and size, however it is reached. */
+    fun fileInUse(game: Game, games: Collection<Game>): Boolean = games.any {
+        it.id != game.id && it.size == game.size && it.fileName.substringAfterLast('/').equals(game.fileName.substringAfterLast('/'), ignoreCase = true)
+    }
+
     /** Games to compare others with, found by console and name. */
     class Index(games: Collection<Game>, private val folderOf: (Game) -> String = DiscSets::folderOf) {
         private val by = HashMap<Pair<GameSystem, String>, MutableList<Game>>()

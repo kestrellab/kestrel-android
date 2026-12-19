@@ -1,5 +1,6 @@
 package com.samgoldsteinm.kestrellab.sync
 
+import com.samgoldsteinm.kestrellab.emulation.AppLog
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.library.Manuals
 import com.samgoldsteinm.kestrellab.emulation.TexturePacks
@@ -519,6 +520,11 @@ abstract class Syncer(private val memoryName: String) : Source {
      * again: the app's own copy of a received game is moved, and a file of the player's is copied.
      */
     fun removed(game: Game) {
+        // Another game in the library may play from this very file (found again through a folder the player added): it stays.
+        if (game.isCopy && SameGame.fileInUse(game, Library.games)) {
+            AppLog.write("library", "removed '${game.fileName}'; its file stays, as another game here uses it")
+            return
+        }
         KestrelApp.scope.launch {
             one.withLock {
                 withContext(Dispatchers.IO) {
@@ -529,7 +535,7 @@ abstract class Syncer(private val memoryName: String) : Source {
                             if (offers.none { offer -> offer.files.values.any { it.hash == link.hash } }) unlink(name)
                             else giveBack(name, link, copy) { Library.stream(game) }
                         }
-                    copy?.delete()
+                    if (copy != null) AppLog.write("library", "removed '${game.fileName}'; its file was ${if (copy.delete()) "deleted" else "gone already"}")
                 }
             }
             sync()

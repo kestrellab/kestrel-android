@@ -139,9 +139,9 @@ fun RenameDialog(game: Game, close: () -> Unit) {
 
 @Composable
 fun RemoveDialog(game: Game, close: () -> Unit) = Ask("Remove ${game.title}?",
-    if (game.isCopy) "It leaves the library. Its saves and save states are kept, and your iPhone's copy isn't touched. To free its space too, use Clear the waiting files under Share with iPhone."
+    if (game.isCopy) "It leaves the library, and its file in Kestrel Lab's own folder is deleted from this device. To play it again you need another copy of the game. Its saves and save states are kept, and a copy on your iPhone isn't touched."
     else "It leaves the library. The game file, its saves and its save states are kept, and adding the game again brings everything back.",
-    "Remove", close) {
+    if (game.isCopy) "Delete" else "Remove", close) {
     App.pages.removeAll { it == Page.GameDetails(game.id) }
     Library.remove(game.id)
 }
