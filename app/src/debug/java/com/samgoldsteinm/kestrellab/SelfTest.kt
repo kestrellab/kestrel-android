@@ -1300,6 +1300,8 @@ object SelfTest {
     private suspend fun tryOut(game: Game) {
         val name = game.system.label
         Session.play(game, fresh = true)
+        // A 3DS game is looked at first (is it encrypted?): until it is this one's turn, the stage is still the last game's.
+        wait(20) { App.playing?.id == game.id }
         wait(20) { Session.stage != Session.Stage.Loading }
         check("$name starts", Session.stage == Session.Stage.Playing, if (Session.stage == Session.Stage.Failed) Session.problem else Native.coreName())
         if (Session.stage != Session.Stage.Playing) return leave()
