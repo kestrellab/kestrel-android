@@ -418,7 +418,14 @@ fun SystemFilesScreen() {
         val file = adding
         if (uri != null && file != null) KestrelApp.scope.launch { App.notice = withContext(Dispatchers.IO) { runCatching { SwitchFiles.addKeys(file, uri) }.getOrDefault("That file couldn't be kept.") } }
     }
-    val pickFirmware = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    val pickFirmware = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val file = adding
+        if (uris.isNotEmpty() && file != null) KestrelApp.scope.launch {
+            App.notice = "Adding the firmware…"
+            App.notice = withContext(Dispatchers.IO) { runCatching { SwitchFiles.addFirmware(file, uris) }.getOrDefault("The firmware couldn't be added. Check the free space.") }
+        }
+    }
+    val pickFirmwareFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val file = adding
         if (uri != null && file != null) KestrelApp.scope.launch {
             App.notice = "Copying the firmware…"
@@ -463,10 +470,14 @@ fun SystemFilesScreen() {
                             Txt(file.about, 12f, weight = 500, colour = Wafer.copy(alpha = 0.6f))
                             fileLine(file)?.let { Txt(it, 12f, weight = 500, colour = Wafer.copy(alpha = 0.45f)) }
                         }
+                        if (file !in have && SwitchFiles.isFirmware(file)) Pill("Folder") {
+                            adding = file
+                            runCatching { pickFirmwareFolder.launch(null) }
+                        }
                         if (file in have) Pill("Remove") { removing = file }
                         else if (SwitchFiles.ours(file)) Pill(if (file.needed) "Add · needed" else "Add") {
                             adding = file
-                            runCatching { if (SwitchFiles.isFirmware(file)) pickFirmware.launch(null) else pickKeys.launch(arrayOf("*/*")) }
+                            runCatching { if (SwitchFiles.isFirmware(file)) pickFirmware.launch(arrayOf("*/*")) else pickKeys.launch(arrayOf("*/*")) }
                         }
                         else Txt(if (file.needed) "Needed" else "Optional", 13f, weight = 600, colour = if (file.needed) colours.rose else Wafer.copy(alpha = 0.6f))
                     }

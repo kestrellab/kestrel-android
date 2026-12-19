@@ -3670,7 +3670,23 @@ object SelfTest {
         check("for the Switch 2 too", shown("from your own Switch 2"), seen("Switch 2"))
         check("nothing of them is there yet, so both say what they need", SystemFiles.missing(GameSystem.Switch)?.contains("prod.keys") == true &&
             SystemFiles.missing(GameSystem.Switch2)?.contains("prod.keys") == true, SystemFiles.missing(GameSystem.Switch))
+        check("the firmware's row has a Folder button beside its Add", shown("Folder"), seen("Folder"))
         shot("92-experimental-system-files")
+        // Made-up firmware: in a zip as a player would have it, then as a file by itself, and a file that is something else.
+        val files = com.samgoldsteinm.kestrellab.library.SwitchFiles
+        for (system in listOf(GameSystem.Switch, GameSystem.Switch2)) {
+            val row = files.files().first { it.system == system && files.isFirmware(it) }
+            val kept = File(SystemFiles.folder, row.name)
+            val zipped = withContext(Dispatchers.IO) { files.addFirmware(row, listOf(file("made-up-firmware.zip",
+                zip("Firmware/aa.nca" to ByteArray(64) { 1 }, "Firmware/bb.nca/00" to ByteArray(64) { 2 }, "Firmware/readme.txt" to ByteArray(8))))) }
+            check("${system.label}: firmware is added from a zip", kept.list().orEmpty().sorted() == listOf("aa.nca", "bb.nca") && SystemFiles.has(row.name), "$zipped ${kept.list()?.toList()}")
+            val loose = withContext(Dispatchers.IO) { files.addFirmware(row, listOf(file("cc.nca", ByteArray(64) { 3 }))) }
+            check("${system.label}: and from a file picked by itself", File(kept, "cc.nca").length() == 64L, loose)
+            val other = withContext(Dispatchers.IO) { files.addFirmware(row, listOf(file("notes.txt", "notes".toByteArray()))) }
+            check("${system.label}: anything else is refused in words", kept.list().orEmpty().size == 3 && "isn't firmware" in other, other)
+            SystemFiles.remove(row)
+            check("${system.label}: and Remove takes it away", !SystemFiles.has(row.name))
+        }
         App.back(); delay(700)
         com.samgoldsteinm.kestrellab.ui.SystemFilesSearch.query = ""
 

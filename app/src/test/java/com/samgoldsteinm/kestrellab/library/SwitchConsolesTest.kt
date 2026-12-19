@@ -88,6 +88,15 @@ class SwitchConsolesTest {
         assertTrue(SwitchFiles.missingSentence("Nintendo Switch", keys = false, firmware = true).contains("System files"))
     }
 
+    @Test fun firmwareFilesAreFoundWhereverTheyAre() {
+        assertEquals("0a.nca", SwitchFiles.firmwareName("0a.nca"))
+        assertEquals("0a.cnmt.nca", SwitchFiles.firmwareName("Firmware 1.0/0a.cnmt.nca"))
+        assertEquals("0A.NCA", SwitchFiles.firmwareName("registered\\0A.NCA"))
+        // As the console's own storage has them: a folder named for the file, with 00 in it.
+        assertEquals("0a.nca", SwitchFiles.firmwareName("registered/0a.nca/00"))
+        for (other in listOf("", "00", "registered/00", "readme.txt", "0a.nca/01", "0a.nca.txt")) assertNull(other, SwitchFiles.firmwareName(other))
+    }
+
     @Test fun keysFilesAreToldFromOthers() {
         assertTrue(SwitchFiles.looksLikeKeys("header_key = 00112233445566778899aabbccddeeff\nmaster_key_00 = 0011\n"))
         assertTrue(SwitchFiles.looksLikeKeys("; a comment\r\n0100000000010000 = 00112233\r\n"))

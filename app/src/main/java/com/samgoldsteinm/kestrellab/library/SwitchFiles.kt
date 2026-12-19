@@ -2,6 +2,7 @@ package com.samgoldsteinm.kestrellab.library
 
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.system.Os
 import android.system.OsConstants
 import com.samgoldsteinm.kestrellab.KestrelApp
@@ -34,7 +35,7 @@ object SwitchFiles {
         listOf(
             SystemFile(keys(system), system, true, "Your console's keys, from your own $own. Add it with this row's Add, so it is kept for this console", "prod.keys"),
             SystemFile(titleKeys(system), system, false, "The keys of games bought as downloads, from your own $own", "title.keys"),
-            SystemFile(firmware(system), system, true, "Your console's firmware: every .nca file of the system update on your own $own. Add the folder they are in"),
+            SystemFile(firmware(system), system, true, "Your console's firmware: the system update of your own $own, as a zip or its .nca files. Use Folder when they are loose in a folder"),
         )
     }
 
@@ -128,6 +129,76 @@ object SwitchFiles {
     }
 
     /**
+     * The name a firmware file is kept under, or null when it isn't one: "x.nca" wherever it is, and "x.nca/00", as the
+     * console's own storage has it, as x.nca.
+     */
+    fun firmwareName(path: String): String? {
+        val parts = path.replace('\\', '/').split('/').filter { it.isNotEmpty() }
+        val name = parts.lastOrNull() ?: return null
+        if (name.endsWith(".nca", ignoreCase = true)) return name
+        return parts.getOrNull(parts.size - 2)?.takeIf { name == "00" && it.endsWith(".nca", ignoreCase = true) }
+    }
+
+    /**
+     * Keeps the firmware in the files the player picked: archives (zip, 7z and the others Archives opens) with the .nca
+     * files anywhere inside, or the .nca files themselves. Off the main thread. What happened, in words.
+     */
+    fun addFirmware(file: SystemFile, uris: List<Uri>): String {
+        val resolver = KestrelApp.context.contentResolver
+        val target = File(SystemFiles.folder, file.name).apply { mkdirs() }
+        var added = 0
+        var problem: String? = null
+        for (uri in uris) {
+            var size = 0L
+            val name = runCatching {
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+                    if (it.moveToFirst()) { size = it.getLong(1); it.getString(0) } else null
+                }
+            }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: continue
+            try {
+                if (firmwareName(name) != null) {
+                    val part = File(target, "$name.part")
+                    val ok = runCatching { resolver.openInputStream(uri)?.use { input -> part.outputStream().use { input.copyTo(it, 1 shl 20) } } != null }.getOrDefault(false)
+                    if (ok && part.renameTo(File(target, name))) added++ else { part.delete(); problem = "$name couldn't be copied. Check the free space." }
+                    continue
+                }
+                val head = resolver.openInputStream(uri)?.use { input ->
+                    val start = ByteArray(512)
+                    var have = 0
+                    while (have < start.size) { val count = input.read(start, have, start.size - have); if (count < 0) break; have += count }
+                    start.copyOf(have)
+                } ?: ByteArray(0)
+                val kind = Archives.kind(name, head)
+                if (kind == null) { problem = "$name isn't firmware: choose a zip of it, or its .nca files."; continue }
+                val into = File(KestrelApp.context.externalCacheDir ?: KestrelApp.context.cacheDir, "firmware-${System.nanoTime()}")
+                try {
+                    Archives.unpack(AddFiles.sourceOf(uri, size), kind, name, into, null, Archives.Watch(room = { into.usableSpace }, margin = Places.MARGIN))
+                    val found = into.walkTopDown().filter { it.isFile }.mapNotNull { at -> firmwareName(at.relativeTo(into).invariantSeparatorsPath)?.let { it to at } }.toList()
+                    if (found.isEmpty()) problem = "There are no .nca files in $name."
+                    for ((kept, at) in found) {
+                        val there = File(target, kept)
+                        if (at.renameTo(there)) { added++; continue }
+                        val part = File(target, "$kept.part")
+                        if (runCatching { at.copyTo(part, overwrite = true) }.isSuccess && part.renameTo(there)) added++
+                        else { part.delete(); problem = "Some of the firmware couldn't be copied. Check the free space." }
+                    }
+                } finally { into.deleteRecursively() }
+            } catch (_: Archives.Locked) {
+                problem = "$name has a password. Unpack it with another app, then use Folder."
+            } catch (_: Archives.Full) {
+                problem = "There isn't enough free space to unpack $name."
+            } catch (e: Archives.Problem) {
+                problem = e.message
+            } catch (_: Exception) {
+                problem = "$name couldn't be opened: it may be damaged or incomplete."
+            }
+        }
+        SystemFiles.arrived()
+        val done = if (added > 0) "Added $added firmware files for the ${file.system.label}." else null
+        return listOfNotNull(done, problem).joinToString(" ").ifEmpty { "No firmware was found in that." }
+    }
+
+    /**
      * Copies every .nca in a folder the player picked (and in the folders inside it) into this console's firmware folder,
      * one by one, without holding any in memory. Off the main thread. What happened, in words.
      */
@@ -135,7 +206,7 @@ object SwitchFiles {
         val resolver = KestrelApp.context.contentResolver
         val target = File(SystemFiles.folder, file.name).apply { mkdirs() }
         var copied = 0
-        fun walk(document: String, depth: Int) {
+        fun walk(document: String, inside: String, depth: Int) {
             if (depth > 6) return
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, document)
             val found = mutableListOf<Triple<String, String, String>>()
@@ -144,17 +215,17 @@ object SwitchFiles {
                 while (rows.moveToNext()) found += Triple(rows.getString(0), rows.getString(1).orEmpty(), rows.getString(2).orEmpty())
             }
             for ((id, name, type) in found) {
-                if (type == DocumentsContract.Document.MIME_TYPE_DIR) { walk(id, depth + 1); continue }
-                if (!name.endsWith(".nca", ignoreCase = true)) continue
-                val there = File(target, name)
-                val part = File(target, "$name.part")
+                if (type == DocumentsContract.Document.MIME_TYPE_DIR) { walk(id, name, depth + 1); continue }
+                val kept = firmwareName("$inside/$name") ?: continue
+                val there = File(target, kept)
+                val part = File(target, "$kept.part")
                 val ok = runCatching {
                     resolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))?.use { input -> part.outputStream().use { input.copyTo(it, 1 shl 20) } } != null
                 }.getOrDefault(false)
                 if (ok && part.renameTo(there)) copied++ else part.delete()
             }
         }
-        runCatching { walk(DocumentsContract.getTreeDocumentId(tree), 0) }
+        runCatching { walk(DocumentsContract.getTreeDocumentId(tree), "", 0) }
         SystemFiles.arrived()
         return if (copied == 0) "No .nca files are in that folder. Pick the folder with your console's firmware files in it."
             else "Added $copied firmware files for the ${file.system.label}."
