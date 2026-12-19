@@ -756,6 +756,50 @@ object SelfTest {
         }
     }
 
+    /** The same game under another file isn't added twice, unless the player says so. `nes` is recognised as The Kestrel Self Test. */
+    private suspend fun sameGames(nes: Game) {
+        val add = com.samgoldsteinm.kestrellab.library.AddFiles
+        val bytes = withContext(Dispatchers.IO) { Library.read(nes) }
+        val other = bytes + ByteArray(16) { 9 }
+        val folder = File(KestrelApp.context.filesDir, "selftest-same").apply { deleteRecursively(); mkdirs() }
+        fun file(name: String, data: ByteArray) = File(folder, name).apply { writeBytes(data) }
+        val files = withContext(Dispatchers.IO) { listOf(file("zz_dump07.nes", bytes), file("Amber Circuit (Europe) (Rev 1).nes", other), file("Amber Circuit (Hack).nes", other), file("Fresh Comet.nes", other)) }
+        val review = add.scan(files.map { Uri.fromFile(it) }, null)
+        val copies = add.copies(review.games, review.games.associateWith { GameSystem.Nes }).entries.associate { it.key.name to it.value.title }
+        check("a renamed copy and another region's are known for games already here, a hack and a new game aren't",
+            copies == mapOf("zz_dump07.nes" to "The Kestrel Self Test", "Amber Circuit (Europe) (Rev 1).nes" to "Amber Circuit"), copies)
+        check("the list names a game by what is in its file", review.games.firstOrNull { it.name == "zz_dump07.nes" }?.game?.title == "The Kestrel Self Test", review.games.map { it.game?.title })
+
+        add.pending = listOf(Uri.fromFile(files[0]))
+        App.open(Page.AddFiles)
+        check("the list says it is already in the library, and leaves it out", wait(20) { shown("Already in your library, so left out") } && !shown("Add 1 game"), seen("lready"))
+        shot("09-add-files-same")
+        check("it can be added anyway", press("The Kestrel Self Test") && wait(5) { shown("Add it anyway") } && press("Add it anyway") && wait(5) { shown("Add 1 game") }, seen("Add"))
+        val before = Library.games.size
+        check("and then there are two", press("Add 1 game") && wait(15) { Library.games.size == before + 1 }, Library.games.size - before)
+        Library.games.firstOrNull { it.fileName == "zz_dump07.nes" }?.let { Library.remove(it.id) }
+        App.back(); delay(1000)
+
+        // The same from a folder, where there is no list to look at first.
+        val more = File(KestrelApp.context.filesDir, "selftest/More")
+        val placed = withContext(Dispatchers.IO) {
+            listOf("zz_dump08.nes" to bytes, "Amber Circuit (Europe) (Rev 1).nes" to other, "Amber Circuit (Hack).nes" to other,
+                "Amber Circuit (Disc 2).nes" to other).map { (name, data) -> File(more, name).apply { writeBytes(data) } }
+        }
+        fun there(name: String) = Library.games.any { it.fileName == name }
+        Library.rescan()
+        check("a folder's hack and second disc are added", wait(30) { there("Amber Circuit (Hack).nes") && there("Amber Circuit (Disc 2).nes") }, Library.games.size)
+        check("another region's copy in it isn't, and it is said", !there("Amber Circuit (Europe) (Rev 1).nes") && wait(5) { App.notice?.contains("already in your library") == true }, App.notice)
+        check("nor a renamed copy, once it is recognised", wait(40) { !there("zz_dump08.nes") && !com.samgoldsteinm.kestrellab.library.Identify.busy })
+        Library.rescan()
+        delay(2500)
+        wait(30) { Library.progress == null && !com.samgoldsteinm.kestrellab.library.Identify.busy }
+        check("and looking again doesn't bring them back", !there("zz_dump08.nes") && !there("Amber Circuit (Europe) (Rev 1).nes") && Library.games.count { it.title == "Amber Circuit" } == 3,
+            Library.games.filter { it.title == "Amber Circuit" }.map { it.fileName })
+        withContext(Dispatchers.IO) { placed.forEach { it.delete() }; folder.deleteRecursively() }
+        Library.games.filter { it.fileName in placed.map { file -> file.name } }.forEach { Library.remove(it.id) }
+    }
+
     private suspend fun libraryDepth() {
         val index = com.samgoldsteinm.kestrellab.library.GameIndex
         val listed = withContext(Dispatchers.IO) { index.list(GameSystem.Snes).size }
@@ -774,6 +818,7 @@ object SelfTest {
         val seen = Library.game(nes.id)
         check("and takes the list's name, year, genre and players", seen?.title == "The Kestrel Self Test" && seen.year == 1990 && seen.genre == "Puzzle" && seen.players == 2,
             listOf(seen?.title, seen?.year, seen?.genre, seen?.players))
+        sameGames(nes)
 
         val home = com.samgoldsteinm.kestrellab.ui.HomeState.open
         val collections = com.samgoldsteinm.kestrellab.library.Collections
@@ -1892,6 +1937,8 @@ object SelfTest {
         val tree = DocumentsContract.buildTreeDocumentUri("${KestrelApp.context.packageName}.testcloud", "root")
         fun theirs() = Library.games.count { it.uri.startsWith(tree.toString()) }
         TestFolder.opened.clear()
+        // The very games of the folder on the device, here to see what is downloaded: not to be left out as copies.
+        com.samgoldsteinm.kestrellab.library.SameGame.watching = false
         Library.addFolder(tree)
         delay(1500)
         wait(60) { Library.progress == null }
@@ -1906,6 +1953,7 @@ object SelfTest {
         val again = TestFolder.opened.toList()
         check("nothing in it is downloaded twice", again.count { it.endsWith(".zip") } <= 1 && "notes.md" !in again.drop(again.indexOf("notes.md") + 1), again)
         Library.removeFolder(tree.toString())
+        com.samgoldsteinm.kestrellab.library.SameGame.watching = true
         check("taking the cloud folder out leaves the rest", Library.games.size == before, "${Library.games.size} of $before")
     }
 

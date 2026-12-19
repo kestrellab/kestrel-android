@@ -91,6 +91,8 @@ object GameIndex {
         "Scandinavia", "Portugal", "Greece", "Poland", "India", "Mexico", "Argentina", "New Zealand", "Belgium", "Switzerland", "Austria",
         "Ireland", "Israel", "South Africa", "Latin America", "Unknown")
 
+    internal fun isRegion(word: String) = word in REGIONS
+
     /** The region a database name gives first ("USA", "Europe", "USA, Europe"), or null. */
     fun region(name: String): String? {
         val first = Regex("""\(([^)]*)\)""").find(name)?.groupValues?.get(1) ?: return null

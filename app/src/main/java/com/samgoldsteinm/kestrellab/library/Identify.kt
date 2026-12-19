@@ -62,11 +62,11 @@ object Identify {
     const val SHARED_LIMIT = 16L shl 20
 
     /** What the database says the game is, and another console whose list has it instead. Off the main thread. */
-    private fun look(game: Game): Pair<Known?, GameSystem?> {
+    private fun look(game: Game, quick: Boolean = false): Pair<Known?, GameSystem?> {
         // A file in the cloud would have to be downloaded to be read: it goes by its name.
         val uri = Uri.parse(game.uri)
         if (uri.scheme != "file" && Library.isCloud(uri)) return null to null
-        if (game.system in GameIndex.discs) return disc(game) to null
+        if (game.system in GameIndex.discs) return disc(game, quick) to null
         val size = game.size.takeIf { it > 0 } ?: return null to null
         val head = Library.stream(game).use { it.upTo(512) }
         GameIndex.find(game.system, GameIndex.cartridgeKeys(game.system, head, size) { Library.stream(game) })?.let { return it to null }
@@ -93,7 +93,18 @@ object Identify {
     /** Images whose sectors are stored as they are: packed ones (.chd, .cso, .pbp...) can't be read here. */
     private val plain = setOf("bin", "iso", "img", "gcm", "rvz", "wia", "wbfs", "ciso")
 
-    private fun disc(game: Game): Known? {
+    /**
+     * A game about to be added, with the name the database has for it: what it is, not what its file is called. A disc is
+     * known by its first sectors here; one that takes reading whole is looked up after it is added. Off the main thread.
+     */
+    fun named(game: Game): Game {
+        if (game.system !in GameIndex.covered || game.checked >= GameIndex.VERSION) return game
+        val (found, other) = runCatching { look(game, quick = true) }.getOrNull() ?: return game
+        return if (found == null && other == null) game else Library.recognised(game, found, other)
+    }
+
+    /** `quick`: only by its serial, from its first sectors. */
+    private fun disc(game: Game, quick: Boolean): Known? {
         if (game.entry != null) return null
         val tracks = dataFiles(Uri.parse(game.uri), game.fileName, 0)
         // The serial first, from the disc's own first sectors: only a few kilobytes are read.
@@ -102,6 +113,7 @@ object Identify {
             val probes = withPart(track.first) { part -> GameIndex.discKeys(game.system, part) }.orEmpty()
             GameIndex.find(game.system, probes)?.let { return it }
         }
+        if (quick) return null
         // Then a CD's first track whole, when it is no bigger than a CD: its checksum is listed.
         val first = tracks.firstOrNull()?.takeIf { game.system in tracked && it.second in setOf("bin", "iso", "img") } ?: return null
         val size = sizeOf(first.first)

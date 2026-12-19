@@ -29,7 +29,9 @@ import java.io.IOException
  */
 object AddFiles {
     /** A game found: the file, the game as it would be added (null until a console is chosen), and the consoles it could be for. */
-    class GameItem(val name: String, val game: Game?, val consoles: List<GameSystem>, /** The console is a guess from the file's ending. */ val guessed: Boolean) {
+    class GameItem(val name: String, game: Game?, val consoles: List<GameSystem>, /** The console is a guess from the file's ending. */ val guessed: Boolean) {
+        var game: Game? = game
+            internal set
         internal var uri: Uri? = null
         internal var fileName = name
         internal var size = 0L
@@ -259,8 +261,16 @@ object AddFiles {
                     val choices = consoles(game.fileName).ifEmpty { listOf(game.system) }
                     val guessed = choices.size > 1 && game.fileName.substringAfterLast('.', "").lowercase() in GameSystem.sharedExtensions
                     looked += GameItem(if (game.entry != null) "$shown › ${game.entry}" else shown, game, (listOf(game.system) + choices).distinct(), guessed)
-                        .also { it.uri = uri; it.size = size; it.staged = staged }
+                        .also { it.uri = uri; it.fileName = game.fileName; it.size = size; it.staged = staged }
                 }
+            }
+        }
+        // What each game is, by what is in its file: its name in the list, and what a game already here is known by.
+        withContext(Dispatchers.IO) {
+            for (item in looked) {
+                if (job?.isActive == false) break
+                told(Progress("Recognising ${item.name}…", null))
+                item.game = item.game?.let(Identify::named)
             }
         }
         // A folder that isn't a texture pack is a folder of games, kept in the library as Add a folder of games does.
@@ -311,6 +321,28 @@ object AddFiles {
         return Review(done, looked, items, left, locked)
     }
 
+    /**
+     * The games in the list that are already in the library, or in the list before them, under another file: each with the
+     * game it is the same as. `consoles` are the ones chosen so far; a later disc goes with its first.
+     */
+    fun copies(items: List<GameItem>, consoles: Map<GameItem, GameSystem>): Map<GameItem, Game> {
+        val index = SameGame.Index(Library.games)
+        val found = LinkedHashMap<GameItem, Game>()
+        for (item in items) {
+            val game = asked(item, consoles[item] ?: continue)
+            val same = Library.game(game.id) ?: index.find(game)
+            if (same != null) found[item] = same else index.add(game)
+        }
+        fun set(item: GameItem) = DiscSets.numbered(item.fileName)?.let { Triple(consoles[item], item.uri?.toString()?.substringBeforeLast('/').takeIf { item.staged != null }, it.key) }
+        val sets = found.entries.mapNotNull { (item, same) -> set(item)?.let { it to same } }.toMap()
+        for (item in items) if (item !in found && (DiscSets.numbered(item.fileName)?.number ?: 0) > 1) sets[set(item)]?.let { found[item] = it }
+        return found
+    }
+
+    /** The game an item would be, for this console. */
+    private fun asked(item: GameItem, console: GameSystem): Game =
+        item.game?.let { if (it.system == console) it else Library.moved(it, console) } ?: Library.candidate(item.uri!!, item.fileName, item.size, console)
+
     /** One game file found inside an unpacked zip: as the main list does it. */
     private fun lookAt(shown: String, uri: Uri, name: String, size: Long, staged: Staged, looked: MutableList<GameItem>, left: MutableList<Pair<String, String>>) {
         val look = Library.look(uri, name, size)
@@ -322,7 +354,7 @@ object AddFiles {
             return
         }
         for (game in look.games) looked += GameItem(shown, game, (listOf(game.system) + consoles(game.fileName)).distinct(), false)
-            .also { it.uri = uri; it.size = size; it.staged = staged }
+            .also { it.uri = uri; it.fileName = game.fileName; it.size = size; it.staged = staged }
     }
 
     /**
@@ -353,7 +385,7 @@ object AddFiles {
                 if (staged != null && place == null) return@mapNotNull null
                 val at = if (place != null) Uri.fromFile(File(place, File(uri.path!!).relativeTo(staged!!.dir).path)) else uri
                 val game = item.game?.let { if (place != null) Library.movedTo(it, at) else it } ?: Library.candidate(at, item.fileName, item.size, console)
-                game.copy(system = console).let { added -> titles[item]?.let { Library.renamed(added, it) } ?: added }
+                (if (game.system == console) game else Library.moved(game, console)).let { added -> titles[item]?.let { Library.renamed(added, it) } ?: added }
             }
         }
         if (kept.isNotEmpty()) {

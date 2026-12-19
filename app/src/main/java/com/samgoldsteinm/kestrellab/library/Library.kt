@@ -74,6 +74,8 @@ data class Game(
     val looksLike: String? = null,
     /** The player chose its console: it is never said to look like another's. */
     val systemByHand: Boolean = false,
+    /** Found in a folder and not looked up yet: should it turn out to be a game already here, it is left out again. */
+    val fresh: Boolean = false,
 ) {
     /** The region its database name gives ("USA", "Europe"), when it was recognised. */
     val region: String? get() = known?.let(GameIndex::region)
@@ -210,8 +212,16 @@ object Library {
     fun keepSystem(id: String) = update(id) { it.copy(looksLike = null, systemByHand = true) }
 
     /** What identifying a game found, kept with it. Nothing changes if the game moved to another console meanwhile. */
-    fun identified(id: String, system: GameSystem, found: Known?, looksLike: GameSystem?) = update(id) { game ->
-        if (game.system != system) game else recognised(game, found, looksLike)
+    fun identified(id: String, system: GameSystem, found: Known?, looksLike: GameSystem?) {
+        val before = game(id)
+        update(id) { game -> if (game.system != system) game else recognised(game, found, looksLike) }
+        // A file just found in a folder, whose name didn't say it is a game already here. One that has been used stays.
+        val now = game(id) ?: return
+        if (before?.fresh != true || found == null || now.lastPlayedAt != null || now.favorite || now.originalTitle != null) return
+        val same = SameGame.Index(games).find(now) ?: return
+        // Only off the list, and not looked at again: nothing of the player's is touched.
+        change(data.copy(games = data.games.filter { it.id != id }, removed = data.removed + id))
+        App.notice = "${now.fileName} is ${same.title}, which is already in your library, so it was left out."
     }
 
     /** Looks a game up again (the self-test, after giving the index a game of its own). */
@@ -238,7 +248,7 @@ object Library {
     }
 
     internal fun recognised(game: Game, found: Known?, looksLike: GameSystem?): Game {
-        var next = game.copy(checked = GameIndex.VERSION, looksLike = if (game.systemByHand || looksLike == game.system) null else looksLike?.id)
+        var next = game.copy(checked = GameIndex.VERSION, fresh = false, looksLike = if (game.systemByHand || looksLike == game.system) null else looksLike?.id)
         if (found == null) return next
         next = next.copy(known = found.name)
         if (!game.factsByHand) next = next.copy(year = found.year ?: game.year, genre = found.genre ?: game.genre, players = found.players ?: game.players)
@@ -501,8 +511,14 @@ object Library {
             val uri = found.uri.toString()
             !(uri in here && (found.cloud || !found.name.endsWith(".zip", true) || uri in whole)) && !(found.cloud && markOf(found) in opened) && idOf("$uri|") !in skip
         }.map { if (it.folders in discFolders) Found(it.uri, it.name, it.size, it.folders, it.cloud, disc = true) else it }
+            // A disc's sheet before its tracks: of two files of one game, it is the one to keep.
+            .sortedBy { !isSheet(it.name) }
         val added = mutableListOf<Game>()
         val ready = mutableListOf<Game>()
+        // Games that are already here under another file: left out, and not looked at again.
+        val copies = mutableListOf<Game>()
+        // The names of the games here, worked out once, away from the main thread.
+        withContext(Dispatchers.IO) { SameGame.Index(data.games) }
         val turn = Mutex()
         val next = AtomicInteger()
         var done = 0
@@ -515,7 +531,17 @@ object Library {
             val found = batch.filter { game -> (trees.isEmpty() || data.folders.any { game.uri.startsWith(it) }) && game.id !in skip && known.add(game.id) }
             // A later disc of a game already here is part of it, not a game of its own.
             val shown = grouped(data.games + found).mapTo(mutableSetOf()) { it.id }
-            val fresh = found.filter { it.id in shown }
+            val index = SameGame.Index(data.games)
+            val (same, fresh) = found.filter { it.id in shown }.sortedBy { !isSheet(it.fileName) }
+                .partition { game -> (index.find(game) != null).also { if (!it) index.add(game) } }
+                .let { (same, new) -> same to new.map { it.copy(fresh = true) } }
+            if (same.isNotEmpty()) {
+                copies += same
+                // With the later discs of a set left out, hidden behind its first: alone, they would come back as games.
+                val sets = same.mapNotNullTo(HashSet(), ::discSet)
+                val discs = found.filter { it.id !in shown && discSet(it) in sets }
+                change(data.copy(removed = data.removed + (same + discs).map { it.id }))
+            }
             if (fresh.isNotEmpty()) {
                 added += fresh
                 val ids = fresh.mapTo(mutableSetOf()) { it.id }
@@ -534,7 +560,7 @@ object Library {
                             val games = runCatching { recognise(found, own) }.onFailure { own.unreadable++ }.getOrDefault(emptyList())
                             val due = turn.withLock {
                                 tally.add(own)
-                                ready += games
+                                ready += games.onEach(SameGame::name)
                                 done++
                                 val now = System.currentTimeMillis()
                                 (now - told > 1000).also { if (it) told = now }
@@ -549,6 +575,14 @@ object Library {
             }
         }
         keep()
+        // The later discs of a set whose first disc is already here from somewhere else.
+        val sets = copies.mapNotNullTo(HashSet(), ::discSet)
+        val later = if (sets.isEmpty()) emptyList() else added.filter { (DiscSets.numbered(it.fileName)?.number ?: 0) > 1 && discSet(it) in sets }
+        if (later.isNotEmpty()) {
+            val ids = later.mapTo(HashSet()) { it.id }
+            added.removeAll { it.id in ids }
+            change(data.copy(games = data.games.filter { it.id !in ids }, removed = data.removed + ids))
+        }
         settle(added)
         if (tally.opened.isNotEmpty()) change(data.copy(opened = data.opened + tally.opened))
         progress = null
@@ -558,6 +592,8 @@ object Library {
             1 -> "Added ${added[0].title}."
             else -> "Added ${added.size} games."
         })
+        if (copies.size == 1) lines += "${copies[0].title} is already in your library, so another copy of it was left out."
+        else if (copies.isNotEmpty()) lines += "${copies.size} were left out, as those games are already in your library."
         if (!quiet && tally.later > 0) lines += "${tally.later} ${if (tally.later == 1) "file is" else "files are"} for consoles this version doesn't play yet."
         if (!quiet && tally.unclear > 0) lines += "${tally.unclear} ${if (tally.unclear == 1) "disc doesn't" else "discs don't"} say which console " +
             "${if (tally.unclear == 1) "it is" else "they are"} for: keep them in a folder named for it, such as PlayStation or Saturn."
@@ -634,6 +670,13 @@ object Library {
 
     /** The games with each set of discs shown once (DiscSets). */
     private fun grouped(games: List<Game>) = DiscSets.group(games, DiscSets::folderOf) { discLists[it.id] }
+
+    /** The set a numbered disc is of: its console, folder and name without the number. Null for any other game. */
+    private fun discSet(game: Game): Triple<GameSystem, String, String>? =
+        DiscSets.numbered(game.fileName)?.let { Triple(game.system, DiscSets.folderOf(game), it.key) }
+
+    /** A file that lists a disc's own files. */
+    private fun isSheet(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("m3u", "cue", "gdi")
 
     private const val CLOUD_ZIP = 64L shl 20
     private const val CLOUD_CARTRIDGE = 16L shl 20

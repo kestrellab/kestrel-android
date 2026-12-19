@@ -600,7 +600,7 @@ abstract class Syncer(private val memoryName: String) : Source {
                 say(null)
                 finished(problem)
                 // What was asked for and has been sent.
-                val come = offers.filter { it.ready && !it.here && (it.key in memory.wants || (it.sent && memory.automatic || systemComes && it.game == null) && it.key !in tried && it.mark !in memory.met) }
+                val come = offers.filter { it.ready && !it.here && (it.key in memory.wants || (it.sent && memory.automatic && !alreadyHere(it) || systemComes && it.game == null) && it.key !in tried && it.mark !in memory.met) }
                 if (come.isNotEmpty() && problem == null) {
                     // What fails, or doesn't fit, is marked for the player, and tried again after the next sync.
                     tried += come.map { it.key }
@@ -1581,6 +1581,13 @@ abstract class Syncer(private val memoryName: String) : Source {
             keyOf(game.system.id, blob.hash).let { if (it in all) here.putIfAbsent(it, game) }
         }
         return here
+    }
+
+    /** A game here under another file has this one's name: it isn't added by itself, only when the player asks for it. */
+    private fun alreadyHere(offer: Offer): Boolean {
+        val game = offer.game ?: return false
+        val name = game.launch.substringAfterLast('/')
+        return SameGame.Index(Library.games).find(Game(offer.key, game.title, offer.console ?: return false, "", fileName = name)) != null
     }
 
     private suspend fun addGame(fetch: (Blob, File) -> Unit, offer: Offer, game: SharedGame) {

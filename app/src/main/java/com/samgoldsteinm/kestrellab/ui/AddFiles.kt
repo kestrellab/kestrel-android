@@ -66,6 +66,14 @@ fun AddFilesScreen() {
     // Names the player gave games in the list, and the one being named.
     val titles = remember { mutableStateMapOf<AddFiles.GameItem, String>() }
     var naming by remember { mutableStateOf<AddFiles.GameItem?>(null) }
+    // Games found that are already in the library: the console each would be for, and the game it is the same as. Left out
+    // until the player says to add one anyway.
+    val copies = remember { mutableStateMapOf<AddFiles.GameItem, Pair<GameSystem, Game>>() }
+    /** Takes those of `items` that are already here out of what will be added. */
+    fun leaveOut(items: List<AddFiles.GameItem>, all: List<AddFiles.GameItem>) {
+        val found = AddFiles.copies(all, consoles.toMap())
+        for (item in items) found[item]?.let { same -> copies[item] = consoles.getValue(item) to same; consoles.remove(item) }
+    }
     val passwords = remember { mutableStateMapOf<AddFiles.Locked, String>() }
     DisposableEffect(Unit) { onDispose { job?.cancel(); KestrelApp.scope.launch(Dispatchers.IO) { AddFiles.discard() } } }
 
@@ -77,7 +85,7 @@ fun AddFilesScreen() {
         working = true
         progress = null
         message = "Looking at ${if (folder != null) "the folder" else if (files.size == 1) "the file" else "${files.size} files"}…"
-        if (!more) { chosen.clear(); consoles.clear(); titles.clear(); review = null }
+        if (!more) { chosen.clear(); consoles.clear(); titles.clear(); copies.clear(); review = null }
         job = KestrelApp.scope.launch {
             if (!more) withContext(Dispatchers.IO) { AddFiles.discard() }
             val result = try { AddFiles.scan(files, folder, passwords, ::tell) }
@@ -90,9 +98,12 @@ fun AddFilesScreen() {
             result?.items?.forEach { item -> item.sure?.let { chosen[item] = it } }
             val all = if (more) review?.let { mine -> result?.let { mine + it } ?: mine } else result
             review = all
+            result?.games?.let { leaveOut(it, all?.games.orEmpty()) }
             message = when {
                 all == null -> "Those files couldn't be read."
                 all.done.isEmpty() && all.games.isEmpty() && all.items.isEmpty() && all.left.isEmpty() && all.locked.isEmpty() -> "There's nothing in there Kestrel Lab can use."
+                all.games.isNotEmpty() && copies.size == all.games.size && all.items.isEmpty() ->
+                    (all.done + if (copies.size == 1) "That game is already in your library." else "Those games are already in your library.").joinToString(" ")
                 all.games.isNotEmpty() || all.items.isNotEmpty() -> (all.done + "Check the list below, then add.").joinToString(" ")
                 else -> all.done.joinToString(" ")
             }
@@ -118,6 +129,7 @@ fun AddFilesScreen() {
             chosen.clear()
             consoles.clear()
             titles.clear()
+            copies.clear()
             working = false
         }
     }
@@ -176,7 +188,10 @@ fun AddFilesScreen() {
                     val console = consoles[item]
                     val found = item.game?.title ?: com.samgoldsteinm.kestrellab.library.Library.titleOf(item.name.substringAfterLast(" › ").substringAfterLast('/'))
                     val title = titles[item] ?: found
+                    val same = copies[item]?.takeIf { console == null }
                     val detail = when {
+                        same != null -> "${item.name}. ${same.first.label}. " + (if (com.samgoldsteinm.kestrellab.library.Library.game(same.second.id) != null) "Already in your library" else "Already in this list") +
+                            (if (same.second.title.equals(title, ignoreCase = true)) "" else " as ${same.second.title}") + ", so left out"
                         console == null && item.game == null -> "${item.name}. Not added: choose its console"
                         console == null -> "${item.name}. Left out"
                         item.guessed -> "${item.name}. ${console.label}, a guess from the file: check it"
@@ -185,9 +200,14 @@ fun AddFilesScreen() {
                     ReviewRow(item, title, console, detail) { choosingGame = if (choosingGame === item) null else item }
                     if (choosingGame === item) Column(Modifier.fillMaxWidth().padding(start = 16.dp)) {
                         ChoiceRow("Change its name…", if (titles[item] != null) "Found as $found" else "", false) { naming = item }
+                        // The very same file can't be in the library twice; another copy or version can, when the player says so.
+                        if (same != null && same.second.id != item.game?.id) ChoiceRow("Add it anyway", "As another copy of ${same.second.title}", false) { consoles[item] = same.first; copies.remove(item); choosingGame = null }
                         ChoiceRow("Don't add it", "", console == null) { consoles.remove(item); choosingGame = null }
                         item.consoles.forEach { system ->
-                            ChoiceRow(system.label, "", console == system) { consoles[item] = system; choosingGame = null }
+                            ChoiceRow(system.label, "", console == system) {
+                                if (console != system && same?.first != system) { consoles[item] = system; copies.remove(item); leaveOut(listOf(item), games) }
+                                choosingGame = null
+                            }
                         }
                     }
                 }

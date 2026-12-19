@@ -1,3 +1,4 @@
+- Adding games checks what each game is, not only its file: a renamed, zipped or second copy of a game you have is left out, and so is another region's version. Add files says which, and can add it anyway.
 - Atari ST, on Hatari: floppies (.st, .msa, .stx, .dim). It uses your own TOS, added in System files as tos.img.
 - Commodore 128, on VICE: its own programs and disks, and C64 mode. It uses your own C128 ROMs, and your C64's KERNAL and BASIC.
 - Macintosh, on Mini vMac as a Macintosh II: disk images (.dsk, .img, .hvf). It uses your own MacII.ROM.
