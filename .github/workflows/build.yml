@@ -288,7 +288,7 @@ jobs:
             grep -q '^+++ b/src/libretro/libretro.cpp' "app/src/main/assets/licenses/${label}_source.txt"
             grep -q "^  $name)" "app/src/main/assets/licenses/${label}_source.txt"
           done <<'CORES'
-          eden 49103496757 3e86cebefc2d1b11d9f404a6bf6dfe59ee7e228eae614a9b85b875f852e1a6a5 1dc34b40a8060c79f0bba8f6999ebedef0ef4178
+          eden 50463832587 0d47627eccba64850e5a9b26c68cda445b9831e8cdab4c41ba2509bf96970eb3 a5dbd2e81498fcb0b7adb3d6e24f98cddf2793ce
           eglantine 49109634275 ecefd6df9cf111aba9a5ae0f4b6025175b32c45c1f50a6e089426e4cabe025a2 04fecf195f4a0a169a913dabc2b58c7bf71568db
           CORES
       - name: Make the list of games the app recognises
