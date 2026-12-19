@@ -13,18 +13,20 @@ import kotlinx.coroutines.launch
 
 /**
  * Memory for the Switch's and Switch 2's games, the hungriest here. A phone's graphics share the phone's own memory, and
- * Eglantine lets textures grow towards 4 GB of it whatever the device has: on an 8 GB tablet Android then closes the app.
- * Its own two limits (read as its renderer starts) make it let go of textures it hasn't used lately from much lower down. They
+ * Eglantine and Eden let textures grow towards 4 GB of it whatever the device has: on an 8 GB tablet Android then closes
+ * the app, or the graphics driver gives up. Two limits (read as the renderer starts; Eden's are our patch) make them let go of textures it hasn't used lately from much lower down. They
  * are where it begins to, not a wall: nothing is refused, textures are only read from the game again more often.
  */
 object SwitchMemory {
     private const val BEGIN = "EDEN_NX2_TC_EXPECTED_MIB"
     private const val HARD = "EDEN_NX2_TC_CRITICAL_MIB"
 
-    /** The limits for a device with this much memory, as Android counts it; null where Eglantine's own are right. */
+    /** The limits for a device with this much memory, as Android counts it; null where the emulator's own are right. */
     fun limits(system: GameSystem, totalMb: Long): Map<String, String?> {
         val (begin, hard) = when {
-            system != GameSystem.Switch2 || totalMb <= 0 || totalMb >= 14_000 -> null to null
+            system !in SwitchFiles.systems || totalMb <= 0 || totalMb >= 14_000 -> null to null
+            // The first Switch's games need less, and Eden reads a texture it let go of back more slowly: not so low.
+            system == GameSystem.Switch -> if (totalMb >= 10_000) null to null else "1536" to "2304"
             totalMb >= 10_000 -> "1792" to "2560"
             else -> "1024" to "1536"
         }
@@ -64,12 +66,24 @@ object SwitchMemory {
     fun lastLog(): String? {
         val logs = listOf("Eglantine", "Eden").flatMap { File(KestrelApp.context.filesDir, "Engines/Switch/$it/log").listFiles().orEmpty().toList() }
         val newest = logs.filter { it.isFile && it.length() > 0 && it.extension in setOf("txt", "log") }.maxByOrNull { it.lastModified() } ?: return null
-        val end = newest.inputStream().use { input ->
-            input.channel.position((newest.length() - (256L shl 10)).coerceAtLeast(0))
-            input.readBytes().toString(Charsets.UTF_8)
+        val size = newest.length()
+        val (start, end) = newest.inputStream().use { input ->
+            val first = ByteArray(minOf(size, 64L shl 10).toInt())
+            var have = 0
+            while (have < first.size) { val count = input.read(first, have, first.size - have); if (count < 0) break; have += count }
+            input.channel.position((size - (2L shl 20)).coerceAtLeast(have.toLong()))
+            String(first, 0, have, Charsets.UTF_8) to input.readBytes().toString(Charsets.UTF_8)
         }
         val written = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(newest.lastModified()))
-        return "\n\n---- ${newest.parentFile?.parentFile?.name}'s log, its end (written $written) ----\n" + end.lines().takeLast(400).joinToString("\n", transform = ::withoutKeys)
+        return "\n\n---- ${newest.parentFile?.parentFile?.name}'s log, its start and end (written $written) ----\n" + brief(start, end).joinToString("\n", transform = ::withoutKeys)
+    }
+
+    /** The first lines (the device and its driver) and the last, without the line for each picture pipeline, which come in hundreds. */
+    fun brief(start: String, end: String): List<String> {
+        fun String.useful() = lines().filter { it.isNotBlank() && "PipelineCache" !in it && "CreateGraphicsPipeline: 0x" !in it && "CreateComputePipeline: 0x" !in it }
+        val first = start.useful()
+        val last = end.useful()
+        return if (first.size + last.size <= 500) first + last else first.take(150) + "…" + (first.drop(150) + last).takeLast(350)
     }
 
     private val keyLike = Regex("(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
