@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/test_network">
+    <application>
         <!-- A folder of self-written test programs, offered the way Android's own folder picker offers a real one. -->
         <provider
             android:name=".TestFolder"

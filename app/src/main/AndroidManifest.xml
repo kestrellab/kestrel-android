@@ -32,6 +32,7 @@
         android:icon="@mipmap/icon"
         android:label="Kestrel Lab"
         android:largeHeap="true"
+        android:networkSecurityConfig="@xml/network"
         android:theme="@style/Kestrel">
 
         <activity

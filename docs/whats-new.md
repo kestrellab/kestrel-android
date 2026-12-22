@@ -1,3 +1,4 @@
+- Cloud Sync with your PC over Wi-Fi works: pairing never got through before. The pairing window now says what it is doing and what went wrong.
 - Nintendo 3DS: save states made on a PC now load here.
 - Removing a game says clearly when its file is deleted from this device too (one sent from another device or unpacked from an archive), and never deletes a file another game in the library seems to use.
 - The experimental consoles: a game whose file can't be opened says so at once, and no longer stops the next one from starting. Both now use less graphics memory on devices with about 8 GB, and the log you can share says more about how a game started and why it stopped.

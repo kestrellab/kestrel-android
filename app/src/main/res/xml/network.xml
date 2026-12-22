@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Sync with the player's PC is plain HTTP on their own Wi-Fi, at an address no list can name, and Android refuses that unless
+    it is allowed here. Its requests are signed and its files checked by hash (sync/PcStore.kt). Everything on the internet is
+    reached over HTTPS; the services with a login are refused anything else. The debug build uses this same file, so the
+    self-test meets the same rules as a released app.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">screenscraper.fr</domain>
+        <domain includeSubdomains="true">retroachievements.org</domain>
+        <domain includeSubdomains="true">steamgriddb.com</domain>
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">google.com</domain>
+        <domain includeSubdomains="true">dropbox.com</domain>
+        <domain includeSubdomains="true">dropboxapi.com</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">workers.dev</domain>
+    </domain-config>
+</network-security-config>

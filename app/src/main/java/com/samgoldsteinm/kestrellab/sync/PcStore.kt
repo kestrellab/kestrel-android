@@ -38,7 +38,7 @@ class PcStore(private var host: String, private val pc: String, private val phon
     /** The PC's address can change: it is looked for again by name. */
     fun reach(): String {
         if (PcSync.hello(host) == null) {
-            val found = PcSync.browse().firstOrNull { it.first == pc } ?: throw SyncProblem("Your PC isn't reachable. Open Kestrel Lab on the PC, turn on Wi-Fi sync, and use the same Wi-Fi network.")
+            val found = PcSync.browse().firstOrNull { it.first == pc } ?: throw SyncProblem("Your PC isn't reachable. Open Kestrel Lab on the PC, turn on Wi-Fi sync, and use the same Wi-Fi network." + PcSync.away())
             host = found.second
         }
         return host
@@ -138,6 +138,9 @@ class PcStore(private var host: String, private val pc: String, private val phon
 
 /** Finding and pairing with a PC, as the iPhone does. */
 object PcSync {
+    /** What to say after "couldn't be reached" where a VPN takes this app's connections: it often hides the Wi-Fi's own devices. */
+    fun away() = if (Share.vpn()) " A VPN is on here: turn it off, or leave Kestrel Lab out of it in the VPN's own settings." else ""
+
     private const val TYPE = "_kestrelsync._tcp"
 
     fun base(host: String) = if (':' in host && !host.startsWith("[")) "http://[$host]:${WifiServer.PORT}" else "http://$host:${WifiServer.PORT}"
@@ -239,9 +242,9 @@ object PcSync {
             }
             return Paired(answer["pc"]?.jsonPrimitive?.content ?: "PC", phone, key)
         } catch (error: java.net.ConnectException) {
-            throw SyncProblem("Your PC isn't reachable at that address. Check that Kestrel Lab is open there with Wi-Fi sync on.")
+            throw SyncProblem("Your PC isn't reachable at that address. Check that Kestrel Lab is open there with Wi-Fi sync on." + away())
         } catch (error: java.net.SocketTimeoutException) {
-            throw SyncProblem("Your PC didn't answer. Try again.")
+            throw SyncProblem("Your PC didn't answer. Check the address, and that both are on the same Wi-Fi." + away())
         } finally {
             connection.disconnect()
         }

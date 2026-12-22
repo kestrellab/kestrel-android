@@ -993,8 +993,48 @@ object SelfTest {
         check("forgetting a phone keeps the newest save", bytesOf(file).contentEquals(newest) && Share.problem == null, Share.problem)
         Library.remove(game.id)
         check("removing a received game deletes the copy", wait(10) { !File(Uri.parse(game.uri).path!!).exists() })
+        pcPairing()
         Share.turn(false)
         check("and sharing stops", wait(10) { runCatching { TestPhone.hello() }.isFailure })
+    }
+
+    /**
+     * Pairing with a PC, by the app's own window and requests. This device's own Wi-Fi sharing answers as the PC does (the same
+     * rules), at its address on the network rather than 127.0.0.1, so Android's rules about plain HTTP are met as on a real one.
+     */
+    private suspend fun pcPairing() {
+        val policy = android.security.NetworkSecurityPolicy.getInstance()
+        check("plain HTTP is allowed to a PC on the Wi-Fi", policy.isCleartextTrafficPermitted("10.0.0.93"))
+        check("and refused to services with a login", listOf("api.screenscraper.fr", "retroachievements.org", "www.googleapis.com", "api.dropboxapi.com").none(policy::isCleartextTrafficPermitted))
+        val host = withContext(Dispatchers.IO) { Share.address() }
+        check("this device has an address on the network", host != null)
+        if (host == null) return
+        Share.newCode()
+        App.open(Page.Cloud); delay(1500)
+        check("the page offers a PC", press("Your PC (Wi-Fi)"))
+        suspend fun fill(text: List<String>) {
+            val fields = nodes().mapNotNull { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.SetText)?.action }
+            check("its window has an address and a code", fields.size == 2, fields.size)
+            fields.zip(text).forEach { (set, words) -> set(androidx.compose.ui.text.AnnotatedString(words)); delay(300) }
+        }
+        wait(15) { !shown("Looking for PCs") }
+        fill(listOf(host, "AAAAAAAA"))
+        press("Pair")
+        check("a wrong code is said in the window", wait(20) { shown("That code isn't right") } && shown("PC's address"))
+        shot("22-pc-pair-wrong")
+        fill(listOf("127.0.0.2:1", "AAAAAAAA"))
+        press("Pair")
+        check("so is an address nothing answers at", wait(40) { shown("That address isn't valid") || shown("couldn't be reached") || shown("isn't reachable") })
+        press("Cancel"); App.back()
+        // The right code, without the window: that would go on to sync this device with itself.
+        val paired = withContext(Dispatchers.IO) { runCatching { com.samgoldsteinm.kestrellab.sync.PcSync.pair(host, Share.code!!, "Itself") } }
+        check("the right code pairs", paired.isSuccess && Share.phones.singleOrNull()?.name == "Itself", paired.exceptionOrNull())
+        paired.getOrNull()?.let { pc ->
+            val names = withContext(Dispatchers.IO) { runCatching { com.samgoldsteinm.kestrellab.sync.PcStore(host, pc.pc, pc.phone, pc.key).names() } }
+            check("and its signed list is read", names.isSuccess, names.exceptionOrNull() ?: names.getOrNull()?.size)
+        }
+        Share.phones.toList().forEach(Share::forget)
+        delay(3000)
     }
 
     /** A phone that says what it has and waits to be asked. */

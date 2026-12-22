@@ -179,9 +179,12 @@ object Cloud : Syncer("cloud.json") {
             }
             null
         } catch (error: SyncProblem) {
+            SyncLog.write("pairing with a PC stopped: ${error.message}")
             error.message
         } catch (error: Exception) {
-            "Your PC couldn't be reached. Check the address, and that both are on the same Wi-Fi."
+            SyncLog.write("pairing with a PC stopped: ${error.javaClass.simpleName}")
+            android.util.Log.w("kestrel-sync", "pairing", error)
+            "Your PC couldn't be reached. Check the address, and that both are on the same Wi-Fi." + PcSync.away()
         }
     }
 

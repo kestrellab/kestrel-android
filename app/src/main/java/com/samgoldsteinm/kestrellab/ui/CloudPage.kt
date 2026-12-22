@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,7 +56,6 @@ import kotlinx.coroutines.withContext
 @Composable
 fun CloudScreen() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
     var pairing by remember { mutableStateOf(false) }
     val account = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { answer ->
@@ -139,23 +139,31 @@ fun CloudScreen() {
     }
     if (leaving) Ask("Disconnect Cloud Sync?", "Your games, saves and states stay on this device, and nothing is removed from the sync folder.", "Disconnect", { leaving = false }) { Cloud.disconnect() }
     if (pairing) PcPairing({ pairing = false }) { host, code ->
-        scope.launch {
-            val problem = Cloud.pair(host, code)
-            if (problem == null) pairing = false else App.notice = problem
-        }
+        Cloud.pair(host, code).also { if (it == null) pairing = false }
     }
 }
 
 /** Finding the PC and typing the code it shows. */
 @Composable
-private fun PcPairing(close: () -> Unit, pair: (String, String) -> Unit) {
+private fun PcPairing(close: () -> Unit, pair: suspend (String, String) -> String?) {
     var host by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var trying by remember { mutableStateOf(false) }
+    // Said in the window itself: a notice would be behind it.
+    var problem by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { found = withContext(Dispatchers.IO) { PcSync.browse() } }
     val style = TextStyle(fontFamily = Rounded, fontSize = 16.sp)
     AlertDialog(close, {
-        TextButton({ pair(host, code) }, enabled = host.isNotBlank() && code.isNotBlank()) { Txt("Pair", 15f, colour = colours.v) }
+        val ready = !trying && host.isNotBlank() && code.isNotBlank()
+        TextButton({
+            trying = true
+            problem = null
+            keyboard?.hide()
+            scope.launch { try { problem = pair(host, code) } finally { trying = false } }
+        }, enabled = ready) { Txt("Pair", 15f, colour = if (ready) colours.v else Color.White.copy(alpha = 0.4f)) }
     },
         dismissButton = { TextButton(close) { Txt("Cancel", 15f) } },
         title = { Txt("Your PC", 20f, weight = 800) },
@@ -166,10 +174,15 @@ private fun PcPairing(close: () -> Unit, pair: (String, String) -> Unit) {
                 when (val list = found) {
                     null -> Txt("Looking for PCs on this Wi-Fi…", 13f, weight = 600)
                     else -> if (list.isEmpty()) Txt("None found. Type the PC's address instead.", 13f, weight = 600)
-                        else list.forEach { (name, address) -> ChoiceRow(name, address, host == address) { host = address } }
+                        else list.forEach { (name, address) -> ChoiceRow(name, address, host == address) { host = address; problem = null } }
                 }
-                OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth().padding(top = 6.dp), label = { Txt("PC's address", 13f, weight = 500) }, singleLine = true, textStyle = style)
-                OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth().padding(top = 6.dp), label = { Txt("Code", 13f, weight = 500) }, singleLine = true, textStyle = style)
+                OutlinedTextField(host, { host = it; problem = null }, Modifier.fillMaxWidth().padding(top = 6.dp), label = { Txt("PC's address", 13f, weight = 500) }, singleLine = true, textStyle = style)
+                OutlinedTextField(code, { code = it; problem = null }, Modifier.fillMaxWidth().padding(top = 6.dp), label = { Txt("Code", 13f, weight = 500) }, singleLine = true, textStyle = style)
+                if (trying) Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = colours.v, strokeWidth = 2.dp)
+                    Txt("Pairing with your PC…", 14f, weight = 600)
+                }
+                problem?.let { Txt(it, 14f, weight = 600, colour = colours.rose, modifier = Modifier.padding(top = 12.dp)) }
             }
         })
 }
