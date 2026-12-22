@@ -2551,6 +2551,12 @@ object SelfTest {
             }
             delay(2500)
             // As large as it fits: nearly the whole width or height of the screen (the status bar may keep a strip).
+            // Android's own screens can crash and start again while the CI's emulator updates its apps. The app then pauses the
+            // game, as it should, which may be before its first picture: the test goes on once, and waits for the picture.
+            if (placed() == null) {
+                if (Session.paused) { say("${system.label} was paused by Android before its first picture"); Session.resume() }
+                wait(10) { placed() != null }
+            }
             val view = screen?.window?.decorView
             val at = placed()
             check("${system.label} Full view ($side): the picture is as large as it fits", view != null && at != null &&
