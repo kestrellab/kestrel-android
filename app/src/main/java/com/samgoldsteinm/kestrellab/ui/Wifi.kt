@@ -107,7 +107,7 @@ fun WifiScreen() {
             "That can be many gigabytes, and this device has ${Formatter.formatShortFileSize(context, remember { Share.room() })} free. " +
             "To send less, turn on Choose which games sync on the iPhone first.\n\n" +
             "In-game saves and save states then update on both devices by themselves. If a game was played on both, you choose which save to keep, and the other one is replaced.\n\n" +
-            "The iPhone has to be disconnected from iCloud or your PC first. Its games and saves stay.", "Turn on", { warning = false }) { Share.turn(true) }
+            "If the iPhone uses iCloud, Google Drive, Dropbox or a folder now, disconnect that on it first. Its games and saves stay.", "Turn on", { warning = false }) { Share.turn(true) }
     forgetting?.let { phone ->
         Ask("Forget ${phone.name}?", "It can't connect until it is paired again. Games and saves already on this device stay.", "Forget", { forgetting = null }) { Share.forget(phone) }
     }
@@ -123,7 +123,7 @@ private fun Pairing(forget: (Phone) -> Unit) {
         Share.endCode()
     }
     val address = remember(code) { Share.address() }
-    Card(if (Share.phones.isEmpty()) "Pair your iPhone" else "Paired", "An iPhone syncs with one place at a time. If yours uses iCloud or a PC now, disconnect that first; its games and saves stay.") {
+    Card(if (Share.phones.isEmpty()) "Pair your iPhone" else "Paired", "Your iPhone can be paired with this device and your PC at once. If it uses iCloud, Google Drive, Dropbox or a folder now, disconnect that first; its games and saves stay. An older version of Kestrel Lab on the iPhone also has to be disconnected from your PC.") {
         Share.phones.forEach { phone ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 Txt(phone.name, 15f, weight = 600, modifier = Modifier.weight(1f), lines = 1)
@@ -134,8 +134,8 @@ private fun Pairing(forget: (Phone) -> Unit) {
         else Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
             Txt("${code.take(4)} ${code.drop(4)}", 34f, weight = 800, spacing = 3f, modifier = Modifier.align(Alignment.CenterHorizontally))
             Txt("1. On the iPhone, open Kestrel Lab, then Settings › Data › Cloud Sync.\n" +
-                "2. Under Your PC (Wi-Fi), tap Find my PC, then ${Share.deviceName}. The iPhone calls this device a PC." +
-                (if (address != null) "\n    If it isn't found, tap Enter the PC's address and type $address." else "") +
+                "2. Under Your devices (Wi-Fi), tap Find my devices (or Add another device), then ${Share.deviceName}. An older version says Your PC and Find my PC." +
+                (if (address != null) "\n    If it isn't found, tap Enter a device's address and type $address." else "") +
                 "\n3. Type the code above. It works for 5 minutes.\n\n" +
                 "An older Kestrel Lab on the iPhone sends its whole library. If it is a big one, turn on Choose which games sync there first: saves come last, and a full device stops them.", 14f, weight = 500, colour = Color.White.copy(alpha = 0.8f))
         }
