@@ -1,0 +1,89 @@
+diff --git a/cpu.cpp b/cpu.cpp
+index 204b3cf..a8970d7 100644
+--- a/cpu.cpp
++++ b/cpu.cpp
+@@ -28,6 +28,8 @@ VE_VMS_CPU::VE_VMS_CPU(VE_VMS_RAM *_ram, VE_VMS_ROM *_rom, VE_VMS_FLASH *_flash,
+ 	interruptLevel = 0;
+ 	currentInterrupt = 0;
+ 	interruptsMasked = false;
++	instructionCount = 0;
++	state = 0;
+ 	
+ 	ram = _ram;
+ 	rom = _rom;
+@@ -1994,8 +1996,9 @@ int VE_VMS_CPU::processInstruction(bool dbg)
+ 		//Handle interrupts
+ 		if(interruptLevel > 0) interruptLevel--;
+ 
+-		int interruptReturned = interruptQueue.back();
+-		interruptQueue.pop_back();
++		//A program can return from an interrupt that never came.
++		int interruptReturned = interruptQueue.empty() ? 0 : interruptQueue.back();
++		if(!interruptQueue.empty()) interruptQueue.pop_back();
+ 		
+ 		//printf("RETI %d\n", interruptReturned);
+ 
+diff --git a/flash.cpp b/flash.cpp
+index b8a38d3..0e3b436 100644
+--- a/flash.cpp
++++ b/flash.cpp
+@@ -28,11 +28,11 @@ extern "C" {
+ 
+ VE_VMS_FLASH::VE_VMS_FLASH(VE_VMS_RAM *_ram)
+ {
+-	userData      = new byte[0x19000];
+-	directory     = new byte[0x1A00];
+-	FAT           = new byte[0x200];
+-	rootBlock     = new byte[0x200];
+-	data          = new byte[0x20000];
++	userData      = new byte[0x19000]();
++	directory     = new byte[0x1A00]();
++	FAT           = new byte[0x200]();
++	rootBlock     = new byte[0x200]();
++	data          = new byte[0x20000]();
+ 	
+ 	IsRealFlash   = true;
+ 	IsSaveEnabled = true;
+@@ -55,7 +55,7 @@ VE_VMS_FLASH::~VE_VMS_FLASH()
+ void VE_VMS_FLASH::loadROM(byte *d, size_t buffSize, int romType, const char *fileName, bool enableSave)
+ {
+    size_t i, i2, j, k, c;
+-   byte *romData  = new byte[0x20000];
++   byte *romData  = new byte[0x20000]();
+    size_t romSize = buffSize;
+ 
+    if(romType == 2)
+diff --git a/ram.cpp b/ram.cpp
+index ad7354f..31afbca 100644
+--- a/ram.cpp
++++ b/ram.cpp
+@@ -23,11 +23,11 @@ VE_VMS_RAM::VE_VMS_RAM()
+    T1LC_Temp = 0;
+    T1HC_Temp = 0;
+ 
+-   data      = new byte[1024];
+-   wram      = new byte[512];
+-   xram0     = new byte[0x7C];
+-   xram1     = new byte[0x7C];
+-   xram2     = new byte[0x7C];
++   data      = new byte[1024]();
++   wram      = new byte[512]();
++   xram0     = new byte[0x7C]();
++   xram1     = new byte[0x7C]();
++   xram2     = new byte[0x7C]();
+ 
+    T1RL_data = 0;
+    T1RH_data = 0;
+diff --git a/rom.cpp b/rom.cpp
+index fecfe80..f1222d8 100644
+--- a/rom.cpp
++++ b/rom.cpp
+@@ -20,7 +20,7 @@
+ 
+ VE_VMS_ROM::VE_VMS_ROM()
+ {
+-	data = new size_t[0x100000];
++	data = new size_t[0x100000]();
+ }
+ 
+ VE_VMS_ROM::~VE_VMS_ROM()

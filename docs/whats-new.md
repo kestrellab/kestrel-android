@@ -1,3 +1,4 @@
+- VMU: a game no longer stops the app now and then as it starts.
 - Cloud Sync brings saves over first and checks big games afterwards, so a first sync with a large library no longer holds them up. It says how many games are left, and Stop works while a game is being checked.
 - Wi-Fi sync explains how to pair an iPhone with this device and a PC at once.
 - Cloud Sync with your PC over Wi-Fi works: pairing never got through before. The pairing window now says what it is doing and what went wrong.
