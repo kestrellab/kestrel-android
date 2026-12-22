@@ -1,4 +1,5 @@
 - Cloud Sync with your PC over Wi-Fi works: pairing never got through before. The pairing window now says what it is doing and what went wrong.
+- The experimental consoles: when a game on the older one freezes, the app tries to get it going again by itself, and the log you can share says what it was waiting for.
 - Cloud Sync and Wi-Fi sync now carry Nintendo 3DS saves and extra data. 3DS save states sync too when the game was decrypted separately on each device.
 - Nintendo 3DS: save states made on a PC now load here.
 - Removing a game says clearly when its file is deleted from this device too (one sent from another device or unpacked from an archive), and never deletes a file another game in the library seems to use.
