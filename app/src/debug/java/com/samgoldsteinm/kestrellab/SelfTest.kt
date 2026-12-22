@@ -953,10 +953,12 @@ object SelfTest {
         // Played here, then fetched by the phone.
         val later = ByteArray(8192) { (it * 5).toByte() }
         // Saved in the middle of a sync, after it looked at the saves here: the phone's older one must not be put over it.
+        val beforeSave = TestPhone.hello().getString("changed")
         Share.beforePlacing = { Share.beforePlacing = null; file.writeBytes(later) }
         Share.sync()
         check("a newer save goes back", wait(20) { TestPhone.savesOf(game.system.id, program).any { it.contentEquals(later) } }, Share.problem)
         check("a save made during a sync is kept", bytesOf(file).contentEquals(later))
+        check("an iPhone that asks is told of the new save", wait(10) { TestPhone.hello().getString("changed").let { it != beforeSave && it.length in 1..64 } })
         // Played there without syncing first: both are kept until the player chooses.
         val apart = ByteArray(8192) { (it * 3).toByte() }
         withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, apart, 2) }
@@ -970,6 +972,13 @@ object SelfTest {
         check("a game chosen here reaches the phone whole", wait(20) { TestPhone.has(nes.title, Library.read(nes)) }, Share.problem)
         App.open(Page.WifiSend(nes.system.id)); shot("25-wifi-games"); App.back()
         onRequest()
+        // Nothing new here: the iPhone's question gets the same answer, and asking it isn't a transfer.
+        check("the transfers come to rest", wait(30) { !Share.moving && !Share.busy })
+        val calm = TestPhone.hello().getString("changed")
+        Share.sync()
+        delay(1000)
+        check("a sync that changes nothing says so", wait(20) { !Share.busy } && TestPhone.hello().getString("changed") == calm, Share.problem)
+        check("asking for changes isn't a transfer", !Share.moving)
         // The phone's newest save is here, and then its list goes: the older one listed here must not come back.
         val newest = ByteArray(8192) { (it * 11).toByte() }
         withContext(Dispatchers.IO) { TestPhone.publish("Pocket Comet", "gb", "Pocket Comet (World).gb", program, newest, 3, after = true) }

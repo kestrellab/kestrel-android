@@ -149,6 +149,8 @@ abstract class Syncer(private val memoryName: String) : Source {
         val held: String? = null,
         /** How far this device's list of 3DS extra data had got. The others refuse one that goes back. */
         val extdata: Long = 0,
+        /** What `Syncer.changed` says. Kept, so that it is the same after a restart. */
+        val changed: String? = null,
     )
 
     @Serializable
@@ -231,6 +233,24 @@ abstract class Syncer(private val memoryName: String) : Source {
     protected open fun stopped(error: Exception): String = "Sharing stopped part of the way. It carries on the next time either device syncs."
     val phones get() = memory.phones
     val automatic get() = memory.automatic
+    /**
+     * Says to an iPhone whether this device's own lists are other than when it last asked: it changes only once a sync has
+     * written them all, and one that writes nothing leaves it alone. Never blank: an iPhone stops asking a device without one.
+     */
+    val changed: String get() = memory.changed ?: "none"
+    /** Where this device's lists are in the folder, once the sync going on has written them. */
+    private var written: String? = null
+
+    private fun noteLists() {
+        val local = (written?.let { store() } as? LocalStore)?.root ?: return
+        val hash = MessageDigest.getInstance("SHA-256")
+        File(local, written!!).listFiles { it -> it.isFile && it.extension == "json" }.orEmpty().sortedBy { it.name }.forEach {
+            hash.update("${it.name}\n${it.length()}\n".toByteArray())
+            hash.update(it.readBytes())
+        }
+        val now = hash.digest().hex().take(32)
+        if (now != memory.changed) remember { it.copy(changed = now) }
+    }
     fun addByItself(on: Boolean) { remember { it.copy(automatic = on) }; if (on) sync() }
     val sending get() = memory.sending
     val sendingFiles get() = memory.sendingFiles
@@ -621,6 +641,7 @@ abstract class Syncer(private val memoryName: String) : Source {
                     again = false
                     toCheck = 0
                     round++
+                    written = null
                     problem = try {
                         pass(picked)
                         null
@@ -632,6 +653,8 @@ abstract class Syncer(private val memoryName: String) : Source {
                         Log.w(TAG, "sync", error)
                         stopped(error)
                     }
+                    // Also when what came after the lists went wrong: they are whole, and say what is here.
+                    withContext(Dispatchers.IO) { runCatching { noteLists() }.onFailure { Log.w(TAG, "the lists weren't noted", it) } }
                     picked = null
                     // What went wrong is said now, not after another round.
                     if (problem != null && toCheck > 0) break
@@ -1426,6 +1449,7 @@ abstract class Syncer(private val memoryName: String) : Source {
             store.delete(path.removeSuffix("catalog.json") + Layout.SAVES)
             if (memory.held != null) remember { it.copy(held = null) }
         } else if (staging.keys != held.keys) writeSaves(held, next(savesAt))
+        written = path.substringBeforeLast('/')
 
         // What changed on the other devices.
         beforePlacing?.invoke()

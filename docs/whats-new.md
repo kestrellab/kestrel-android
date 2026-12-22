@@ -1,3 +1,4 @@
+- Wi-Fi sync: when you close a game here, an iPhone that has Kestrel Lab open can now notice and sync by itself. It needs an iPhone version that asks for this, and Kestrel Lab open on this device.
 - Nintendo 3DS: a save state made on another device now uses this device's own folders, so the game can save after loading it.
 - VMU: a game no longer stops the app now and then as it starts.
 - Cloud Sync brings saves over first and checks big games afterwards, so a first sync with a large library no longer holds them up. It says how many games are left, and Stop works while a game is being checked.

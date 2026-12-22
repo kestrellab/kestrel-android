@@ -150,7 +150,12 @@ class WifiServer(private val context: Context, private val root: File, name: Str
                     client.tcpNoDelay = true
                     client.soTimeout = 60_000
                     val input = BufferedInputStream(client.getInputStream(), 1 shl 16)
-                    while (true) { val request = Request.read(input) ?: break; busy { answer(request, input, client.getOutputStream()) } }
+                    while (true) {
+                        val request = Request.read(input) ?: break
+                        // An open iPhone asks this every 10 seconds, which mustn't hold the Wi-Fi awake or count as a transfer.
+                        if (request.method == "GET" && request.path == "/hello") answer(request, input, client.getOutputStream())
+                        else busy { answer(request, input, client.getOutputStream()) }
+                    }
                 } catch (_: IOException) {
                 } catch (error: Exception) {
                     Log.w(TAG, "a request failed", error)
@@ -200,7 +205,7 @@ class WifiServer(private val context: Context, private val root: File, name: Str
         fun refuse(status: Int): Nothing { reply(status); throw IOException("refused") }
 
         if (request.method == "GET" && request.path == "/hello")
-            return reply(200, buildJsonObject { put("name", name); put("format", Catalog.FORMAT) }.toString().toByteArray())
+            return reply(200, buildJsonObject { put("name", name); put("format", Catalog.FORMAT); put("changed", Share.changed) }.toString().toByteArray())
         if (request.method == "POST" && request.path == "/pair") return pair(request, input, ::reply)
         val phone = Share.phones.firstOrNull { it.id == request.headers["x-kestrel-phone"] } ?: refuse(401)
         val key = phone.key.bytes()
