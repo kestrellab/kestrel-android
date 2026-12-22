@@ -101,6 +101,26 @@ class N3dsTest {
         assertEquals(false, N3ds.isComplete(4L * 0x200, reader(ncsd)))
     }
 
+    @Test fun theExtraDataAGameUses() {
+        fun le(bytes: ByteArray, at: Int, value: Long, count: Int) { for (i in 0 until count) bytes[at + i] = (value ushr (8 * i)).toByte() }
+        fun program(at: Int, flags: Int = 4, other: Int = 0, inside: Long = 0x000400000011C400L) = ByteArray(at + 0x600).also {
+            "NCCH".toByteArray().copyInto(it, at + 0x100)
+            le(it, at + 0x118, 0x000400000011C400L, 8)
+            le(it, at + 0x180, 0x400, 4)
+            it[at + 0x18F] = flags.toByte()
+            le(it, at + 0x400, inside, 8)
+            le(it, at + 0x430, 0x11C5, 8)
+            it[at + 0x44F] = other.toByte()
+        }
+        assertEquals(0x11C5L, N3ds.extdataId(reader(program(0))))
+        val card = program(0x4000).also { "NCSD".toByteArray().copyInto(it, 0x100); le(it, 0x120, 0x20, 4) }
+        assertEquals(0x11C5L, N3ds.extdataId(reader(card)))
+        assertNull(N3ds.extdataId(reader(program(0, flags = 0))))
+        assertNull(N3ds.extdataId(reader(program(0, other = 2))))
+        assertNull(N3ds.extdataId(reader(program(0, inside = 5))))
+        assertNull(N3ds.extdataId(reader(ByteArray(0x800))))
+    }
+
     @Test fun wordsForAStoppedRun() {
         assertEquals("slot0x25KeyX, common1", N3ds.missingKeyNames("The keys file is missing: slot0x25KeyX, common1."))
         assertEquals(812L shl 20, N3ds.neededBytes("Not enough free space for the decrypted copy (needs 812 MB free)."))

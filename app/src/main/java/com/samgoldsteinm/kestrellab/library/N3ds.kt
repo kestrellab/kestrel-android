@@ -171,6 +171,23 @@ object N3ds {
         return size >= if (meta > 0) align(body) + meta else body
     }
 
+    /**
+     * The extra data a game says it uses (its extended header's storage information), 0 for none. Null when that can't be told:
+     * still encrypted, not a cartridge image or program, or a game that lists several instead.
+     */
+    fun extdataId(file: Reader): Long? {
+        val head = file.read(0, 0x200) ?: return null
+        fun magic(block: ByteArray) = String(block, 0x100, 4, Charsets.ISO_8859_1)
+        val at = if (magic(head) == "NCSD") (le32(head, 0x120).toLong() and 0xFFFFFFFFL) * 0x200 else 0L
+        val program = if (at == 0L) head else file.read(at, 0x200) ?: return null
+        // The "no encryption" flag, and an extended header.
+        if (magic(program) != "NCCH" || (program[0x18F].toInt() and 4) == 0 || le32(program, 0x180) == 0) return null
+        val extended = file.read(at + 0x200, 0x400) ?: return null
+        // It names the program again: anything else isn't a header read right.
+        if (le64(extended, 0x200) != le64(program, 0x118) || (extended[0x24F].toInt() and 2) != 0) return null
+        return le64(extended, 0x230)
+    }
+
     // MARK: Words
 
     /** What happened and what to do, in plain words for the player (the iPhone's sentences, for this device). */

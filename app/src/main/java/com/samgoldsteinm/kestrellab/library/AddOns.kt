@@ -136,6 +136,14 @@ object N3dsAddOns {
         return descriptor.use { N3dsCrypto.info("/proc/self/fd/${it.fd}")?.titleId }?.takeIf { it != 0L }
     }
 
+    /** The extra data the game uses (N3ds.extdataId), from its decrypted copy when it has one. Null when that can't be told. Off the main thread. */
+    fun extdataId(game: Game): Long? = runCatching {
+        val copy = com.samgoldsteinm.kestrellab.emulation.N3dsDecryption.ready(game)
+        val descriptor = if (copy != null) android.os.ParcelFileDescriptor.open(copy, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+            else context.contentResolver.openFileDescriptor(Uri.parse(game.uri), "r")
+        descriptor?.use { open -> FileInputStream(open.fileDescriptor).let { stream -> N3ds.extdataId { at, count -> readAt(stream, at, count) } } }
+    }.getOrNull()
+
     /** `sdmc/Nintendo 3DS/<id0>/<id1>/title` for each pair there is (Azahar uses zeros). */
     private fun titleRoots(user: File): List<File> {
         val base = File(user, "sdmc/Nintendo 3DS")

@@ -3,6 +3,7 @@ package com.samgoldsteinm.kestrellab.sync
 import com.samgoldsteinm.kestrellab.emulation.AppLog
 import com.samgoldsteinm.kestrellab.Prefs
 import com.samgoldsteinm.kestrellab.library.Manuals
+import com.samgoldsteinm.kestrellab.library.N3dsAddOns
 import com.samgoldsteinm.kestrellab.emulation.TexturePacks
 import android.os.Build
 import android.provider.Settings
@@ -106,7 +107,9 @@ class Held(val id: String, val paths: List<String>, val size: Long) {
  */
 abstract class Syncer(private val memoryName: String) : Source {
     /** Another device's list, with the small files beside it. Without them it is from a version that sends everything at once. */
-    private class Device(val name: String, val catalog: Catalog, val offers: Catalog?, val held: Catalog?, val wants: Wants?, val settled: Boolean) {
+    private class Device(val name: String, val catalog: Catalog, val offers: Catalog?, val held: Catalog?, val wants: Wants?, val settled: Boolean,
+                         /** Its Nintendo 3DS extra data, which has a list of its own. */
+                         val extdata: Map<String, Revision> = emptyMap()) {
         val knows = catalog.request != null
         val games: Map<String, SharedGame> = offers?.games.orEmpty() + catalog.games
         val system: Map<String, Blob> = offers?.system.orEmpty() + catalog.system
@@ -144,6 +147,8 @@ abstract class Syncer(private val memoryName: String) : Source {
         val links: Map<String, Link> = emptyMap(),
         /** The last `saves.json` written here, in case it is lost from the folder. */
         val held: String? = null,
+        /** How far this device's list of 3DS extra data had got. The others refuse one that goes back. */
+        val extdata: Long = 0,
     )
 
     @Serializable
@@ -195,7 +200,7 @@ abstract class Syncer(private val memoryName: String) : Source {
     }
     /** Another folder: what was remembered about this one goes. The library, saves and what came here stay. */
     protected fun forgetFolder() {
-        remember { Memory(id = it.id, play = it.play, prints = it.prints, files = it.files, kept = it.kept, automatic = it.automatic, met = it.met) }
+        remember { Memory(id = it.id, extdata = it.extdata, play = it.play, prints = it.prints, files = it.files, kept = it.kept, automatic = it.automatic, met = it.met) }
         offers = emptyList()
         picked = emptySet()
         conflicts = emptyList()
@@ -829,6 +834,13 @@ abstract class Syncer(private val memoryName: String) : Source {
         val store = store()
         val folder = Folder(store)
         fun beside(list: String, file: String) = folder.text(list.removeSuffix("catalog.json") + file)
+        /** A device's list of 3DS extra data. One that can't be read counts as none: what is here is listed again, never replaced by it. */
+        fun extdata(list: String, writer: String): Catalog? = runCatching {
+            beside(list, Layout.EXTDATA)?.let { text -> runCatching { Catalog.read(text) }.getOrElse { Catalog.read(text, 1) } }
+        }.onFailure { Log.w(TAG, "$list ${Layout.EXTDATA}", it) }.getOrNull()?.takeIf { it.writer == writer }
+        fun extdataSlots(catalog: Catalog?): Map<String, Revision> = catalog?.saves?.get(ConsoleSlots.KEY).orEmpty().filter { (slot, revision) ->
+            ConsoleSlots.isExtdata(slot) && ConsoleSlots.isSlot(slot, ConsoleSlots.KEY) && (revision.files.isEmpty() || ConsoleSlots.valid(slot, ConsoleSlots.KEY, revision.files))
+        }
         val found = mutableListOf<Pair<String, Catalog>>()
         var own = Catalog(me)
         var ownList: String? = null
@@ -861,7 +873,8 @@ abstract class Syncer(private val memoryName: String) : Source {
                 ?.takeIf { it.writer == catalog.writer && it.generation >= numbers.wants }
             // Comparing saves without all of them could bring an old one back.
             if (numbers?.saves != null && held == null) throw SyncProblem("The latest saves from $title haven't arrived yet. Sync again from it.")
-            Device(title, catalog, offers, held, wants, numbers?.offers == null || (offers?.generation ?: -1L) >= numbers.offers)
+            Device(title, catalog, offers, held, wants, numbers?.offers == null || (offers?.generation ?: -1L) >= numbers.offers,
+                extdataSlots(extdata(path, catalog.writer)))
         }
         val lists = others.associate { it.catalog.writer to it.catalog.generation }
         if (lists != memory.lists) remember { it.copy(lists = lists) }
@@ -880,6 +893,9 @@ abstract class Syncer(private val memoryName: String) : Source {
 
         // This device's own small files, as they were.
         fun mine(file: String) = ownList?.let { path -> runCatching { beside(path, file)?.let { Catalog.read(it, 1) } }.getOrNull() }
+        val extdataThere = ownList?.let { extdata(it, me) }
+        val extdataBefore = extdataSlots(extdataThere)
+        val ownExtdata = extdataBefore.toSortedMap()
         val offersBefore = mine(Layout.OFFERS)
         val wantsBefore = ownList?.let { path -> runCatching { beside(path, Layout.WANTS)?.let { Wants.read(it) } }.getOrNull() }
         val savesThere = mine(Layout.SAVES)
@@ -1058,7 +1074,30 @@ abstract class Syncer(private val memoryName: String) : Source {
         // Which of the games here the folder knows, by what is in them. Only a size that matches is worth reading through.
         val sizes = library.values.filter { it.files.size == 1 && it.copy == null }.map { it.system to it.files.values.first().size }.toSet()
         val here = linkedMapOf<String, Game>()
+        // The iPhone decrypts a 3DS game in place, and this app into a copy of its own: the same game is two files, and its save
+        // states never met. Where another device has the decrypted one and nobody the encrypted one, the game here is that one.
+        val decrypted = mutableSetOf<String>()
+        fun decryptedKey(game: Game): String? {
+            if (game.system != GameSystem.N3ds || sizes.none { it.first == game.system.id }) return null
+            val copy = com.samgoldsteinm.kestrellab.emulation.N3dsDecryption.ready(game) ?: return null
+            if ((game.system.id to copy.length()) !in sizes) return null
+            val kept = memory.prints["${game.id}/decrypted"]?.takeIf { it.size == copy.length() }
+            val hash = kept?.hash ?: run {
+                say("Checking ${game.title}")
+                fingerprint(copy.inputStream()).hash.also { hash -> remember { it.copy(prints = it.prints + ("${game.id}/decrypted" to Print(copy.length(), hash))) } }
+            }
+            return keyOf(game.system.id, hash).takeIf(::theirs)
+        }
         for (game in games) {
+            val asDecrypted = runCatching { decryptedKey(game) }.getOrNull()
+            if (asDecrypted != null) {
+                val original = if ((game.system.id to game.size) in sizes) runCatching { keyOf(game.system.id, print(game).hash) }.getOrNull() else null
+                if (original == null || !theirs(original)) {
+                    here.putIfAbsent(asDecrypted, game)
+                    decrypted += asDecrypted
+                    continue
+                }
+            }
             if ((game.system.id to game.size) !in sizes) continue
             val blob = runCatching { print(game) }.getOrNull() ?: continue
             val key = keyOf(game.system.id, blob.hash)
@@ -1078,8 +1117,10 @@ abstract class Syncer(private val memoryName: String) : Source {
         if (known.isNotEmpty()) remember { it.copy(met = it.met + known) }
 
         fun heads(key: String, slot: String = BATTERY): List<Revision> =
-            Slots.heads((others.flatMap { listOf(it.catalog.saves[key], it.held?.saves?.get(key)) } + listOf(own.saves[key], held[key])).mapNotNull { it?.get(slot) })
-        fun published(key: String, slot: String = BATTERY) = (own.saves[key] ?: held[key])?.get(slot)
+            if (key == ConsoleSlots.KEY && ConsoleSlots.isExtdata(slot)) Slots.heads(others.mapNotNull { it.extdata[slot] } + listOfNotNull(ownExtdata[slot]))
+            else Slots.heads((others.flatMap { listOf(it.catalog.saves[key], it.held?.saves?.get(key)) } + listOf(own.saves[key], held[key])).mapNotNull { it?.get(slot) })
+        fun published(key: String, slot: String = BATTERY) =
+            if (key == ConsoleSlots.KEY && ConsoleSlots.isExtdata(slot)) ownExtdata[slot] else (own.saves[key] ?: held[key])?.get(slot)
         fun joined(versions: List<Revision>) = Slots.joined(versions)
         fun record(key: String, files: Map<String, Blob>, date: Double, parents: List<Revision>, slot: String = BATTERY) {
             val clock = Slots.next(me, parents, published(key, slot))
@@ -1170,11 +1211,12 @@ abstract class Syncer(private val memoryName: String) : Source {
         val spots = runCatching { ConsoleSlots.spots(filesRoot, games) { keyOfGame[it.id] } }.getOrElse { Log.w(TAG, "console saves", it); emptyList() }
             .associateBy { it.key to it.slot }
         val consoleLooked = HashMap<Pair<String, String>, Map<String, Blob>>()
-        fun consoleFiles(spot: ConsoleSlots.Spot) = ConsoleSlots.newest(spot)?.let { ConsoleSlots.files(it, spot.rule.single, ::systemPrint) }.orEmpty()
+        fun consoleFiles(spot: ConsoleSlots.Spot) = ConsoleSlots.newest(spot)?.let { ConsoleSlots.files(it, spot.rule, ::systemPrint) }.orEmpty()
         fun recordSlot(key: String, slot: String, files: Map<String, Blob>, date: Double, parents: List<Revision>) {
             if (key != ConsoleSlots.KEY) return record(key, files, date, parents, slot)
             val clock = Slots.next(me, parents, published(key, slot))
-            own.saves.getOrPut(key) { sortedMapOf() }[slot] = Revision(UUID.randomUUID().toString().uppercase(), me, name, clock, date, files)
+            val list = if (ConsoleSlots.isExtdata(slot)) ownExtdata else own.saves.getOrPut(key) { sortedMapOf() }
+            list[slot] = Revision(UUID.randomUUID().toString().uppercase(), me, name, clock, date, files)
         }
         for ((at, spot) in spots) {
             val (key, slot) = at
@@ -1218,6 +1260,8 @@ abstract class Syncer(private val memoryName: String) : Source {
         // A game both devices have was only offered, for its saves. Asked for, or with a device that can't ask, it is sent.
         for (key in held.keys.toList()) {
             if (!sendsGames || waits && key !in askedGames) continue
+            // Known by its decrypted copy: the file in the library is another one.
+            if (key in decrypted) continue
             val game = here[key] ?: continue
             if (lay(game, library.getValue(key), library.getValue(key).files.values.first())) settle(key)
         }
@@ -1287,6 +1331,12 @@ abstract class Syncer(private val memoryName: String) : Source {
         if (wantsBefore == null || wantsBefore.games != asks.games || wantsBefore.system != asks.system || stale(wantsBefore.generation, numbers.wants)) {
             wantsNumber = asks.generation
             write(Layout.WANTS, asks.json())
+        }
+        // Only when there is some: the iPhone takes an empty one for a damaged one.
+        if (ownExtdata.isNotEmpty() && (ownExtdata != extdataBefore || moved || extdataThere == null)) {
+            val number = next(maxOf(memory.extdata, extdataThere?.generation ?: 0L))
+            remember { it.copy(extdata = number) }
+            write(Layout.EXTDATA, Catalog(me, number).also { it.saves[ConsoleSlots.KEY] = ownExtdata.toSortedMap() }.json())
         }
         own.request = Request(wantsNumber, offersNumber, if (held.isEmpty()) null else savesNumber)
         if (own.json() != before || moved) {
@@ -1393,6 +1443,7 @@ abstract class Syncer(private val memoryName: String) : Source {
         for (slots in others.flatMap { listOf(it.catalog.saves, it.held?.saves) } + listOf(own.saves, held)) slots.orEmpty().forEach { (key, all) ->
             if (key == ConsoleSlots.KEY || key in here) all.keys.filter { ConsoleSlots.isSlot(it, key) }.forEach { consoleSlots += key to it }
         }
+        (others.flatMap { it.extdata.keys } + ownExtdata.keys).forEach { consoleSlots += ConsoleSlots.KEY to it }
         for (at in consoleSlots) {
             val (key, slot) = at
             val versions = heads(key, slot)
@@ -1413,8 +1464,8 @@ abstract class Syncer(private val memoryName: String) : Source {
                     if (spot.places.none { App.playing?.id == it.game.id }) again = true
                     continue
                 }
-                val single = ConsoleSlots.rule(slot, key)?.first?.single ?: continue
-                val targets = ConsoleSlots.targets(filesRoot, key, slot, spot, games, here[key])
+                val rule = ConsoleSlots.rule(slot, key)?.first ?: continue
+                val targets = ConsoleSlots.targets(filesRoot, key, slot, spot, games, here[key], N3dsAddOns::titleId, N3dsAddOns::extdataId)
                 if (targets.isEmpty()) continue
                 val staging = File(KestrelApp.context.cacheDir, "received-console").apply { deleteRecursively(); mkdirs() }
                 try {
@@ -1424,9 +1475,12 @@ abstract class Syncer(private val memoryName: String) : Source {
                         var done = false
                         val idle = Session.withSaves(place.game.id) {
                             // Played in the meantime: what is there now is newer, and is dealt with next time.
-                            val latest = if (place.file.exists()) ConsoleSlots.files(place, single, ::systemPrint) else emptyMap()
+                            val latest = if (place.file.exists()) ConsoleSlots.files(place, rule, ::systemPrint) else emptyMap()
                             if (spot != null && latest != now && latest != winner.files) return@withSaves
-                            ConsoleSlots.install(place, single, staged, winner.time)
+                            ConsoleSlots.install(place, rule, staged, winner.time)
+                            // As for a battery save: a 3DS game left before this save was made would go on from the old one.
+                            if (rule.system == GameSystem.N3ds && File(stateFolder(place.game), "auto-00.state").let { it.isFile && it.lastModified() < winner.time })
+                                SaveStates.setAside(place.game.id)
                             done = true
                         }
                         if (!idle || !done) all = false
@@ -1445,9 +1499,9 @@ abstract class Syncer(private val memoryName: String) : Source {
                 val source = if (newest == null) emptyMap() else winner.files.keys.associateWith { if (spot.rule.single) newest.file else File(newest.file, it) }
                 for (place in spot.places) {
                     if (place === newest || source.isEmpty()) continue
-                    val there = runCatching { ConsoleSlots.files(place, spot.rule.single, ::systemPrint) }.getOrNull() ?: continue
+                    val there = runCatching { ConsoleSlots.files(place, spot.rule, ::systemPrint) }.getOrNull() ?: continue
                     if (there == winner.files) continue
-                    runCatching { Session.withSaves(place.game.id) { ConsoleSlots.install(place, spot.rule.single, source, winner.time) } }
+                    runCatching { Session.withSaves(place.game.id) { ConsoleSlots.install(place, spot.rule, source, winner.time) } }
                         .onFailure { Log.w(TAG, "a console save's copy wasn't brought up to date: ${it.message}") }
                 }
             }
@@ -1456,8 +1510,9 @@ abstract class Syncer(private val memoryName: String) : Source {
 
         // Saves of this device's that nothing names any more.
         fun hashes(saves: Map<String, Map<String, Revision>>?) = saves.orEmpty().values.flatMap { it.values }.flatMap { it.files.values }.map { it.hash }
-        val named = (others.flatMap { hashes(it.catalog.saves) + hashes(it.held?.saves) } + hashes(own.saves) + hashes(held)).toSet()
-        (hashes(Catalog.read(before).saves) + hashes(heldBefore)).filter { it !in named }
+        fun side(slots: Map<String, Revision>) = hashes(mapOf(ConsoleSlots.KEY to slots))
+        val named = (others.flatMap { hashes(it.catalog.saves) + hashes(it.held?.saves) + side(it.extdata) } + hashes(own.saves) + hashes(held) + side(ownExtdata)).toSet()
+        (hashes(Catalog.read(before).saves) + hashes(heldBefore) + side(extdataBefore)).filter { it !in named }
             .forEach { hash -> folder.files.filter { it.startsWith("Saves/") && hash in it }.forEach { folder.remove(it) } }
 
         // And its system files, the same way.

@@ -298,6 +298,8 @@ object Layout {
     const val WANTS = "wants.json"
     const val OFFERS = "offers.json"
     const val SAVES = "saves.json"
+    /** Nintendo 3DS extra data: a list of its own, written as the main one is (format 2). */
+    const val EXTDATA = "3ds-extdata.json"
 
     fun catalog(device: String, id: String) = "Devices/${clean(device, "Device")} [$id]/catalog.json"
 

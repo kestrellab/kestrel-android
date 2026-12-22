@@ -127,8 +127,26 @@ object SyncTest {
         val wii = game("Sync Wii.wbfs", GameSystem.Wii, 11)
         val ps2 = game("Sync Card.iso", GameSystem.Ps2, 13)
         val ps2Program = bytes(File(folder, "Sync Card.iso"))
+        // A 3DS game with made-up keys, encrypted here as the player's file is and decrypted on the iPhone, and another nobody can read.
+        val crypto = com.samgoldsteinm.kestrellab.library.N3dsCrypto
+        val n3ds = com.samgoldsteinm.kestrellab.library.N3ds
+        val threePlain = File(folder, "plain.3ds")
+        val threeKeys = File(folder, "aes_keys.txt")
+        val threeFile = File(folder, "Sync Three.3ds")
+        val threeOther = game("Sync Three Other.3ds", GameSystem.N3ds, 17)
+        withContext(Dispatchers.IO) { crypto.makeTestGame(0, threeFile.path, threePlain.path, null, threeKeys.path, null) }
+        val three = Library.game(Library.addReceived(threeFile, threeFile.name, "Sync Three", GameSystem.N3ds))!!
+        val keysBefore = n3ds.keysFile.takeIf { it.isFile }?.readBytes()
+        val ran = withContext(Dispatchers.IO) { runCatching {
+            n3ds.addKeys(threeKeys.readBytes())
+            com.samgoldsteinm.kestrellab.emulation.N3dsDecryption.run(three, {}, { false })
+        } }
+        withContext(Dispatchers.IO) { if (keysBefore != null) n3ds.keysFile.writeBytes(keysBefore) else n3ds.keysFile.delete() }
+        val threeProgram = bytes(threePlain)
+        check("3DS: the game decrypted here is the file the iPhone has", threeProgram.isNotEmpty() && ran.getOrNull()?.let { bytes(it) }.contentEquals(threeProgram),
+            ran.exceptionOrNull())
         fun saves(game: Game) = ConsoleSlots.folder(files, game)
-        listOf(psp, psp2, wii, ps2).forEach { saves(it).deleteRecursively() }
+        listOf(psp, psp2, wii, ps2, three, threeOther).forEach { saves(it).deleteRecursively() }
 
         // Pieces of the format, worked out apart from the app.
         check("console slots: the iPhone's names are understood", ConsoleSlots.isSlot("psp/ULUS10041DATA", ConsoleSlots.KEY) &&
@@ -148,13 +166,26 @@ object SyncTest {
         val ps2Key = keyOf("ps2", ps2Program)
         TestDropbox.put("Games/PlayStation 2/Sync Card [${sha(ps2Program)}].iso", ps2Program)
         val games = JSONObject(mapOf(ps2Key to JSONObject(mapOf("title" to "Sync Card", "system" to "ps2", "launch" to "Sync Card.iso",
-            "files" to JSONObject(mapOf("Sync Card.iso" to blob(ps2Program)))))))
+            "files" to JSONObject(mapOf("Sync Card.iso" to blob(ps2Program))))),
+            keyOf("n3ds", threeProgram) to JSONObject(mapOf("title" to "Sync Three", "system" to "n3ds", "launch" to "Sync Three.3ds",
+                "files" to JSONObject(mapOf("Sync Three.3ds" to blob(threeProgram)))))))
+        TestDropbox.put("Games/Nintendo 3DS/Sync Three [${sha(threeProgram)}].3ds", threeProgram)
+        val zeros = "0".repeat(32)
+        val threeSlot = "3ds/$zeros/$zeros/title/00040000/00abc100/data"
+        val extraSlot = "3ds-extdata/$zeros/$zeros/extdata/00000000/00000abc"
+        val threeSave = ByteArray(7000) { (it * 37).toByte() }
+        val threeState = ByteArray(4000) { (it * 41).toByte() }
+        val extra = ByteArray(2500) { (it * 43).toByte() }
+        TestDropbox.put("Devices/Test iPhone [$PHONE]/3ds-extdata.json", JSONObject(mapOf("format" to 2, "generation" to 1, "writer" to PHONE, "games" to JSONObject(),
+            "saves" to JSONObject(mapOf(ConsoleSlots.KEY to JSONObject(mapOf(extraSlot to revision(mapOf("user/data" to extra), 1, slot = extraSlot))))))).toString().toByteArray())
         val pspSlot = "psp/ULUS99999DATA"
         val wiiSlot = "wii/00010000/53594e43/data"
         val cardSlot = "game-ps2-card/Mcd001.ps2"
         val phoneWii = revision(mapOf("banner.bin" to wiiBanner), 1, slot = wiiSlot)
         publish(games, JSONObject(mapOf(
-            ConsoleSlots.KEY to JSONObject(mapOf(pspSlot to revision(mapOf("PARAM.SFO" to paramSfo, "DATA.BIN" to data), 1, slot = pspSlot), wiiSlot to phoneWii)),
+            ConsoleSlots.KEY to JSONObject(mapOf(pspSlot to revision(mapOf("PARAM.SFO" to paramSfo, "DATA.BIN" to data), 1, slot = pspSlot), wiiSlot to phoneWii,
+                threeSlot to revision(mapOf("00000001/main" to threeSave), 1, slot = threeSlot))),
+            keyOf("n3ds", threeProgram) to JSONObject(mapOf("manual-0" to revision(mapOf("state" to threeState), 1, slot = "manual-0"))),
             ps2Key to JSONObject(mapOf(cardSlot to revision(mapOf("save" to card), 1, slot = cardSlot))))))
 
         // Signing in, as Dropbox's page would send the player back.
@@ -183,6 +214,14 @@ object SyncTest {
         }, Cloud.problem)
         check("console saves: the Wii's save to its title's folder", wait(30) { bytes(File(saves(wii), "User/Wii/title/00010000/53594e43/data/banner.bin")).contentEquals(wiiBanner) }, Cloud.problem)
         check("console saves: a PS2 game's own card to that game", wait(30) { bytes(File(saves(ps2), "Mcd001.ps2")).contentEquals(card) }, Cloud.problem)
+        val sd = "Azahar/sdmc/Nintendo 3DS/$zeros/$zeros"
+        val threeHere = File(saves(three), "$sd/title/00040000/00abc100/data/00000001/main")
+        check("console saves: the iPhone's 3DS save to the game of its title", wait(30) { bytes(threeHere).contentEquals(threeSave) }, Cloud.problem)
+        check("console saves: and to no other 3DS game", !File(saves(threeOther), "$sd/title").exists())
+        val extraHere = File(saves(three), "$sd/extdata/00000000/00000abc")
+        check("console saves: the iPhone's 3DS extra data", wait(30) { bytes(File(extraHere, "user/data")).contentEquals(extra) && File(extraHere, "boss").isDirectory }, Cloud.problem)
+        check("save states: the iPhone's for its decrypted 3DS game, to the encrypted one here",
+            wait(30) { bytes(File(files, "States/${three.id}/manual-0.state")).contentEquals(threeState) }, Cloud.problem)
         wait(30) { idle() }
         check("Dropbox: every page read, a busy answer tried again, no header refused",
             TestDropbox.pages.get() > 1 && TestDropbox.busy.get() > 1 && TestDropbox.badHeaders.get() == 0, "${TestDropbox.pages} pages, ${TestDropbox.badHeaders} bad")
@@ -190,11 +229,27 @@ object SyncTest {
         // A save made here goes there, named and listed as the iPhone does.
         val mine = ByteArray(5000) { (it * 17).toByte() }
         File(saves(psp), "PSP/SAVEDATA/NPUH10000SAVE").apply { mkdirs() }.let { File(it, "SAVE.DAT").writeBytes(mine) }
+        val threeMine = ByteArray(7000) { (it * 47).toByte() }
+        threeHere.apply { parentFile?.mkdirs(); writeBytes(threeMine); setLastModified(System.currentTimeMillis() + 5000) }
+        val extraMine = ByteArray(2500) { (it * 53).toByte() }
+        File(extraHere, "user/data").apply { parentFile?.mkdirs(); writeBytes(extraMine); setLastModified(System.currentTimeMillis() + 5000) }
+        File(extraHere, "mine.txt").writeText("not the archive's")
         TestDropbox.expire()
         Cloud.sync()
         check("console saves: one made here is listed under console-saves", wait(60) {
             ownSlot(ConsoleSlots.KEY, "psp/NPUH10000SAVE")?.optJSONObject("files")?.optJSONObject("SAVE.DAT")?.optString("hash") == sha(mine)
         }, Cloud.problem)
+        check("console saves: a 3DS save made here is listed", wait(30) {
+            ownSlot(ConsoleSlots.KEY, threeSlot)?.optJSONObject("files")?.optJSONObject("00000001/main")?.optString("hash") == sha(threeMine)
+        }, Cloud.problem)
+        fun side(): JSONObject? = TestDropbox.names().firstOrNull { it.startsWith("Devices/") && it.endsWith("/3ds-extdata.json") && PHONE !in it }
+            ?.let { TestDropbox.file(it) }?.let { JSONObject(String(it)) }
+        check("console saves: 3DS extra data goes in a list of its own, as the iPhone reads it", wait(30) {
+            val list = side() ?: return@wait false
+            val there = list.optJSONObject("saves")?.optJSONObject(ConsoleSlots.KEY)?.optJSONObject(extraSlot)?.optJSONObject("files")
+            list.keys().asSequence().toSet() == setOf("format", "generation", "writer", "games", "saves") && list.getLong("generation") > 0 &&
+                list.getJSONObject("games").length() == 0 && there?.length() == 1 && there.optJSONObject("user/data")?.optString("hash") == sha(extraMine)
+        } && ownList().toString().let { "3ds-extdata" !in it }, side())
         check("console saves: and its file is in the folder, flat", TestDropbox.files.keys.any { sha(mine) in it && it.startsWith("Saves\u2215Console storage\u2215") && '/' !in it },
             TestDropbox.names().filter { sha(mine) in it })
         check("Dropbox: a pass that ran out is renewed", TestDropbox.refused.get() > 0, TestDropbox.refused.get())
@@ -289,7 +344,7 @@ object SyncTest {
         Dropbox.content = "https://content.dropboxapi.com"
         Dropbox.site = "https://www.dropbox.com"
         TestDropbox.stop()
-        listOf(psp, psp2, wii, ps2).forEach { Library.remove(it.id); saves(it).deleteRecursively() }
+        listOf(psp, psp2, wii, ps2, three, threeOther).forEach { Library.remove(it.id); saves(it).deleteRecursively(); File(files, "States/${it.id}").deleteRecursively() }
         folder.deleteRecursively()
         return failures
     }

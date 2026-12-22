@@ -7,7 +7,7 @@ import java.io.IOException
 import java.util.UUID
 
 /**
- * The saves some emulators keep in folders of their own (PSP, Wii, Wii U, Vita) and the memory cards (GameCube saves, a PS2
+ * The saves some emulators keep in folders of their own (PSP, Wii, Wii U, Vita, 3DS) and the memory cards (GameCube saves, a PS2
  * game's own cards), in Cloud Sync and Wi-Fi sync as the iPhone syncs them (Texel/Sync/ConsoleSave.swift, SyncSlot): each
  * save is a slot of its own, so two devices can change two of them at once.
  *
@@ -15,7 +15,8 @@ import java.util.UUID
  * as `psp/ULUS10041DATA`); here each game keeps its own folder of them (filesDir/Saves/<game id>/…). So a slot is read from
  * the game folders that have it (the newest copy), and put back into all of them; one that no game here has yet goes to
  * every game of that console, which each reads only its own saves from. A PS2 game's own card is the game's slot
- * (`game-ps2-card/Mcd001.ps2`), as on the iPhone.
+ * (`game-ps2-card/Mcd001.ps2`), as on the iPhone. A 3DS save says which title it is for, so one that is new here goes only to
+ * that game; 3DS extra data only to games that say they use it, or can't be read to tell.
  */
 object ConsoleSlots {
     /** The iPhone's key for saves that belong to the console rather than one game (SyncSlot.consoleKey). */
@@ -44,7 +45,18 @@ object ConsoleSlots {
      * games' "00050000"); `local` is where the saves are in a game's folder here, and `here` the parts below it.
      */
     class Rule(val id: String, val title: String, val system: GameSystem, val path: List<Part>, val single: Boolean, val local: String,
-               val fixed: List<String> = emptyList(), val here: List<Part> = path.drop(fixed.size), val perGame: Boolean = false)
+               val fixed: List<String> = emptyList(), val here: List<Part> = path.drop(fixed.size), val perGame: Boolean = false,
+               /** The files of the folder that are the save's; anything else there stays on this device. */
+               val takes: (String) -> Boolean = { true },
+               /** Folders the emulator expects in it even when they are empty; with these, what isn't the save's is kept beside. */
+               val folders: List<String> = emptyList())
+
+    private const val N3DS = "3ds"
+    const val EXTDATA = "3ds-extdata"
+    private const val N3DS_ROOT = "Azahar/sdmc/Nintendo 3DS"
+
+    /** 3DS extra data has a list of its own beside the device's (Layout.EXTDATA): the iPhone refuses it in the main one. */
+    fun isExtdata(slot: String) = slot.startsWith("$EXTDATA/")
 
     private val gameIds = setOf("00010000", "00010001", "00010004", "00010005")
     val rules = listOf(
@@ -55,6 +67,10 @@ object ConsoleSlots {
             fixed = listOf("00050000")),
         Rule("gc-gci", "GameCube save", GameSystem.GameCube, listOf(Part.Name, Part.Name, Part.Ending(setOf("gci"))), true, "User/GC"),
         Rule("wii", "Wii save", GameSystem.Wii, listOf(Part.OneOf(gameIds), Part.Hex(8), Part.Literal("data")), false, "User/Wii/title"),
+        Rule(N3DS, "Nintendo 3DS save", GameSystem.N3ds, listOf(Part.Hex(32), Part.Hex(32), Part.Literal("title"),
+            Part.OneOf(setOf("00040000", "00040002", "0004000e")), Part.Hex(8), Part.Literal("data")), false, N3DS_ROOT),
+        Rule(EXTDATA, "Nintendo 3DS extra data", GameSystem.N3ds, listOf(Part.Hex(32), Part.Hex(32), Part.Literal("extdata"), Part.Hex(8), Part.Hex(8)), false, N3DS_ROOT,
+            takes = { it == "metadata" || it == "icon" || it.startsWith("user/") || it.startsWith("boss/") }, folders = listOf("user", "boss")),
         Rule("game-ps2-card", "PS2 memory card", GameSystem.Ps2, listOf(Part.Ending(setOf("ps2", "mcd", "bin"))), true, "", here = listOf(Part.Card), perGame = true),
     )
 
@@ -92,7 +108,7 @@ object ConsoleSlots {
     fun valid(slot: String, key: String, files: Map<String, Blob>): Boolean {
         val (rule, _) = rule(slot, key) ?: return false
         if (files.isEmpty()) return false
-        return if (rule.single) files.keys == setOf("save") else files.keys.all(::safe)
+        return if (rule.single) files.keys == setOf("save") else files.keys.all { safe(it) && rule.takes(it) }
     }
 
     /** As the iPhone's SyncedGame.safePath. */
@@ -139,13 +155,13 @@ object ConsoleSlots {
     }
 
     /** A copy's files, by their name in the slot: "save" for a card or a single save, else their path in the folder. */
-    fun files(place: Place, single: Boolean, print: (File) -> Blob): Map<String, Blob> {
-        if (single) return if (place.file.isFile) sortedMapOf("save" to print(place.file)) else emptyMap()
+    fun files(place: Place, rule: Rule, print: (File) -> Blob): Map<String, Blob> {
+        if (rule.single) return if (place.file.isFile) sortedMapOf("save" to print(place.file)) else emptyMap()
         val all = sortedMapOf<String, Blob>()
         place.file.walkTopDown().onEnter { it == place.file || !it.name.startsWith(".") }
             .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".part") }
-            .forEach { all[it.relativeTo(place.file).invariantSeparatorsPath] = print(it) }
-        return all.filterKeys(::safe).toSortedMap()
+            .forEach { file -> file.relativeTo(place.file).invariantSeparatorsPath.let { if (safe(it) && rule.takes(it)) all[it] = print(file) } }
+        return all
     }
 
     /** When a copy last changed: its newest file. */
@@ -158,12 +174,22 @@ object ConsoleSlots {
     /**
      * Where a version from another device goes: every copy here, or for a console's save that no game here has yet, the
      * same place in each game of that console; for a game's own card, that game. Empty when no game here can use it.
+     * A 3DS save goes to the games of its title (`titleOf`), and extra data to those that use it (`extdataOf`; null: can't tell).
      */
-    fun targets(root: File, key: String, slot: String, spot: Spot?, games: Collection<Game>, game: Game?): List<Place> {
+    fun targets(root: File, key: String, slot: String, spot: Spot?, games: Collection<Game>, game: Game?,
+                titleOf: (Game) -> Long? = { null }, extdataOf: (Game) -> Long? = { null }): List<Place> {
         spot?.places?.takeIf { it.isNotEmpty() }?.let { return it }
         val (rule, _) = rule(slot, key) ?: return emptyList()
         val path = localPath(slot, key) ?: return emptyList()
-        val owners = if (rule.perGame) listOfNotNull(game) else games.filter { it.system == rule.system }
+        val all = games.filter { it.system == rule.system }
+        val parts = slot.split('/')
+        val owners = when {
+            rule.perGame -> listOfNotNull(game)
+            // An update's title differs from its game's only in the first half.
+            rule.id == N3DS -> parts[5].toLong(16).let { low -> all.filter { one -> titleOf(one)?.let { it and 0xFFFFFFFFL } == low } }
+            rule.id == EXTDATA -> ((parts[4].toLong(16) shl 32) or parts[5].toLong(16)).let { id -> all.filter { one -> extdataOf(one).let { it == null || it == id } } }
+            else -> all
+        }
         return owners.map { Place(it, File(folder(root, it), path)) }
     }
 
@@ -171,11 +197,11 @@ object ConsoleSlots {
      * Puts a version in place of a copy: `staged` are its files by their name in the slot. A folder is filled beside the
      * old one and swapped in, so the emulator never finds half of it.
      */
-    fun install(place: Place, single: Boolean, staged: Map<String, File>, time: Long) {
+    fun install(place: Place, rule: Rule, staged: Map<String, File>, time: Long) {
         val target = place.file
         val parent = target.parentFile ?: throw IOException("no folder")
         parent.mkdirs()
-        if (single) {
+        if (rule.single) {
             val from = staged["save"] ?: throw IOException("nothing to put in place")
             val part = File(parent, ".${target.name}.sync")
             from.copyTo(part, overwrite = true)
@@ -193,6 +219,12 @@ object ConsoleSlots {
                 file.setLastModified(time)
             }
             fresh.mkdirs()
+            rule.folders.forEach { File(fresh, it).mkdirs() }
+            // What the emulator put beside the save's own files stays.
+            if (rule.folders.isNotEmpty()) target.walkTopDown().filter { it.isFile }.forEach { file ->
+                val name = file.relativeTo(target).invariantSeparatorsPath
+                if (!rule.takes(name)) file.copyTo(File(fresh, name), overwrite = true).setLastModified(file.lastModified())
+            }
             if (target.exists() && !target.renameTo(old)) throw IOException("can't move ${target.name} aside")
             if (!fresh.renameTo(target)) {
                 old.renameTo(target)
