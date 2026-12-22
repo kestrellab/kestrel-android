@@ -1880,6 +1880,10 @@ public:
                 }
                 core.run();
                 played++;
+                // Nothing here is shown, so nothing else holds an emulator that draws in 3D back: thousands of frames' drawing
+                // would queue up, and on the CI's emulator, which draws in software, Android's own screens wait behind it until
+                // Android takes the graphics to have hung.
+                if (eglGetCurrentContext() != EGL_NO_CONTEXT) glFinish();
                 if ((f + 1) % 120 == 0) {
                     const auto now = state();
                     const auto *memory = static_cast<const uint8_t *>(core.get_memory_data(RETRO_MEMORY_SYSTEM_RAM));
