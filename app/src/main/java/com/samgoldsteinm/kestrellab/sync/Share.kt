@@ -176,6 +176,18 @@ abstract class Syncer(private val memoryName: String) : Source {
     private var foreground = false
     private val one = Mutex()
     private var again = false
+
+    // Reading games through to see which the folder knows can take many minutes, and saves shouldn't wait for it: a sync goes
+    // round with what is known already and a little more, then with some more of the games each time.
+    @Volatile internal var firstRead = 256L shl 20
+    private val laterRead = 4L shl 30
+    private var round = 0
+    /** Games that couldn't be read in this sync: not tried again in the next round. */
+    private val unread = HashSet<String>()
+    private var toCheck = 0
+    private var checked = 0
+    /** For the self-test: a game is being read through. */
+    @Volatile internal var reading: (() -> Unit)? = null
     private val tried = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     open val on get() = memory.on
@@ -212,6 +224,8 @@ abstract class Syncer(private val memoryName: String) : Source {
     protected open fun log(text: String) {}
     /** A sync is over: `problem` is null when it went through. */
     protected open fun finished(problem: String?) {}
+    /** A round went through, and games are still to be checked. */
+    protected open fun goingOn(games: Int) {}
     /** Google wants the player to say yes first. */
     protected open fun asked(ask: Consent): String = "Sign-in is needed again."
     protected open fun stopped(error: Exception): String = "Sharing stopped part of the way. It carries on the next time either device syncs."
@@ -459,6 +473,12 @@ abstract class Syncer(private val memoryName: String) : Source {
     }
 
     private fun stopHere() { if (stopping) throw SyncStopped() }
+    /** A file being read through, which can take minutes: Stop is heard meanwhile. */
+    private fun stoppable(input: InputStream): InputStream = object : java.io.FilterInputStream(input) {
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int { stopHere(); return super.read(buffer, offset, length) }
+    }
+    /** As runCatching, but Stop goes on up. */
+    private inline fun <T> attempt(block: () -> T): Result<T> = runCatching(block).onFailure { if (it is SyncStopped) throw it }
 
     private var shownAt = 0L
     /** "Sending Game · 120 MB of 1.4 GB", at most a few times a second. */
@@ -588,13 +608,19 @@ abstract class Syncer(private val memoryName: String) : Source {
             // Before the library is read, every game would look removed.
             while (!Library.loaded) kotlinx.coroutines.delay(50)
             // Asked for while one is running: that one goes round again, once.
-            if (choice == null && one.isLocked) { again = true; return@launch }
+            // One that was stopped doesn't: this one follows it.
+            if (choice == null && one.isLocked && !stopping) { again = true; return@launch }
             one.withLock {
                 stopping = false
                 var picked = choice
                 adopt()
+                round = 0
+                checked = 0
+                unread.clear()
                 do {
                     again = false
+                    toCheck = 0
+                    round++
                     problem = try {
                         pass(picked)
                         null
@@ -607,6 +633,9 @@ abstract class Syncer(private val memoryName: String) : Source {
                         stopped(error)
                     }
                     picked = null
+                    // What went wrong is said now, not after another round.
+                    if (problem != null && toCheck > 0) break
+                    if (toCheck > 0) goingOn(toCheck)
                 } while (again && !stopping)
                 stopping = false
                 say(null)
@@ -779,10 +808,15 @@ abstract class Syncer(private val memoryName: String) : Source {
         }
     }
 
+    private fun checking(game: Game) {
+        say("Checking ${game.title}" + if (toCheck > 1) " (${minOf(checked + 1, toCheck)} of $toCheck)" else "")
+        reading?.invoke()
+    }
+
     private fun print(game: Game): Blob {
         memory.prints[game.id]?.let { if (it.size == game.size) return Blob(it.hash, it.size) }
-        say("Checking ${game.title}")
-        val blob = fingerprint(Library.stream(game))
+        checking(game)
+        val blob = fingerprint(stoppable(Library.stream(game)))
         remember { it.copy(prints = it.prints + (game.id to Print(game.size, blob.hash))) }
         return blob
     }
@@ -965,7 +999,10 @@ abstract class Syncer(private val memoryName: String) : Source {
         val sent = mutableSetOf<String>()
         // Smallest first, as on the iPhone: on a slow connection most of them are there before a big disc holds the rest up.
         for (game in games.filter { sendsGames && it.id in memory.sending && !it.inParts }.sortedBy { it.size }) {
-            val blob = runCatching { print(game) }.getOrElse { note = "${game.title} couldn't be opened to be sent."; null } ?: continue
+            // A big one waits until the saves are done.
+            val there = memory.prints[game.id]?.takeIf { it.size == game.size }?.let { folder.find(Blob(it.hash, it.size)) != null } == true
+            if (round == 1 && !there && game.size > firstRead) { again = true; continue }
+            val blob = attempt { print(game) }.getOrElse { note = "${game.title} couldn't be opened to be sent."; null } ?: continue
             val key = keyOf(game.system.id, blob.hash)
             val file = game.fileName.map { if (it in "/\\" || it.isISOControl()) ' ' else it }.joinToString("").trimStart('.', ' ').takeIf { it.isNotEmpty() && it.toByteArray().size <= 255 } ?: "game.${game.extension}"
             val entry = library[key] ?: SharedGame(game.title.ifBlank { "Untitled" }, game.system.id, file, mapOf(file to blob), null)
@@ -1083,23 +1120,57 @@ abstract class Syncer(private val memoryName: String) : Source {
             if ((game.system.id to copy.length()) !in sizes) return null
             val kept = memory.prints["${game.id}/decrypted"]?.takeIf { it.size == copy.length() }
             val hash = kept?.hash ?: run {
-                say("Checking ${game.title}")
-                fingerprint(copy.inputStream()).hash.also { hash -> remember { it.copy(prints = it.prints + ("${game.id}/decrypted" to Print(copy.length(), hash))) } }
+                checking(game)
+                fingerprint(stoppable(copy.inputStream())).hash.also { hash -> remember { it.copy(prints = it.prints + ("${game.id}/decrypted" to Print(copy.length(), hash))) } }
             }
             return keyOf(game.system.id, hash).takeIf(::theirs)
         }
+        /** How much of a game has to be read through before it is known here. */
+        fun unknown(game: Game): Long {
+            if (sizes.none { it.first == game.system.id }) return 0
+            var bytes = 0L
+            if ((game.system.id to game.size) in sizes && memory.prints[game.id]?.size != game.size) bytes += game.size
+            if (game.system == GameSystem.N3ds) runCatching { com.samgoldsteinm.kestrellab.emulation.N3dsDecryption.ready(game) }.getOrNull()?.length()?.let { size ->
+                if ((game.system.id to size) in sizes && memory.prints["${game.id}/decrypted"]?.size != size) bytes += size
+            }
+            return bytes
+        }
+        val pending = games.filter { it.id !in unread }.associateWith(::unknown).filterValues { it > 0 }
+        // Games with a save, here or there, come first. Those of one size go together: two could be the same game, and which of
+        // them the folder's saves belong to mustn't change from one round to the next.
+        val saved = (others.flatMap { it.catalog.saves.keys + it.held?.saves?.keys.orEmpty() } + own.saves.keys + held.keys).toSet()
+            .mapNotNull { library[it] }.map { it.system to it.files.values.first().size }.toSet()
+        fun played(game: Game) = (game.system.id to game.size) in saved || save(game).isFile || !stateFolder(game).list().isNullOrEmpty()
+        val groups = pending.keys.groupBy { it.system.id to it.size }.values.sortedWith(compareBy({ all -> all.none(::played) }, { all -> all.sumOf { pending.getValue(it) } }))
+        var left = if (round <= 1) firstRead else laterRead
+        val now = HashSet<String>()
+        for (group in groups) {
+            val bytes = group.sumOf { pending.getValue(it) }
+            if (bytes > left && (round <= 1 || now.isNotEmpty())) break
+            left -= bytes
+            group.forEach { now += it.id }
+        }
+        val behind = pending.keys.filter { it.id !in now }.map { it.id }.toSet()
+        toCheck = checked + pending.size
         for (game in games) {
-            val asDecrypted = runCatching { decryptedKey(game) }.getOrNull()
+            if (game.id in behind) continue
+            val reads = game.id in now
+            // Whatever comes of it, once a sync is enough.
+            if (reads) unread += game.id
+            val asDecrypted = attempt { decryptedKey(game) }.getOrNull()
             if (asDecrypted != null) {
-                val original = if ((game.system.id to game.size) in sizes) runCatching { keyOf(game.system.id, print(game).hash) }.getOrNull() else null
+                val original = if ((game.system.id to game.size) in sizes) attempt { keyOf(game.system.id, print(game).hash) }.getOrNull() else null
                 if (original == null || !theirs(original)) {
+                    if (reads) checked++
                     here.putIfAbsent(asDecrypted, game)
                     decrypted += asDecrypted
                     continue
                 }
             }
-            if ((game.system.id to game.size) !in sizes) continue
-            val blob = runCatching { print(game) }.getOrNull() ?: continue
+            if ((game.system.id to game.size) !in sizes) { if (reads) checked++; continue }
+            val read = attempt { print(game) }.getOrNull()
+            if (reads) checked++
+            val blob = read ?: continue
             val key = keyOf(game.system.id, blob.hash)
             if (key !in library) continue
             here.putIfAbsent(key, game)
@@ -1108,6 +1179,8 @@ abstract class Syncer(private val memoryName: String) : Source {
             if (copy != null) { if (copy.isFile) once(blob, link(copy, blob)) { fingerprint(copy.inputStream()) } }
             else if (game.size == blob.size && (game.entry == null || blob.parts == 1)) once(blob, Link(blob.size, blob.hash, game = game.id)) { fingerprint(Library.stream(game)) }
         }
+        toCheck = behind.size
+        if (behind.isNotEmpty()) again = true
         for (game in memory.kept) library[game.key]?.files?.forEach { (path, blob) ->
             receivedFile("${game.folder}/$path")?.takeIf { it.isFile }?.let { file -> once(blob, link(file, blob)) { fingerprint(file.inputStream()) } }
         }

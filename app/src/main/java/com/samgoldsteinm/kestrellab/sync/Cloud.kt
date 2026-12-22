@@ -117,6 +117,11 @@ object Cloud : Syncer("cloud.json") {
         SyncLog.write(problem?.let { "stopped: $it" } ?: "done")
     }
 
+    override fun goingOn(games: Int) {
+        place?.let { keep(it.copy(last = System.currentTimeMillis() / 1000)) }
+        SyncLog.write("one round done, still to check: $games games")
+    }
+
     override fun asked(ask: Consent): String {
         question = ask.question
         return "Google needs your permission before Kestrel Lab can use its sync folder."
@@ -199,6 +204,7 @@ object Cloud : Syncer("cloud.json") {
         if (was.kind == CloudPlace.FOLDER) runCatching {
             KestrelApp.context.contentResolver.releasePersistableUriPermission(Uri.parse(was.folder), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
+        stop()
         keep(null)
         forgetFolder()
         question = null

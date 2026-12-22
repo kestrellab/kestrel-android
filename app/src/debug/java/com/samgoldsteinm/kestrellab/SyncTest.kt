@@ -203,10 +203,25 @@ object SyncTest {
         check("Dropbox: its answer is known", Dropbox.isAnswer(back) && !Dropbox.isAnswer(Uri.parse("db-other://2/token")))
         val wrong = runCatching { withContext(Dispatchers.IO) { Dropbox.finish(Uri.parse("db-${TestDropbox.KEY}://2/token?code=${TestDropbox.CODE}&state=forged")) } }
         check("Dropbox: an answer to another sign-in is refused", wrong.isFailure)
+        var savesFirst: Boolean? = null
         Dropbox.begin().also { TestDropbox.challenge = it.getQueryParameter("code_challenge") }.let { again ->
             val token = withContext(Dispatchers.IO) { Dropbox.finish(Uri.parse("db-${TestDropbox.KEY}://2/token?code=${TestDropbox.CODE}&state=${again.getQueryParameter("state")}")) }
+            // As with a library that takes long to read through: the first round reads no game, and Stop is pressed at the first one.
+            Cloud.firstRead = 0
+            Cloud.reading = {
+                if (savesFirst == null) {
+                    savesFirst = bytes(File(saves(psp), "PSP/SAVEDATA/ULUS99999DATA/DATA.BIN")).contentEquals(data)
+                    Cloud.stop()
+                }
+            }
             Cloud.connectDropbox(token)
         }
+        check("sync: console saves come before the games are read through", wait(90) { savesFirst != null } && savesFirst == true, Cloud.problem)
+        check("sync: Stop is heard while a game is read", wait(20) { !Cloud.busy } && Cloud.problem?.startsWith("Stopped") == true, Cloud.problem)
+        Cloud.sync()
+        check("sync: and the next one carries on to the end", wait(60) { !Cloud.busy && Cloud.problem == null }, Cloud.problem)
+        Cloud.reading = null
+        Cloud.firstRead = 256L shl 20
         check("Dropbox: Cloud Sync goes there", Cloud.place?.kind == "dropbox")
         fun idle() = Cloud.status == null
         check("console saves: the iPhone's PSP save comes to both PSP games", wait(90) {

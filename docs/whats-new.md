@@ -1,3 +1,5 @@
+- Cloud Sync brings saves over first and checks big games afterwards, so a first sync with a large library no longer holds them up. It says how many games are left, and Stop works while a game is being checked.
+- Wi-Fi sync explains how to pair an iPhone with this device and a PC at once.
 - Cloud Sync with your PC over Wi-Fi works: pairing never got through before. The pairing window now says what it is doing and what went wrong.
 - The experimental consoles: when a game on the older one freezes, the app tries to get it going again by itself, and the log you can share says what it was waiting for.
 - Cloud Sync and Wi-Fi sync now carry Nintendo 3DS saves and extra data. 3DS save states sync too when the game was decrypted separately on each device.
